@@ -88,7 +88,8 @@ def diagnose(stats, status, cfg, availability=None):
     # 5. 회선(통신사) 문제
     if not gw_bad and ext_bad:
         ext_loss = stats.get("ext_loss_pct")
-        down = ext_loss is not None and ext_loss >= rules["internet_down_loss_pct"]
+        down = (availability.get("ext", True) and ext_loss is not None
+                and ext_loss >= rules["internet_down_loss_pct"])     # 외부 ping 이 '모름'이면 손실률로 단정하지 않음
         return _make(ISP, status, ext_bad, internet_down=down)
 
     # 6. DNS 문제

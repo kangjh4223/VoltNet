@@ -171,7 +171,8 @@ def cmd_list(args):
         gw = stats.get("gw_rtt_p90", {}).get("median")
         ext = stats.get("ext_rtt_p90", {}).get("median")
         print(f"  {b['name']:<20} 측정 {when}  평소 공유기 {_v(gw, 'ms')} / 외부 {_v(ext, 'ms')}  "
-              f"Wi-Fi {b['ssid'] or '-'}{'' if b['gw_ping_ok'] else '  (공유기 ping 막힘)'}")
+              f"Wi-Fi {b['ssid'] or '-'}  외부 ping {b['ext_target']}"
+              f"{'' if b['gw_ping_ok'] else '  (공유기 ping 막힘)'}")
     print("\n최근 세션")
     for s in st.list_sessions()[:15]:
         print(f"  #{s['id']:<4} {s['kind']:<10} {s['status']:<10} "

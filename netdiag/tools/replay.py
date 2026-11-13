@@ -40,6 +40,10 @@ def replay_session(storage, session_id, cfg, mode="personal"):
         stats = storage.get_baseline_stats(s["baseline_id"])
         b = storage.get_baseline_by_id(s["baseline_id"])
         avail = {"gw": bool(b["gw_ping_ok"]), "ext": bool(b["ext_ping_ok"])}
+        # 진단 중 외부 ping 대상이 기준과 달라졌으면 실시간과 똑같이 외부 ping 지표는 '모름'
+        # (대상 교체는 처음 15개 실패 직후, 즉 첫 판정 전에만 일어나므로 처음부터 '모름'으로 봐도 같다)
+        if (s.get("ext_target") or b["ext_target"]) != b["ext_target"]:
+            avail["ext"] = False
     results = replay(items, cfg, stats, avail)
     labels = [(l["start_ts"], l["end_ts"], l["scenario"], l["expected"]) for l in storage.get_labels(session_id)]
     return results, accuracy(results, labels)

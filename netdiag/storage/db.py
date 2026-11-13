@@ -13,6 +13,7 @@ import time
 from netdiag.models import PingResult, SlowSample, TrafficSample
 
 SCHEMA_PATH = os.path.join(os.path.dirname(__file__), "schema.sql")
+DEFAULT_EXT_TARGET = "8.8.8.8"      # schema.sql 의 ext_target 기본값과 같게
 
 
 def ms(ts):
@@ -39,6 +40,20 @@ class Storage:
             self.conn.execute("PRAGMA foreign_keys = ON")
             with open(SCHEMA_PATH, encoding="utf-8") as f:
                 self.conn.executescript(f.read())
+            self._migrate()
+
+    # 스키마에 칸을 추가하면 여기에도 적는다. 이미 만들어진 DB 는 CREATE TABLE IF NOT EXISTS 로 바뀌지 않으므로.
+    MIGRATIONS = [
+        ("baselines", "ext_target", "TEXT NOT NULL DEFAULT '8.8.8.8'"),
+        ("sessions", "ext_target", "TEXT DEFAULT '8.8.8.8'"),
+    ]
+
+    def _migrate(self):
+        for table, col, decl in self.MIGRATIONS:
+            cols = {r["name"] for r in self.conn.execute(f"PRAGMA table_info({table})")}
+            if col not in cols:
+                with self.conn:
+                    self.conn.execute(f"ALTER TABLE {table} ADD COLUMN {col} {decl}")
 
     def _q(self, sql, args=(), many=False):
         with self.lock, self.conn:
@@ -72,26 +87,30 @@ class Storage:
         return {r["metric"]: {k: r[k] for k in ("n", "median", "p10", "p90", "max")} for r in rows}
 
     def save_baseline(self, name, place, slot, day, ssid, session_id, stats, availability):
-        """새 기준 측정이 성공했을 때 호출. 같은 이름의 이전 측정 세션은 삭제한다."""
+        """새 기준 측정이 성공했을 때 호출. 같은 이름의 이전 측정 세션은 삭제한다.
+        외부 ping 대상(ext_target)은 기준 측정 세션에 기록된 값을 그대로 쓴다."""
         now = ms(time.time())
         with self.lock, self.conn:
             c = self.conn
+            srow = c.execute("SELECT ext_target FROM sessions WHERE id = ?", (session_id,)).fetchone()
+            ext_target = (srow["ext_target"] if srow else None) or DEFAULT_EXT_TARGET
             row = c.execute("SELECT id FROM baselines WHERE name = ?", (name,)).fetchone()
             if row:
                 bid = row["id"]
-                c.execute("""UPDATE baselines SET ssid=?, gw_ping_ok=?, ext_ping_ok=?, updated_at=?
+                c.execute("""UPDATE baselines SET ssid=?, gw_ping_ok=?, ext_ping_ok=?, ext_target=?, updated_at=?
                              WHERE id=?""",
-                          (ssid, _b(availability.get("gw", True)), _b(availability.get("ext", True)), now, bid))
+                          (ssid, _b(availability.get("gw", True)), _b(availability.get("ext", True)),
+                           ext_target, now, bid))
                 # 이전 기준 측정 세션 삭제 (ping/slow/traffic은 CASCADE로 같이 삭제됨)
                 c.execute("DELETE FROM sessions WHERE baseline_id=? AND kind='baseline' AND id<>?",
                           (bid, session_id))
                 c.execute("DELETE FROM baseline_stats WHERE baseline_id=?", (bid,))
             else:
                 bid = c.execute("""INSERT INTO baselines(name, place, time_slot, day_type, ssid,
-                                   gw_ping_ok, ext_ping_ok, created_at, updated_at)
-                                   VALUES (?,?,?,?,?,?,?,?,?)""",
+                                   gw_ping_ok, ext_ping_ok, ext_target, created_at, updated_at)
+                                   VALUES (?,?,?,?,?,?,?,?,?,?)""",
                                 (name, place, slot, day, ssid, _b(availability.get("gw", True)),
-                                 _b(availability.get("ext", True)), now, now)).lastrowid
+                                 _b(availability.get("ext", True)), ext_target, now, now)).lastrowid
             c.execute("UPDATE sessions SET baseline_id=? WHERE id=?", (bid, session_id))
             c.executemany("""INSERT INTO baseline_stats(baseline_id, metric, n, median, p10, p90, max, computed_at)
                              VALUES (?,?,?,?,?,?,?,?)""",
@@ -100,14 +119,18 @@ class Storage:
         return bid
 
     # ---------- 세션 ----------
-    def create_session(self, kind, cfg, baseline_id=None, place=None, net=None):
+    def create_session(self, kind, cfg, baseline_id=None, place=None, net=None, ext_target=None):
         net = net or {}
         return self._q("""INSERT INTO sessions(kind, baseline_id, config_json, started_at, place,
-                          ssid, bssid, band, channel, gateway_ip, dns_server, interface)
-                          VALUES (?,?,?,?,?,?,?,?,?,?,?,?)""",
+                          ssid, bssid, band, channel, gateway_ip, dns_server, interface, ext_target)
+                          VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)""",
                        (kind, baseline_id, json.dumps(cfg, ensure_ascii=False), ms(time.time()), place,
                         net.get("ssid"), net.get("bssid"), net.get("band"), net.get("channel"),
-                        net.get("gateway"), net.get("dns_server"), net.get("interface"))).lastrowid
+                        net.get("gateway"), net.get("dns_server"), net.get("interface"),
+                        ext_target or DEFAULT_EXT_TARGET)).lastrowid
+
+    def set_session_ext_target(self, session_id, ext_target):
+        self._q("UPDATE sessions SET ext_target=? WHERE id=?", (ext_target, session_id))
 
     def finish_session(self, session_id, status, note=None, availability=None):
         """note 는 기존 메모 뒤에 덧붙인다 (측정 중에 남긴 메모를 지우지 않게)."""

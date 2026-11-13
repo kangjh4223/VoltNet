@@ -42,13 +42,24 @@ class Analyzer:
         self.baseline = baseline_stats if baseline_stats is not None else {
             k: v for k, v in cfg["default_baseline"].items() if not k.startswith("_")}
         self.availability = availability     # None이면 첫 윈도우에서 자동 판단
+        self.forced_unknown = set()          # 'ext': 외부 ping 대상이 기준과 달라짐 -> 외부 ping 지표 '모름'
         self.hyst = Hysteresis(cfg["hysteresis_n"])
         self.start_ts = None
 
     def reset(self):
-        """네트워크가 바뀌거나 절전에서 깨어났을 때."""
+        """네트워크가 바뀌거나 절전에서 깨어났을 때. (forced_unknown 은 유지: 대상은 그대로 바뀐 상태)"""
         self.hyst.reset()
         self.start_ts = None
+
+    def mark_unavailable(self, part):
+        """이후 윈도우에서 part('gw' | 'ext') 의 ping 지표를 '모름'으로 (ping 이 막힌 것과 같은 처리)."""
+        self.forced_unknown.add(part)
+
+    def _effective_availability(self):
+        avail = dict(self.availability or {"gw": True, "ext": True})
+        for p in self.forced_unknown:
+            avail[p] = False
+        return avail
 
     def step(self, window, now):
         if self.start_ts is None:
@@ -62,8 +73,9 @@ class Analyzer:
         if self.availability is None:
             self.availability = detect_availability(stats)
 
-        status = evaluate(stats, self.baseline, self.cfg, self.availability)
-        raw = diagnose(stats, status, self.cfg, self.availability)
+        avail = self._effective_availability()
+        status = evaluate(stats, self.baseline, self.cfg, avail)
+        raw = diagnose(stats, status, self.cfg, avail)
         confirmed, changed, prev = self.hyst.update(raw.label)
         conf = raw.confidence if confirmed == raw.label else None
         return WindowResult(now, stats, status, raw, confirmed or WARMUP, conf, changed, prev,

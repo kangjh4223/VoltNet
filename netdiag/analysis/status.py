@@ -14,9 +14,15 @@ def _hit(value, ref, t, mode, direction):
         return value >= t["value"]
     if mode == "diff":
         delta = (value - ref) if direction == "up" else (ref - value)
-        return delta >= t["abs"]
-    # ratio: 기준 p90의 배수 이상 AND 기준 p90 + abs 이상
-    return value >= ref * t["ratio"] and value >= ref + t["abs"]
+        hit = "abs" in t and delta >= t["abs"]       # abs 가 없으면 상대 조건 없음 (floor 만)
+    else:
+        # ratio: 기준 p90의 배수 이상 AND 기준 p90 + abs 이상
+        hit = value >= ref * t["ratio"] and value >= ref + t["abs"]
+    # limit: 값 자체도 이 선을 넘어야 나쁨 (예: 신호가 평소보다 10dB 떨어져도 -65dBm 보다 좋으면 정상)
+    limit = t.get("limit")
+    if hit and limit is not None:
+        hit = value <= limit if direction == "down" else value >= limit
+    return hit
 
 
 def level_for(value, base, rule):

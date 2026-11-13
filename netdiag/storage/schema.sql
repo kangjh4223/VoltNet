@@ -13,6 +13,7 @@ CREATE TABLE IF NOT EXISTS baselines (
     ssid          TEXT,
     gw_ping_ok    INTEGER NOT NULL DEFAULT 1,   -- 0: 이 네트워크는 공유기 ping이 막혀 있음
     ext_ping_ok   INTEGER NOT NULL DEFAULT 1,
+    ext_target    TEXT    NOT NULL DEFAULT '8.8.8.8',  -- 기준 측정에 쓴 외부 ping 대상 (진단도 이걸로)
     created_at    INTEGER NOT NULL,
     updated_at    INTEGER NOT NULL
 );
@@ -38,6 +39,7 @@ CREATE TABLE IF NOT EXISTS sessions (
     interface     TEXT,
     gw_ping_ok    INTEGER,
     ext_ping_ok   INTEGER,
+    ext_target    TEXT    DEFAULT '8.8.8.8',    -- 외부 ping 대상 (도중에 바뀌면 바뀐 대상, 경위는 note)
     note          TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_sessions_baseline ON sessions(baseline_id, kind);

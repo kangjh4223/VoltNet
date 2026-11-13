@@ -83,7 +83,13 @@ class SimProbeSet:
         self.scenario = scenario
         self.rng = random.Random(seed)
         self.block_gw = block_gw
+        self.ext_target = "8.8.8.8"
         self._stop_evt = threading.Event()
+
+    def set_ext_target(self, host):
+        """(시뮬레이션) 외부 ping 대상. 값만 기록하고 생성하는 측정값은 같다."""
+        if host:
+            self.ext_target = host
 
     def set_scenario(self, name):
         if name not in PROFILES:

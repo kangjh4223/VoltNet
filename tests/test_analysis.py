@@ -40,6 +40,32 @@ def test_rssi_floor():
     assert level_for(-76, None, CFG["metrics"]["rssi_med"]) == VERY_BAD
 
 
+def test_rssi_drop_from_strong_signal_is_still_ok():
+    """기준 -34 에서 -44 로 10dB 떨어져도 -44 는 아주 좋은 신호라 정상."""
+    rule, base = CFG["metrics"]["rssi_med"], {"median": -34, "p90": -34}
+    assert level_for(-44, base, rule) == OK
+    assert level_for(-50, base, rule) == OK         # 16dB 하락이어도 -65 보다 좋으면 정상
+    assert level_for(-66, base, rule) == BAD        # 크게 떨어지고 -65 이하
+    stats = {**NORMAL_STATS, "rssi_med": -44, "gw_rtt_p90": 25}   # 공유기 지표가 나빠도
+    status = evaluate(stats, {**BASE, "rssi_med": base}, CFG)
+    assert status["rssi_med"]["level"] == OK
+    assert diagnose(stats, status, CFG).label == CONGESTION      # '신호 약함'이 아니라 혼잡
+
+
+def test_rssi_drop_below_limit_is_bad():
+    """기준 -50 에서 -66 이면 나쁨 (16dB 하락 AND -65 이하)."""
+    rule, base = CFG["metrics"]["rssi_med"], {"median": -50, "p90": -50}
+    assert level_for(-66, base, rule) == BAD
+    assert level_for(-62, base, rule) == OK          # 12dB 하락이지만 -65 보다 좋음
+    assert level_for(-65, base, rule) == BAD         # 경계값 -65 는 '이하'라 포함
+    assert level_for(-58, base, rule) == OK          # 8dB 하락은 원래 정상
+    assert level_for(-74, base, rule) == BAD         # 매우 나쁨은 -75 이하부터
+    assert level_for(-75, base, rule) == VERY_BAD    # floor
+    stats = {**NORMAL_STATS, "rssi_med": -66, "gw_rtt_p90": 25}
+    status = evaluate(stats, {**BASE, "rssi_med": base}, CFG)
+    assert diagnose(stats, status, CFG).label == WEAK_SIGNAL     # 신호 나쁨 + 공유기 나쁨
+
+
 def test_rules_each_cause():
     assert run() == NORMAL
     assert run(gw_loss_pct=100) == DISCONNECTED

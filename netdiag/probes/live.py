@@ -22,6 +22,8 @@
     (막힌 대상의 손실이 외부 손실률·기준을 오염시키지 않게. 바꾼 사실은 ProbeNote → sessions.note)
   - TCP 도 실패하면(진짜 인터넷 단절) 바꾸지 않고 손실을 그대로 내보낸다.
   - 바꾸는 건 세션당 한 번. 1.1.1.1 도 막혀 있으면 손실 그대로 → Analyzer 의 ping 차단 처리(TCP 대신 판정).
+  - 진단은 기준의 ext_target 으로 시작한다 (set_ext_target). 기준이 1.1.1.1 이면 대체 대상은 8.8.8.8.
+    진단 중에 바뀌어 기준과 달라지면 Engine 이 외부 ping 지표를 '모름'으로 돌린다.
 """
 import codecs
 import locale
@@ -223,17 +225,28 @@ class PingStream(threading.Thread):
 class LiveProbeSet:
     def __init__(self, ext_host="8.8.8.8", dns_name="www.google.com",
                  tcp_host="www.google.com", tcp_port=443, slow_interval=5.0,
-                 ext_fallback_host="1.1.1.1", ext_fallback_after=15):
+                 ext_fallback_hosts=("1.1.1.1", "8.8.8.8"), ext_fallback_after=15):
         self.ext_host, self.dns_name = ext_host, dns_name
         self.tcp_host, self.tcp_port = tcp_host, tcp_port
         self.slow_interval = slow_interval
-        self.ext_fallback_host = ext_fallback_host
+        self.ext_fallback_hosts = tuple(ext_fallback_hosts)   # 지금 대상과 다른 첫 번째로 바꾼다
         self.ext_fallback_after = ext_fallback_after     # 0 이면 대체하지 않음
         self.ext_switched = False
         self._threads, self._streams = [], {}
         self._streams_lock = threading.RLock()
         self._stop_evt = threading.Event()
         self.info = NetworkInfo()
+
+    @property
+    def ext_target(self):
+        """지금 외부 ping 대상 (시작 전이면 시작할 대상)."""
+        s = self._streams.get("ext")
+        return s.host if s else self.ext_host
+
+    def set_ext_target(self, host):
+        """시작 전에 외부 ping 대상을 정한다 (진단은 기준과 같은 대상으로)."""
+        if host:
+            self.ext_host = host
 
     def network_info(self):
         route = get_route_info()
@@ -289,8 +302,8 @@ class LiveProbeSet:
         TCP 연결이 되면 '이 대상의 ping 만 막힘'으로 보고 대체 대상으로 한 번 바꾼다. -> True
         TCP 도 안 되거나, 이미 바꿨거나, 측정이 끝났으면 바꾸지 않는다. -> False (손실 그대로 기록)
         """
-        if (self._stop_evt.is_set() or self.ext_switched or not self.ext_fallback_host
-                or stream.host == self.ext_fallback_host):
+        fallback = next((h for h in self.ext_fallback_hosts if h != stream.host), None)
+        if self._stop_evt.is_set() or self.ext_switched or not fallback:
             return False
         if tcp_connect_ms(self.tcp_host, self.tcp_port) is None:
             return False
@@ -299,10 +312,10 @@ class LiveProbeSet:
                 return False
             self.ext_switched = True
             stream.discard_held()
-            self._start_stream("ext", self.ext_fallback_host)
+            self._start_stream("ext", fallback)
         self.out.put(ProbeNote(time.time(), (
             f"외부 ping {stream.host} 이 처음 {self.ext_fallback_after}개 연속 실패했지만 "
-            f"TCP 연결은 돼서 외부 ping 대상을 {self.ext_fallback_host} 로 바꿨어요.")))
+            f"TCP 연결은 돼서 외부 ping 대상을 {fallback} 로 바꿨어요."), ext_target=fallback))
         return True
 
     def _slow_loop(self):

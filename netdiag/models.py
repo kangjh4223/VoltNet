@@ -49,6 +49,7 @@ class ProbeNote:
     측정값이 아니라서 윈도우에는 들어가지 않고, Engine 이 sessions.note 에 남긴다."""
     ts: float
     message: str
+    ext_target: Optional[str] = None    # 외부 ping 대상을 바꿨으면 새 대상
 
 
 @dataclass

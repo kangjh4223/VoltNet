@@ -69,7 +69,8 @@ class Engine:
                 return {"needs_confirm": True, "name": name}
             probes = self.probe_factory()
             net = probes.network_info()
-            sid = self.storage.create_session("baseline", self.cfg, place=place, net=dataclasses.asdict(net))
+            sid = self.storage.create_session("baseline", self.cfg, place=place, net=dataclasses.asdict(net),
+                                              ext_target=getattr(probes, "ext_target", None))
             self._ctx = dict(kind="baseline", session_id=sid, name=name, place=place, start=now,
                              slot=time_slot(now), day=day_type(now), net=net,
                              duration=duration_sec or self.cfg["baseline"]["duration_sec"])
@@ -85,8 +86,11 @@ class Engine:
             b = self.storage.get_baseline(baseline_name_) if baseline_name_ else self._auto_baseline(net)
             stats = self.storage.get_baseline_stats(b["id"]) if b else None
             availability = {"gw": bool(b["gw_ping_ok"]), "ext": bool(b["ext_ping_ok"])} if b else None
+            if b and hasattr(probes, "set_ext_target"):
+                probes.set_ext_target(b["ext_target"])     # 기준과 같은 외부 ping 대상으로 비교
             sid = self.storage.create_session("diagnosis", self.cfg, baseline_id=b["id"] if b else None,
-                                              place=b["place"] if b else None, net=dataclasses.asdict(net))
+                                              place=b["place"] if b else None, net=dataclasses.asdict(net),
+                                              ext_target=getattr(probes, "ext_target", None))
             now = time.time()
             self._ctx = dict(kind="diagnosis", session_id=sid, start=now, net=net, slot=time_slot(now),
                              analyzer=Analyzer(self.cfg, stats, availability), baseline=b)
@@ -217,13 +221,25 @@ class Engine:
             self._finish(ctx, result_status)
 
     def _take_notes(self, ctx, items):
-        """ProbeNote 는 측정값이 아니므로 골라내서 sessions.note 에 남기고, 나머지만 돌려준다."""
+        """ProbeNote 는 측정값이 아니므로 골라내서 sessions.note 에 남기고, 나머지만 돌려준다.
+
+        외부 ping 대상이 바뀌었으면 세션의 ext_target 을 고치고, 진단 중인데 기준의 대상과 달라졌으면
+        이후 외부 ping 지표를 '모름'으로 돌린다 (RTT 가 대상마다 달라 비교할 수 없으므로. TCP 로 대신 판정).
+        """
         rest = []
         for x in items:
             if isinstance(x, ProbeNote):
+                msg = x.message
+                if x.ext_target:
+                    self.storage.set_session_ext_target(ctx["session_id"], x.ext_target)
+                    b = ctx.get("baseline")
+                    if ctx.get("kind") == "diagnosis" and b and b["ext_target"] != x.ext_target:
+                        ctx["analyzer"].mark_unavailable("ext")
+                        msg += (f" 기준은 {b['ext_target']} 로 측정해서 외부 ping 지표는 '모름'으로 두고 "
+                                f"TCP 연결 시간으로 대신 판정해요.")
                 stamp = time.strftime("%H:%M:%S", time.localtime(x.ts))
-                self.storage.append_session_note(ctx["session_id"], f"[{stamp}] {x.message}")
-                self._emit("probe_note", message=x.message)
+                self.storage.append_session_note(ctx["session_id"], f"[{stamp}] {msg}")
+                self._emit("probe_note", message=msg)
             else:
                 rest.append(x)
         return rest
