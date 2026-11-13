@@ -123,7 +123,9 @@ LLM: 환경변수 `ANTHROPIC_API_KEY` 가 있으면 사용, 없으면 기본 문
   - [ ] **이 PC 는 영어 로캘**(표시 언어만 한국어, ACP 1252 / OEM 437)이라 ping·netsh 가 영어로 나옴.
         한국어 Windows 실기 확인은 아직 (`scratch/check_ping.py`, `check_cp949.py` 로 확인).
 - [ ] 실제 기준 측정 → 진단 콘솔 동작 확인 (집, 학교)
-- [ ] 외부 ping 차단 시 1.1.1.1 대체 (live.py TODO)
+- [x] 외부 ping 차단 시 1.1.1.1 대체: 처음 15개 연속 실패 + TCP 성공이면 세션당 한 번 교체, 막힌 대상의 손실은 버리고
+      `ProbeNote` → `sessions.note` 에 기록 (`live.py` 상단 설명, `tests/test_live_fallback.py`)
+  - [ ] 기준과 진단의 외부 ping 대상이 다르면 RTT 비교가 어긋남 (이 집: 1.1.1.1 약 10ms vs 8.8.8.8 약 42ms)
 - [ ] LLM 설명 실제 호출 확인, 프롬프트 다듬기 (`PROMPT_VERSION` 올리기)
 - [ ] 실험 1차 (정답 라벨 기록) → replay 로 기준값 조정 → 실험 2차로 최종 정확도
 - [ ] 화면 (PySide6 + pyqtgraph): 첫 실행 / 시작 화면 / 기준 측정 중 / 진단 화면

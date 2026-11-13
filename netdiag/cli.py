@@ -84,6 +84,8 @@ def _print_event(ev):
         print("=" * 70)
     elif t == "explanation":
         print(f"\n[설명{'' if d['ok'] else ' · 기본 문구'}] {d['text']}\n")
+    elif t == "probe_note":
+        print(f"\n[{_hms()}] ※ {d['message']}")
     elif t in ("network_change", "clock_jump", "error"):
         print(f"\n! {t}: {d}")
 
@@ -174,6 +176,8 @@ def cmd_list(args):
     for s in st.list_sessions()[:15]:
         print(f"  #{s['id']:<4} {s['kind']:<10} {s['status']:<10} "
               f"{dt.datetime.fromtimestamp(s['started_at'] / 1000):%m/%d %H:%M}  {s['place'] or ''}")
+        if s["note"]:
+            print(f"        메모: {s['note']}")
 
 
 def cmd_replay(args):

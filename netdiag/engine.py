@@ -12,6 +12,7 @@ Engine 은 화면을 직접 건드리지 않는다 (측정 스레드에서 UI �
   verdict_change     data: event_id, result
   explanation        data: event_id, text, ok
   network_change     data: old, new
+  probe_note         프로브가 측정 방식을 바꿈 (예: 외부 ping 대상 변경). data: message
   clock_jump         절전 복귀 등
   stopped            data: kind, session_id
   error              data: message
@@ -27,7 +28,7 @@ from netdiag.analysis.rules import WARMUP
 from netdiag.baseline.service import compute_baseline
 from netdiag.config import baseline_name, day_type, normalize_place, time_slot
 from netdiag.explain.llm import Explainer, build_payload
-from netdiag.models import SlowSample
+from netdiag.models import ProbeNote, SlowSample
 from netdiag.pipeline.window import WindowBuilder
 
 Event = namedtuple("Event", "type data")
@@ -181,7 +182,7 @@ class Engine:
                     self._emit("clock_jump")
                 last_wall, last_mono = now, mono
 
-                items = _drain(q)
+                items = self._take_notes(ctx, _drain(q))
                 for x in items:
                     builder.add(x)
                     if isinstance(x, SlowSample) and x.ssid and ssid0 and x.ssid != ssid0:
@@ -212,8 +213,20 @@ class Engine:
             self._emit("error", message=f"엔진 오류: {e!r}")
         finally:
             probes.stop()
-            self.storage.insert_items(ctx["session_id"], pending + _drain(q))
+            self.storage.insert_items(ctx["session_id"], pending + self._take_notes(ctx, _drain(q)))
             self._finish(ctx, result_status)
+
+    def _take_notes(self, ctx, items):
+        """ProbeNote 는 측정값이 아니므로 골라내서 sessions.note 에 남기고, 나머지만 돌려준다."""
+        rest = []
+        for x in items:
+            if isinstance(x, ProbeNote):
+                stamp = time.strftime("%H:%M:%S", time.localtime(x.ts))
+                self.storage.append_session_note(ctx["session_id"], f"[{stamp}] {x.message}")
+                self._emit("probe_note", message=x.message)
+            else:
+                rest.append(x)
+        return rest
 
     def _step(self, ctx, builder, now):
         res = ctx["analyzer"].step(builder.snapshot(now), now)

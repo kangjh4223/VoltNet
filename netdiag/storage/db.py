@@ -110,11 +110,20 @@ class Storage:
                         net.get("gateway"), net.get("dns_server"), net.get("interface"))).lastrowid
 
     def finish_session(self, session_id, status, note=None, availability=None):
+        """note 는 기존 메모 뒤에 덧붙인다 (측정 중에 남긴 메모를 지우지 않게)."""
         availability = availability or {}
-        self._q("""UPDATE sessions SET status=?, ended_at=?, note=COALESCE(?, note),
+        self.append_session_note(session_id, note)
+        self._q("""UPDATE sessions SET status=?, ended_at=?,
                    gw_ping_ok=COALESCE(?, gw_ping_ok), ext_ping_ok=COALESCE(?, ext_ping_ok) WHERE id=?""",
-                (status, ms(time.time()), note, _b(availability.get("gw")),
+                (status, ms(time.time()), _b(availability.get("gw")),
                  _b(availability.get("ext")), session_id))
+
+    def append_session_note(self, session_id, text):
+        if not text:
+            return
+        self._q("""UPDATE sessions SET note = CASE WHEN note IS NULL OR note = '' THEN ?
+                                                   ELSE note || ' / ' || ? END WHERE id=?""",
+                (text, text, session_id))
 
     def get_session(self, session_id):
         return self._one("SELECT * FROM sessions WHERE id=?", (session_id,))

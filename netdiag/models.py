@@ -44,6 +44,14 @@ class TrafficSample:
 
 
 @dataclass
+class ProbeNote:
+    """프로브가 측정 방식을 바꿨을 때 Engine 에 알리는 메모 (예: 외부 ping 대상 변경).
+    측정값이 아니라서 윈도우에는 들어가지 않고, Engine 이 sessions.note 에 남긴다."""
+    ts: float
+    message: str
+
+
+@dataclass
 class NetworkInfo:
     gateway: Optional[str] = None
     dns_server: Optional[str] = None
