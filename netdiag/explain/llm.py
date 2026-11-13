@@ -14,7 +14,7 @@ from netdiag.analysis.rules import METRIC_KO, METRIC_UNIT
 from netdiag.analysis.status import LEVEL_KO
 from netdiag.explain.fallback import fallback_text
 
-PROMPT_VERSION = "v1"
+PROMPT_VERSION = "v1.1"     # v1.1: payload 에 "근거 지표" 추가
 
 SYSTEM_PROMPT = (
     "너는 네트워크 지식이 없는 일반 사용자에게 네트워크 상태를 설명하는 도우미야. "
