@@ -1,0 +1,209 @@
+"""SQLite 저장소.
+
+- WAL 모드: 측정 스레드가 쓰는 동안에도 읽을 수 있다.
+- 연결 하나 + 잠금(lock) 하나로 모든 접근을 직렬화한다 (데이터 양이 작아서 충분).
+- 시간은 파이썬에서는 초(float), DB에서는 밀리초(int).
+"""
+import json
+import os
+import sqlite3
+import threading
+import time
+
+from netdiag.models import PingResult, SlowSample, TrafficSample
+
+SCHEMA_PATH = os.path.join(os.path.dirname(__file__), "schema.sql")
+
+
+def ms(ts):
+    return int(round(ts * 1000)) if ts is not None else None
+
+
+def sec(v):
+    return v / 1000.0 if v is not None else None
+
+
+def _b(v):
+    return None if v is None else int(bool(v))
+
+
+class Storage:
+    def __init__(self, path):
+        if path != ":memory:":
+            os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
+        self.conn = sqlite3.connect(path, check_same_thread=False)
+        self.conn.row_factory = sqlite3.Row
+        self.lock = threading.Lock()
+        with self.lock:
+            self.conn.execute("PRAGMA journal_mode = WAL")
+            self.conn.execute("PRAGMA foreign_keys = ON")
+            with open(SCHEMA_PATH, encoding="utf-8") as f:
+                self.conn.executescript(f.read())
+
+    def _q(self, sql, args=(), many=False):
+        with self.lock, self.conn:
+            cur = self.conn.executemany(sql, args) if many else self.conn.execute(sql, args)
+            return cur
+
+    def _all(self, sql, args=()):
+        with self.lock:
+            return [dict(r) for r in self.conn.execute(sql, args).fetchall()]
+
+    def _one(self, sql, args=()):
+        rows = self._all(sql, args)
+        return rows[0] if rows else None
+
+    # ---------- 기준 ----------
+    def get_baseline(self, name):
+        return self._one("SELECT * FROM baselines WHERE name = ?", (name,))
+
+    def get_baseline_by_id(self, bid):
+        return self._one("SELECT * FROM baselines WHERE id = ?", (bid,))
+
+    def list_baselines(self):
+        return self._all("""
+            SELECT b.*, s.started_at AS measured_at
+            FROM baselines b
+            LEFT JOIN sessions s ON s.baseline_id = b.id AND s.kind = 'baseline' AND s.status = 'completed'
+            ORDER BY b.updated_at DESC""")
+
+    def get_baseline_stats(self, baseline_id):
+        rows = self._all("SELECT * FROM baseline_stats WHERE baseline_id = ?", (baseline_id,))
+        return {r["metric"]: {k: r[k] for k in ("n", "median", "p10", "p90", "max")} for r in rows}
+
+    def save_baseline(self, name, place, slot, day, ssid, session_id, stats, availability):
+        """새 기준 측정이 성공했을 때 호출. 같은 이름의 이전 측정 세션은 삭제한다."""
+        now = ms(time.time())
+        with self.lock, self.conn:
+            c = self.conn
+            row = c.execute("SELECT id FROM baselines WHERE name = ?", (name,)).fetchone()
+            if row:
+                bid = row["id"]
+                c.execute("""UPDATE baselines SET ssid=?, gw_ping_ok=?, ext_ping_ok=?, updated_at=?
+                             WHERE id=?""",
+                          (ssid, _b(availability.get("gw", True)), _b(availability.get("ext", True)), now, bid))
+                # 이전 기준 측정 세션 삭제 (ping/slow/traffic은 CASCADE로 같이 삭제됨)
+                c.execute("DELETE FROM sessions WHERE baseline_id=? AND kind='baseline' AND id<>?",
+                          (bid, session_id))
+                c.execute("DELETE FROM baseline_stats WHERE baseline_id=?", (bid,))
+            else:
+                bid = c.execute("""INSERT INTO baselines(name, place, time_slot, day_type, ssid,
+                                   gw_ping_ok, ext_ping_ok, created_at, updated_at)
+                                   VALUES (?,?,?,?,?,?,?,?,?)""",
+                                (name, place, slot, day, ssid, _b(availability.get("gw", True)),
+                                 _b(availability.get("ext", True)), now, now)).lastrowid
+            c.execute("UPDATE sessions SET baseline_id=? WHERE id=?", (bid, session_id))
+            c.executemany("""INSERT INTO baseline_stats(baseline_id, metric, n, median, p10, p90, max, computed_at)
+                             VALUES (?,?,?,?,?,?,?,?)""",
+                          [(bid, m, v["n"], v["median"], v["p10"], v["p90"], v["max"], now)
+                           for m, v in stats.items()])
+        return bid
+
+    # ---------- 세션 ----------
+    def create_session(self, kind, cfg, baseline_id=None, place=None, net=None):
+        net = net or {}
+        return self._q("""INSERT INTO sessions(kind, baseline_id, config_json, started_at, place,
+                          ssid, bssid, band, channel, gateway_ip, dns_server, interface)
+                          VALUES (?,?,?,?,?,?,?,?,?,?,?,?)""",
+                       (kind, baseline_id, json.dumps(cfg, ensure_ascii=False), ms(time.time()), place,
+                        net.get("ssid"), net.get("bssid"), net.get("band"), net.get("channel"),
+                        net.get("gateway"), net.get("dns_server"), net.get("interface"))).lastrowid
+
+    def finish_session(self, session_id, status, note=None, availability=None):
+        availability = availability or {}
+        self._q("""UPDATE sessions SET status=?, ended_at=?, note=COALESCE(?, note),
+                   gw_ping_ok=COALESCE(?, gw_ping_ok), ext_ping_ok=COALESCE(?, ext_ping_ok) WHERE id=?""",
+                (status, ms(time.time()), note, _b(availability.get("gw")),
+                 _b(availability.get("ext")), session_id))
+
+    def get_session(self, session_id):
+        return self._one("SELECT * FROM sessions WHERE id=?", (session_id,))
+
+    def list_sessions(self, kind=None):
+        if kind:
+            return self._all("SELECT * FROM sessions WHERE kind=? ORDER BY id DESC", (kind,))
+        return self._all("SELECT * FROM sessions ORDER BY id DESC")
+
+    # ---------- 측정값 ----------
+    def insert_items(self, session_id, items):
+        pings, slows, traffic = [], [], []
+        for x in items:
+            if isinstance(x, PingResult):
+                pings.append((session_id, x.target, x.seq, ms(x.ts), x.rtt_ms))
+            elif isinstance(x, SlowSample):
+                slows.append((session_id, ms(x.ts), _b(x.connected), x.ssid, x.bssid, x.channel, x.band,
+                              x.rssi_dbm, x.signal_pct, x.rssi_source, x.rx_rate_mbps, x.tx_rate_mbps,
+                              x.dns_ms, _b(x.dns_ok), x.tcp_ms, _b(x.tcp_ok)))
+            elif isinstance(x, TrafficSample):
+                traffic.append((session_id, ms(x.ts), x.rx_kbps, x.tx_kbps))
+        with self.lock, self.conn:
+            c = self.conn
+            if pings:
+                c.executemany("INSERT OR IGNORE INTO ping_results VALUES (?,?,?,?,?)", pings)
+            if slows:
+                c.executemany("INSERT OR IGNORE INTO slow_samples VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)", slows)
+            if traffic:
+                c.executemany("INSERT OR IGNORE INTO traffic_samples VALUES (?,?,?,?)", traffic)
+
+    def load_items(self, session_id):
+        """세션의 측정값 전부를 모델 객체로 (재생, 기준 계산용)."""
+        out = []
+        for r in self._all("SELECT * FROM ping_results WHERE session_id=?", (session_id,)):
+            out.append(PingResult(r["target"], r["seq"], sec(r["ts"]), r["rtt_ms"]))
+        for r in self._all("SELECT * FROM slow_samples WHERE session_id=?", (session_id,)):
+            out.append(SlowSample(
+                ts=sec(r["ts"]), connected=None if r["connected"] is None else bool(r["connected"]),
+                ssid=r["ssid"], bssid=r["bssid"], channel=r["channel"], band=r["band"],
+                rssi_dbm=r["rssi_dbm"], signal_pct=r["signal_pct"], rssi_source=r["rssi_source"],
+                rx_rate_mbps=r["rx_rate_mbps"], tx_rate_mbps=r["tx_rate_mbps"],
+                dns_ms=r["dns_ms"], dns_ok=None if r["dns_ok"] is None else bool(r["dns_ok"]),
+                tcp_ms=r["tcp_ms"], tcp_ok=None if r["tcp_ok"] is None else bool(r["tcp_ok"])))
+        for r in self._all("SELECT * FROM traffic_samples WHERE session_id=?", (session_id,)):
+            out.append(TrafficSample(sec(r["ts"]), r["rx_kbps"], r["tx_kbps"]))
+        out.sort(key=lambda x: x.ts)
+        return out
+
+    # ---------- 판정 결과, 이벤트 ----------
+    def insert_window_result(self, session_id, res):
+        self._q("""INSERT OR REPLACE INTO window_results VALUES (?,?,?,?,?,?,?)""",
+                (session_id, ms(res.ts), json.dumps(res.stats, ensure_ascii=False),
+                 json.dumps(res.status, ensure_ascii=False), res.raw.label, res.verdict, res.confidence))
+
+    def insert_event(self, session_id, ts, type_, from_verdict=None, to_verdict=None,
+                     confidence=None, snapshot=None, note=None):
+        return self._q("""INSERT INTO events(session_id, ts, type, from_verdict, to_verdict, confidence,
+                          snapshot_json, note) VALUES (?,?,?,?,?,?,?,?)""",
+                       (session_id, ms(ts), type_, from_verdict, to_verdict, confidence,
+                        json.dumps(snapshot, ensure_ascii=False) if snapshot is not None else None,
+                        note)).lastrowid
+
+    def update_event_llm(self, event_id, model, prompt_version, request, response, latency_ms, ok, fallback):
+        self._q("""UPDATE events SET llm_model=?, prompt_version=?, llm_request=?, llm_response=?,
+                   llm_latency_ms=?, llm_ok=?, fallback_used=? WHERE id=?""",
+                (model, prompt_version, json.dumps(request, ensure_ascii=False), response,
+                 latency_ms, _b(ok), _b(fallback), event_id))
+
+    def list_events(self, session_id):
+        return self._all("SELECT * FROM events WHERE session_id=? ORDER BY ts", (session_id,))
+
+    # ---------- 실험 라벨 ----------
+    def add_label(self, session_id, start_ts, end_ts, scenario, expected, note=None):
+        return self._q("""INSERT INTO ground_truth(session_id, start_ts, end_ts, scenario, expected, note)
+                          VALUES (?,?,?,?,?,?)""",
+                       (session_id, ms(start_ts), ms(end_ts), scenario, expected, note)).lastrowid
+
+    def get_labels(self, session_id):
+        rows = self._all("SELECT * FROM ground_truth WHERE session_id=? ORDER BY start_ts", (session_id,))
+        for r in rows:
+            r["start_ts"], r["end_ts"] = sec(r["start_ts"]), sec(r["end_ts"])
+        return rows
+
+    def live_accuracy(self, session_id):
+        """실시간 진단 때 저장된 판정(window_results)과 정답 라벨 비교."""
+        return self._all("""
+            SELECT g.scenario, g.expected, COUNT(*) AS windows,
+                   SUM(CASE WHEN w.verdict = g.expected THEN 1 ELSE 0 END) AS correct
+            FROM ground_truth g
+            JOIN window_results w ON w.session_id = g.session_id AND w.ts BETWEEN g.start_ts AND g.end_ts
+            WHERE g.session_id = ? AND w.verdict <> '판정 중'
+            GROUP BY g.id ORDER BY g.start_ts""", (session_id,))

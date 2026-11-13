@@ -1,0 +1,290 @@
+"""Engine: 백엔드의 유일한 창구.
+
+화면(콘솔이든 PyQt 든)은 Engine 의 메서드로 명령하고, Engine.events 큐에서 알림을 꺼내 그린다.
+Engine 은 화면을 직접 건드리지 않는다 (측정 스레드에서 UI 를 건드리면 PyQt 가 죽는다).
+
+알림 종류 (Event.type)
+  tick               1초마다. data: items(이번 1초에 들어온 측정값), state
+  baseline_progress  data: elapsed, duration
+  baseline_done      data: ok, message, name, baseline_id
+  diagnosis_started  data: session_id, baseline(이름 또는 None), uses_default
+  window             5초마다 판정. data: result(WindowResult)
+  verdict_change     data: event_id, result
+  explanation        data: event_id, text, ok
+  network_change     data: old, new
+  clock_jump         절전 복귀 등
+  stopped            data: kind, session_id
+  error              data: message
+"""
+import dataclasses
+import queue
+import threading
+import time
+from collections import namedtuple
+
+from netdiag.analysis.analyzer import Analyzer
+from netdiag.analysis.rules import WARMUP
+from netdiag.baseline.service import compute_baseline
+from netdiag.config import baseline_name, day_type, normalize_place, time_slot
+from netdiag.explain.llm import Explainer, build_payload
+from netdiag.models import SlowSample
+from netdiag.pipeline.window import WindowBuilder
+
+Event = namedtuple("Event", "type data")
+
+IDLE, BASELINE, DIAGNOSIS = "대기", "기준 측정 중", "진단 중"
+FLUSH_SEC = 5.0
+CLOCK_JUMP_SEC = 3.0
+
+
+class Engine:
+    def __init__(self, storage, cfg, probe_factory, explainer=None):
+        self.storage = storage
+        self.cfg = cfg
+        self.probe_factory = probe_factory
+        self.explainer = explainer or Explainer(cfg)
+        self.events = queue.Queue()
+        self.state = IDLE
+        self._lock = threading.RLock()
+        self._ctx = None
+        self._thread = None
+        self._stop_evt = threading.Event()
+        self._probes = None
+        self._open_label = None
+        self.current_verdict = None
+
+    # ------------------------------------------------------------------ 명령
+    def start_baseline(self, place, confirm_replace=False, duration_sec=None):
+        """같은 이름의 기준이 있으면 confirm_replace=True 일 때만 진행 (성공하면 이전 기록 삭제)."""
+        with self._lock:
+            self._require_idle()
+            place = normalize_place(place)
+            if not place:
+                raise ValueError("장소 이름을 입력해 주세요.")
+            now = time.time()
+            name = baseline_name(place, now)
+            existing = self.storage.get_baseline(name)
+            if existing and not confirm_replace:
+                return {"needs_confirm": True, "name": name}
+            probes = self.probe_factory()
+            net = probes.network_info()
+            sid = self.storage.create_session("baseline", self.cfg, place=place, net=dataclasses.asdict(net))
+            self._ctx = dict(kind="baseline", session_id=sid, name=name, place=place, start=now,
+                             slot=time_slot(now), day=day_type(now), net=net,
+                             duration=duration_sec or self.cfg["baseline"]["duration_sec"])
+            self._launch(probes, BASELINE)
+            return {"needs_confirm": False, "name": name, "session_id": sid, "replacing": bool(existing)}
+
+    def start_diagnosis(self, baseline_name_=None):
+        """baseline_name_ 이 없으면 지금 Wi-Fi(SSID)와 시간대에 맞는 기준을 자동으로 고른다."""
+        with self._lock:
+            self._require_idle()
+            probes = self.probe_factory()
+            net = probes.network_info()
+            b = self.storage.get_baseline(baseline_name_) if baseline_name_ else self._auto_baseline(net)
+            stats = self.storage.get_baseline_stats(b["id"]) if b else None
+            availability = {"gw": bool(b["gw_ping_ok"]), "ext": bool(b["ext_ping_ok"])} if b else None
+            sid = self.storage.create_session("diagnosis", self.cfg, baseline_id=b["id"] if b else None,
+                                              place=b["place"] if b else None, net=dataclasses.asdict(net))
+            now = time.time()
+            self._ctx = dict(kind="diagnosis", session_id=sid, start=now, net=net, slot=time_slot(now),
+                             analyzer=Analyzer(self.cfg, stats, availability), baseline=b)
+            self.current_verdict = None
+            self._launch(probes, DIAGNOSIS)
+            self._emit("diagnosis_started", session_id=sid, baseline=b["name"] if b else None,
+                       uses_default=b is None)
+            return sid
+
+    def stop(self):
+        self._stop_evt.set()
+
+    def wait(self, timeout=None):
+        if self._thread:
+            self._thread.join(timeout)
+
+    def mark_discomfort(self, note=None):
+        ctx = self._ctx
+        if not ctx or ctx["kind"] != "diagnosis":
+            return None
+        return self.storage.insert_event(ctx["session_id"], time.time(), "user_mark",
+                                         to_verdict=self.current_verdict, note=note)
+
+    def label_start(self, scenario, expected):
+        """실험용: 지금부터 '이 상황'이라고 표시 (ground_truth)."""
+        self.label_end()
+        self._open_label = (time.time(), scenario, expected)
+
+    def label_end(self):
+        ctx, lab = self._ctx, self._open_label
+        self._open_label = None
+        if ctx and lab:
+            return self.storage.add_label(ctx["session_id"], lab[0], time.time(), lab[1], lab[2])
+        return None
+
+    def set_sim_scenario(self, name):
+        """시뮬레이션 모드에서만: 측정 상황 바꾸기."""
+        if self._probes and hasattr(self._probes, "set_scenario"):
+            self._probes.set_scenario(name)
+            return True
+        return False
+
+    def list_baselines(self):
+        return self.storage.list_baselines()
+
+    # ------------------------------------------------------------------ 내부
+    def _require_idle(self):
+        if self.state != IDLE:
+            raise RuntimeError(f"지금은 {self.state}이에요. 먼저 중지해 주세요.")
+
+    def _emit(self, type_, **data):
+        self.events.put(Event(type_, data))
+
+    def _auto_baseline(self, net):
+        cands = [b for b in self.storage.list_baselines() if net.ssid and b["ssid"] == net.ssid]
+        now = time.time()
+        for b in cands:
+            if b["time_slot"] == time_slot(now) and b["day_type"] == day_type(now):
+                return b
+        return cands[0] if cands else None
+
+    def _launch(self, probes, state):
+        self._probes = probes
+        self.state = state
+        self._stop_evt.clear()
+        self._thread = threading.Thread(target=self._run, daemon=True, name="engine")
+        self._thread.start()
+
+    def _run(self):
+        ctx, probes = self._ctx, self._probes
+        q = queue.Queue()
+        builder = WindowBuilder(self.cfg["window_sec"])
+        pending = []
+        last_flush = last_step = time.time()
+        last_wall, last_mono = time.time(), time.monotonic()
+        ssid0 = ctx["net"].ssid
+        result_status = "completed"
+        try:
+            probes.start(q)
+            while not self._stop_evt.wait(1.0):
+                now, mono = time.time(), time.monotonic()
+
+                # 절전 복귀 / 시계 변경 감지: 실제 시각과 단조 시계가 따로 움직였으면 윈도우를 비운다
+                if abs((now - last_wall) - (mono - last_mono)) > CLOCK_JUMP_SEC:
+                    builder.reset()
+                    if ctx["kind"] == "diagnosis":
+                        ctx["analyzer"].reset()
+                        self.storage.insert_event(ctx["session_id"], now, "clock_jump")
+                    else:
+                        result_status = "aborted"
+                        self._emit("error", message="측정 중 절전 모드가 감지되어 기준 측정을 중단했어요.")
+                        break
+                    self._emit("clock_jump")
+                last_wall, last_mono = now, mono
+
+                items = _drain(q)
+                for x in items:
+                    builder.add(x)
+                    if isinstance(x, SlowSample) and x.ssid and ssid0 and x.ssid != ssid0:
+                        self._on_network_change(ctx, builder, ssid0, x.ssid, now)
+                        ssid0 = x.ssid
+                pending.extend(items)
+                self._emit("tick", items=items, state=self.state)
+
+                if now - last_flush >= FLUSH_SEC:
+                    self.storage.insert_items(ctx["session_id"], pending)
+                    pending, last_flush = [], now
+
+                if ctx["kind"] == "baseline":
+                    if ctx.get("abort"):
+                        result_status = "aborted"
+                        break
+                    elapsed = now - ctx["start"]
+                    self._emit("baseline_progress", elapsed=elapsed, duration=ctx["duration"])
+                    if elapsed >= ctx["duration"]:
+                        break
+                elif now - last_step >= self.cfg["step_sec"] - 1e-6:
+                    last_step = now
+                    self._step(ctx, builder, now)
+            else:
+                result_status = "aborted" if ctx["kind"] == "baseline" else "completed"
+        except Exception as e:                      # 엔진이 조용히 죽지 않게
+            result_status = "aborted"
+            self._emit("error", message=f"엔진 오류: {e!r}")
+        finally:
+            probes.stop()
+            self.storage.insert_items(ctx["session_id"], pending + _drain(q))
+            self._finish(ctx, result_status)
+
+    def _step(self, ctx, builder, now):
+        res = ctx["analyzer"].step(builder.snapshot(now), now)
+        self.storage.insert_window_result(ctx["session_id"], res)
+        self._emit("window", result=res)
+        if res.changed and res.verdict != WARMUP:
+            self.current_verdict = res.verdict
+            eid = self.storage.insert_event(ctx["session_id"], now, "verdict_change",
+                                            from_verdict=res.previous, to_verdict=res.verdict,
+                                            confidence=res.confidence, snapshot=res.status)
+            self._emit("verdict_change", event_id=eid, result=res)
+            if res.verdict != "정상":
+                threading.Thread(target=self._explain, args=(ctx, eid, res), daemon=True).start()
+
+    def _explain(self, ctx, event_id, res):
+        payload = build_payload(res, band=ctx["net"].band, time_desc=ctx.get("slot"))
+        r = self.explainer.explain(payload)
+        self.storage.update_event_llm(event_id, r["model"], r["prompt_version"], payload, r["text"],
+                                      r["latency_ms"], r["ok"], r["fallback"])
+        self._emit("explanation", event_id=event_id, text=r["text"], ok=r["ok"])
+
+    def _on_network_change(self, ctx, builder, old, new, now):
+        builder.reset()
+        self._emit("network_change", old=old, new=new)
+        if ctx["kind"] == "diagnosis":
+            ctx["analyzer"].reset()
+            self.storage.insert_event(ctx["session_id"], now, "network_change", note=f"{old} -> {new}")
+        else:
+            ctx["abort"] = True
+            self._emit("error", message="기준 측정 중 Wi-Fi 가 바뀌어서 측정을 중단했어요.")
+
+    def _finish(self, ctx, status):
+        sid = ctx["session_id"]
+        try:
+            if ctx["kind"] == "baseline":
+                if status == "completed":
+                    self._finish_baseline(ctx)
+                else:
+                    self.storage.finish_session(sid, "aborted")
+                    self._emit("baseline_done", ok=False, message="기준 측정이 중단됐어요. 기존 기준은 그대로예요.",
+                               name=ctx["name"], baseline_id=None)
+            else:
+                self.label_end()
+                self.storage.finish_session(sid, "completed",
+                                            availability=ctx["analyzer"].availability or {})
+        finally:
+            self.state = IDLE
+            self._ctx = None
+            self._emit("stopped", kind=ctx["kind"], session_id=sid)
+
+    def _finish_baseline(self, ctx):
+        sid = ctx["session_id"]
+        res = compute_baseline(self.storage.load_items(sid), self.cfg)
+        if not res.ok:
+            self.storage.finish_session(sid, "rejected", note=res.message, availability=res.availability)
+            self._emit("baseline_done", ok=False, message=res.message + " 기존 기준은 그대로예요.",
+                       name=ctx["name"], baseline_id=None)
+            return
+        self.storage.finish_session(sid, "completed", availability=res.availability)
+        bid = self.storage.save_baseline(ctx["name"], ctx["place"], ctx["slot"], ctx["day"], ctx["net"].ssid,
+                                         sid, res.stats, res.availability)
+        note = ""
+        if not res.availability.get("gw", True):
+            note = " (이 네트워크는 공유기 ping 이 막혀 있어 해당 지표는 판정에서 제외돼요)"
+        self._emit("baseline_done", ok=True, message=res.message + note, name=ctx["name"], baseline_id=bid)
+
+
+def _drain(q):
+    out = []
+    while True:
+        try:
+            out.append(q.get_nowait())
+        except queue.Empty:
+            return out

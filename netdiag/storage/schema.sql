@@ -1,0 +1,140 @@
+-- 기준 비교 네트워크 진단기 - SQLite 스키마 (9개 테이블)
+-- 시간은 모두 Unix epoch 밀리초(INTEGER).
+
+PRAGMA foreign_keys = ON;
+
+-- 1. 기준: '도서관-오후-평일' 하나. 같은 이름으로 다시 측정하면 이전 세션은 삭제된다.
+CREATE TABLE IF NOT EXISTS baselines (
+    id            INTEGER PRIMARY KEY,
+    name          TEXT    NOT NULL UNIQUE,
+    place         TEXT    NOT NULL,
+    time_slot     TEXT    NOT NULL CHECK (time_slot IN ('새벽','오전','오후','저녁')),
+    day_type      TEXT    NOT NULL CHECK (day_type IN ('평일','주말')),
+    ssid          TEXT,
+    gw_ping_ok    INTEGER NOT NULL DEFAULT 1,   -- 0: 이 네트워크는 공유기 ping이 막혀 있음
+    ext_ping_ok   INTEGER NOT NULL DEFAULT 1,
+    created_at    INTEGER NOT NULL,
+    updated_at    INTEGER NOT NULL
+);
+
+-- 2. 세션: 기준 측정 10분 한 번, 또는 진단 한 번
+CREATE TABLE IF NOT EXISTS sessions (
+    id            INTEGER PRIMARY KEY,
+    kind          TEXT    NOT NULL CHECK (kind IN ('baseline','diagnosis')),
+    baseline_id   INTEGER REFERENCES baselines(id) ON DELETE SET NULL,
+                  -- baseline: 성공하면 연결됨 / diagnosis: 비교에 쓴 기준 (NULL = 일반 기준값)
+    config_json   TEXT    NOT NULL,             -- 이 세션에 쓴 판정 기준값 (재현용)
+    started_at    INTEGER NOT NULL,
+    ended_at      INTEGER,
+    status        TEXT    NOT NULL DEFAULT 'running'
+                  CHECK (status IN ('running','completed','aborted','rejected')),
+    place         TEXT,
+    ssid          TEXT,
+    bssid         TEXT,
+    band          TEXT,
+    channel       INTEGER,
+    gateway_ip    TEXT,
+    dns_server    TEXT,
+    interface     TEXT,
+    gw_ping_ok    INTEGER,
+    ext_ping_ok   INTEGER,
+    note          TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_sessions_baseline ON sessions(baseline_id, kind);
+
+-- 3. ping 응답 하나하나 (1초 칸에 맞추지 않음)
+CREATE TABLE IF NOT EXISTS ping_results (
+    session_id    INTEGER NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+    target        TEXT    NOT NULL CHECK (target IN ('gw','ext')),
+    seq           INTEGER NOT NULL,
+    ts            INTEGER NOT NULL,
+    rtt_ms        REAL,                         -- NULL = 손실
+    PRIMARY KEY (session_id, target, seq)
+) WITHOUT ROWID;
+
+-- 4. 5초 측정 (Wi-Fi, DNS, TCP)
+CREATE TABLE IF NOT EXISTS slow_samples (
+    session_id    INTEGER NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+    ts            INTEGER NOT NULL,
+    connected     INTEGER,
+    ssid          TEXT,
+    bssid         TEXT,
+    channel       INTEGER,
+    band          TEXT,
+    rssi_dbm      REAL,
+    signal_pct    INTEGER,
+    rssi_source   TEXT,
+    rx_rate_mbps  REAL,
+    tx_rate_mbps  REAL,
+    dns_ms        REAL,
+    dns_ok        INTEGER,
+    tcp_ms        REAL,
+    tcp_ok        INTEGER,
+    PRIMARY KEY (session_id, ts)
+) WITHOUT ROWID;
+
+-- 5. 1초 트래픽 (기본 인터페이스만)
+CREATE TABLE IF NOT EXISTS traffic_samples (
+    session_id    INTEGER NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+    ts            INTEGER NOT NULL,
+    rx_kbps       REAL,
+    tx_kbps       REAL,
+    PRIMARY KEY (session_id, ts)
+) WITHOUT ROWID;
+
+-- 6. 기준 통계 (윈도우 지표들의 분포)
+CREATE TABLE IF NOT EXISTS baseline_stats (
+    baseline_id   INTEGER NOT NULL REFERENCES baselines(id) ON DELETE CASCADE,
+    metric        TEXT    NOT NULL,
+    n             INTEGER NOT NULL,
+    median        REAL,
+    p10           REAL,
+    p90           REAL,
+    max           REAL,
+    computed_at   INTEGER NOT NULL,
+    PRIMARY KEY (baseline_id, metric)
+);
+
+-- 7. 5초마다 판정 결과 (진단 세션)
+CREATE TABLE IF NOT EXISTS window_results (
+    session_id    INTEGER NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+    ts            INTEGER NOT NULL,
+    stats_json    TEXT    NOT NULL,
+    status_json   TEXT    NOT NULL,             -- 비교표
+    raw_verdict   TEXT    NOT NULL,
+    verdict       TEXT    NOT NULL,
+    confidence    TEXT,
+    PRIMARY KEY (session_id, ts)
+) WITHOUT ROWID;
+
+-- 8. 이벤트: 판정 변경 / 불편해요 / 네트워크 변경 + LLM 설명
+CREATE TABLE IF NOT EXISTS events (
+    id             INTEGER PRIMARY KEY,
+    session_id     INTEGER NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+    ts             INTEGER NOT NULL,
+    type           TEXT    NOT NULL CHECK (type IN ('verdict_change','user_mark','network_change','clock_jump')),
+    from_verdict   TEXT,
+    to_verdict     TEXT,
+    confidence     TEXT,
+    snapshot_json  TEXT,                        -- 그 순간의 비교표
+    llm_model      TEXT,
+    prompt_version TEXT,
+    llm_request    TEXT,
+    llm_response   TEXT,
+    llm_latency_ms INTEGER,
+    llm_ok         INTEGER,
+    fallback_used  INTEGER,
+    note           TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_events_session ON events(session_id, ts);
+
+-- 9. 실험 정답 라벨 (ground truth): 일부러 만든 상황 구간과 기대 판정
+CREATE TABLE IF NOT EXISTS ground_truth (
+    id            INTEGER PRIMARY KEY,
+    session_id    INTEGER NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+    start_ts      INTEGER NOT NULL,
+    end_ts        INTEGER NOT NULL,
+    scenario      TEXT    NOT NULL,
+    expected      TEXT    NOT NULL,
+    note          TEXT
+);

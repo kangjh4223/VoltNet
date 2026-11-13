@@ -1,0 +1,130 @@
+# 기준 비교 네트워크 진단기 (컴퓨터공학부 캡스톤디자인)
+
+## 한 줄 요약
+노트북 한 대로 장소별 **평소 네트워크 상태(기준)**를 10분 측정해 저장해 두고, 사용자가 불편할 때 **진단**을 켜면 최근 60초를 기준과 비교해 **어느 구간이 문제인지 규칙으로 판정**하고, **LLM은 그 판정을 쉬운 말로 설명**만 한다.
+
+- 대상: 네트워크 지식이 없는 일반 사용자, **Windows 노트북**, Wi-Fi
+- 언어: Python 3.10+, 표준 라이브러리 위주 (psutil 선택), DB는 SQLite
+- 마감: 약 3주. **범위를 늘리지 말 것.** 완성도와 실험 결과가 우선.
+
+## 확정된 설계 결정 (임의로 바꾸지 말 것. 바꾸려면 먼저 사용자에게 물어보기)
+1. **판정은 규칙 기반, LLM은 설명만.** LLM 출력으로 판정을 바꾸지 않는다. LLM이 실패하면 `explain/fallback.py` 기본 문구.
+2. **기준 측정 10분**, 장소 이름 + 자동 시간대(새벽/오전/오후/저녁) + 요일(평일/주말) → `도서관-오후-평일`.
+3. **같은 이름으로 다시 측정하면 교체**: 새 측정이 안정성 검사를 통과한 뒤에만 이전 기준 세션을 **삭제**한다. 기준 합치기(누적)는 하지 않는다. 실패·중단이면 기존 기준 유지.
+4. **진단 데이터는 절대 기준에 섞지 않는다.**
+5. **슬라이딩 윈도우 60초, 5초마다 판정**, 같은 판정이 **3번 연속**(히스테리시스)이어야 확정. 첫 60초는 '판정 중'.
+6. **기준도 같은 60초 윈도우를 밀며 계산**한 지표들의 분포(중앙값, p10, p90, max)로 저장 → 진단 윈도우와 같은 조건으로 비교.
+7. 판정 기준: 상대 기준(배수) **AND** 최소 절대 차이. 값은 `config/thresholds.json`. 세션마다 `sessions.config_json`에 복사해 재현 가능.
+8. **ping 결과는 1초 칸에 맞추지 않고 응답 하나하나 저장**. 손실률 분모 = 실제로 보낸 개수.
+9. **ping 이 막힌 네트워크**(학교·공용 Wi-Fi)는 기준 측정 때 감지해서 해당 지표를 '모름'으로 처리. 외부 ping 이 막히면 TCP 연결 시간으로 대신 판정.
+10. 배경 트래픽은 **기본 경로 인터페이스 하나만** (VPN·가상 어댑터 제외).
+11. **Engine 이 백엔드의 유일한 창구.** 화면은 `Engine.events` 큐를 꺼내 그리기만 한다. 측정 스레드에서 UI 를 건드리지 않는다.
+12. 다운로드/업로드 속도 측정은 하지 않는다 (회선을 꽉 채워서 계속 켜 둘 수 없음).
+13. 화면은 백엔드가 콘솔에서 다 돌아간 뒤에 붙인다. 데스크톱 앱(PyQt/PySide + pyqtgraph). 웹 서버 구조로 바꾸지 않는다.
+
+## 판정: 원인 8가지 (위에서부터 처음 맞는 것)
+| 순서 | 판정 | 조건 요약 |
+|---|---|---|
+| 1 | 공유기 연결 끊김 | Wi-Fi 연결 안 됨, 또는 공유기 ping 손실 ≥ 80% |
+| 2 | 신호 약함 | RSSI 매우 나쁨, 또는 RSSI 나쁨 + 공유기(또는 외부) 지표 나쁨 |
+| 3 | 내 트래픽 포화 | 배경 트래픽 ≥ 3Mbps + (공유기 또는 외부 RTT 나쁨) |
+| 4 | Wi-Fi 혼잡·간섭 | 신호 정상 + 공유기 RTT/손실/지터 중 하나 이상 나쁨 |
+| 5 | 회선(통신사) 문제 | 공유기 정상 + 외부 RTT/손실 나쁨 (외부 손실 ≥ 80% 면 '인터넷 단절' detail) |
+| 6 | DNS 문제 | 공유기·외부 정상 + DNS 응답 또는 실패율 나쁨 |
+| 7 | 정상 | 나쁜 지표 없음 |
+| 8 | 복합·불확실 | 그 밖의 조합 |
+확신도: 근거 지표 중 '매우 나쁨'이 있거나 3개 이상 → 높음, 2개 → 보통, 1개 → 낮음.
+
+## 측정 항목
+| 측정 | 간격 | 방법 (Windows) | 지표 |
+|---|---|---|---|
+| 공유기 ping | 응답마다(약 1초) | `ping -t <gateway>` 를 계속 켜 두고 한 줄씩 읽기 | p90, 손실률, 지터 |
+| 외부 ping | 응답마다 | `ping -t 8.8.8.8` | p90, 손실률 |
+| Wi-Fi | 5초 | `netsh wlan show interfaces` (Rssi 줄 있으면 사용, 없으면 신호%/2-100) | RSSI 중앙값, 연결 상태 |
+| DNS | 5초 | 시스템 DNS 서버에 UDP 질의 직접 전송 (캐시 우회) | 중앙값, 실패율 |
+| TCP | 5초 | google.com:443 연결 시간 (보조) | 중앙값 |
+| 배경 트래픽 | 1초 | psutil pernic, 기본 인터페이스 | 평균 Mbps |
+
+## 폴더 구조
+```
+netdiag/
+  config.py            설정 로드, 시간대/요일/기준 이름
+  models.py            PingResult, SlowSample, TrafficSample, NetworkInfo, WindowData
+  engine.py            ★ Engine: 상태 기계(대기/기준 측정 중/진단 중), 스레드, 이벤트 큐
+  cli.py               콘솔 화면 + 명령 (baseline, diagnose, list, replay, evaluate, demo)
+  probes/
+    parsers.py         ping 줄 / netsh 출력 파서 (순수 함수, 한·영 Windows)
+    live.py            실제 측정 (Windows). PingStream, 느린 프로브, 트래픽
+    sim.py             시뮬레이션 측정 (상황 프로필, generate() 는 순수 생성기)
+  pipeline/window.py   WindowBuilder, iter_windows  ← 실시간/기준/재생이 모두 이걸 거침
+  analysis/            ★ 순수 함수만 (네트워크·DB·파일·시계 접근 금지)
+    stats.py           window_stats, summarize_windows, METRICS
+    status.py          지표별 정상/나쁨/매우 나쁨/모름
+    rules.py           원인 8가지 판정, METRIC_KO
+    hysteresis.py
+    analyzer.py        Analyzer.step(window, now) -> WindowResult, ping 차단 감지
+  baseline/service.py  compute_baseline (윈도우 분포, 트래픽 큰 윈도우 제외, 안정성 검사)
+  explain/
+    llm.py             build_payload(개인정보 없음), Explainer (Anthropic API, urllib)
+    fallback.py        판정별 기본 문구
+  storage/
+    schema.sql         9개 테이블
+    db.py              Storage (WAL, 연결 하나 + lock)
+  tools/replay.py      재생 실험, 정확도 표 (개인 기준 vs 고정 기준)
+tests/                 pytest (slow 마커 = 실제 시간 통합 테스트 약 1분)
+config/thresholds.json 판정 기준값, 일반 기준값, LLM 설정
+```
+
+## DB (storage/schema.sql)
+baselines · sessions(kind=baseline|diagnosis, config_json, gw_ping_ok, ext_ping_ok) · ping_results(응답 하나하나) · slow_samples(5초) · traffic_samples(1초) · baseline_stats · window_results(5초 판정, 비교표 JSON) · events(type=verdict_change|user_mark|network_change|clock_jump + LLM 요청/응답) · ground_truth(실험 정답 라벨).
+시간은 DB 에서 epoch 밀리초 정수, 파이썬에서는 초(float). 변환은 `storage/db.py` 의 `ms()`, `sec()` 에서만.
+
+## 실행
+```bash
+pip install psutil pytest          # psutil 은 선택 (배경 트래픽)
+python -m netdiag demo             # Windows 없이 전체 흐름 + 개인 기준 vs 고정 기준 비교 (몇 초)
+python -m pytest -m "not slow"     # 빠른 테스트
+python -m pytest                   # 통합 테스트 포함 (약 1분)
+
+# Windows 실제 측정
+python -m netdiag baseline --place 도서관
+python -m netdiag diagnose
+python -m netdiag list
+python -m netdiag replay --session 3 --compare
+python -m netdiag evaluate --session 3
+
+# 시뮬레이션 (어느 OS 든)
+python -m netdiag baseline --place 테스트 --sim
+python -m netdiag diagnose --sim   # 진단 중 'sim congestion' 입력하면 상황 변경 + 정답 라벨 자동
+```
+LLM: 환경변수 `ANTHROPIC_API_KEY` 가 있으면 사용, 없으면 기본 문구. 키를 코드나 깃에 넣지 말 것.
+
+## 코딩 규칙
+- 사용자에게 보이는 문자열은 한국어, 존댓말 '~해요' 체.
+- `analysis/` 는 순수 함수만. 새 판정 로직은 여기에 넣고 `tests/test_analysis.py` 에 케이스 추가.
+- 실시간 진단, 기준 계산, 재생 실험은 같은 `WindowBuilder` + `window_stats` + `Analyzer` 를 써야 한다. 한쪽만 고치지 말 것.
+- 새 지표를 추가할 때 함께 고칠 곳: `stats.METRICS`, `window_stats`, `thresholds.json`, `rules.py`(+`METRIC_KO`), `sim.PROFILES`, 테스트.
+- 판정 기준 숫자를 코드에 하드코딩하지 말고 `thresholds.json` 에.
+- 프로브는 실패해도 예외로 죽지 않고 None/실패 값을 낸다.
+- 스레드끼리는 큐로만 주고받는다. DB 쓰기는 Engine 스레드에서만.
+- 변경 후 `python -m pytest -m "not slow"` 와 `python -m netdiag demo` 가 통과해야 한다.
+
+## 진행 상황
+- [x] 뼈대: 분석/판정/기준/저장/엔진/콘솔/재생/시뮬레이션, 테스트 14개 통과
+- [x] **Windows 1일차 검증** (`probes/live.py` 상단 TODO) — 2026-11-13, 개발 노트북(Win11, Intel AX201)
+  - [x] `ping -t` 파이프: 한 줄씩 바로 나옴. 응답 간격 평균 1.01초(0.98~1.04). 손실(타임아웃)이면 2초 간격
+        → 손실이 많은 윈도우는 ping 개수가 줄어듦. 손실률 분모가 '보낸 개수'라 문제없음.
+  - [x] netsh 에 `Rssi` 줄 있음, 위치 권한 없이 나옴. Rssi -35 / Signal 93% → % 환산 -53.5 로 약 18dB 차이
+        → 실제 RSSI 우선 사용이 맞음 (`rssi_source=netsh_rssi`).
+  - [x] psutil pernic 키와 PowerShell InterfaceAlias 일치 (`Wi-Fi`).
+  - [x] 인코딩: ping/netsh/powershell 은 OEM 코드페이지로 출력 → `live.ENC = "oem"`.
+        콘솔이 아닌 stdout(리다이렉트·파이프)은 cp1252 라 한글 print 가 죽음 → `cli.force_utf8_stdio()`.
+        `chcp 65001` 은 출력이 달라지지 않아 쓰지 않음.
+  - [ ] **이 PC 는 영어 로캘**(표시 언어만 한국어, ACP 1252 / OEM 437)이라 ping·netsh 가 영어로 나옴.
+        한국어 Windows 실기 확인은 아직 (`scratch/check_ping.py`, `check_cp949.py` 로 확인).
+- [ ] 실제 기준 측정 → 진단 콘솔 동작 확인 (집, 학교)
+- [ ] 외부 ping 차단 시 1.1.1.1 대체 (live.py TODO)
+- [ ] LLM 설명 실제 호출 확인, 프롬프트 다듬기 (`PROMPT_VERSION` 올리기)
+- [ ] 실험 1차 (정답 라벨 기록) → replay 로 기준값 조정 → 실험 2차로 최종 정확도
+- [ ] 화면 (PySide6 + pyqtgraph): 첫 실행 / 시작 화면 / 기준 측정 중 / 진단 화면
+- [ ] 보고서용 표: 시나리오별 정확도, 개인 기준 vs 고정 기준

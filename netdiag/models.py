@@ -1,0 +1,65 @@
+"""프로브가 만들어 내는 측정값과 분석 결과의 자료형.
+
+시간(ts)은 모두 Unix epoch 초(float). DB에 저장할 때만 밀리초 정수로 바꾼다.
+"""
+from dataclasses import dataclass, field
+from typing import Optional
+
+
+@dataclass
+class PingResult:
+    """ping 응답 하나. 1초 칸에 맞추지 않고 응답 하나하나를 그대로 기록한다."""
+    target: str                 # 'gw' | 'ext'
+    seq: int
+    ts: float
+    rtt_ms: Optional[float]     # None = 손실
+
+
+@dataclass
+class SlowSample:
+    """5초마다 측정하는 항목 묶음."""
+    ts: float
+    connected: Optional[bool] = None
+    ssid: Optional[str] = None
+    bssid: Optional[str] = None
+    channel: Optional[int] = None
+    band: Optional[str] = None
+    rssi_dbm: Optional[float] = None
+    signal_pct: Optional[int] = None
+    rssi_source: Optional[str] = None   # 'netsh_rssi' | 'signal_pct_estimate'
+    rx_rate_mbps: Optional[float] = None
+    tx_rate_mbps: Optional[float] = None
+    dns_ms: Optional[float] = None      # 실패면 None
+    dns_ok: Optional[bool] = None       # None = 측정 안 함
+    tcp_ms: Optional[float] = None
+    tcp_ok: Optional[bool] = None
+
+
+@dataclass
+class TrafficSample:
+    """1초 동안 기본 인터페이스의 송수신량."""
+    ts: float
+    rx_kbps: Optional[float]
+    tx_kbps: Optional[float]
+
+
+@dataclass
+class NetworkInfo:
+    gateway: Optional[str] = None
+    dns_server: Optional[str] = None
+    interface: Optional[str] = None
+    ssid: Optional[str] = None
+    bssid: Optional[str] = None
+    band: Optional[str] = None
+    channel: Optional[int] = None
+
+
+@dataclass
+class WindowData:
+    """최근 window_sec 초 안에 들어온 측정값."""
+    start: float
+    end: float
+    gw: list = field(default_factory=list)
+    ext: list = field(default_factory=list)
+    slow: list = field(default_factory=list)
+    traffic: list = field(default_factory=list)

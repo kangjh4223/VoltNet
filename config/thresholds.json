@@ -1,0 +1,52 @@
+{
+  "_comment": "판정 기준값. 실험하면서 조정한다. 세션마다 이 내용이 sessions.config_json에 복사되어 재현 가능하다.",
+  "window_sec": 60,
+  "step_sec": 5,
+  "hysteresis_n": 3,
+  "warmup_sec": 60,
+
+  "baseline": {
+    "duration_sec": 600,
+    "exclude_bg_mbps": 3.0,
+    "stability_max_ratio": 1.5,
+    "stability_abs_ms": 10.0,
+    "min_windows": 20
+  },
+
+  "metrics": {
+    "gw_rtt_p90":   {"dir": "up",   "mode": "ratio",    "bad": {"ratio": 2.0, "abs": 10},  "very_bad": {"ratio": 3.0, "abs": 30}},
+    "gw_loss_pct":  {"dir": "up",   "mode": "diff",     "bad": {"abs": 3},                 "very_bad": {"abs": 10}},
+    "gw_jitter":    {"dir": "up",   "mode": "ratio",    "bad": {"ratio": 2.0, "abs": 5},   "very_bad": {"ratio": 3.0, "abs": 15}},
+    "ext_rtt_p90":  {"dir": "up",   "mode": "ratio",    "bad": {"ratio": 1.5, "abs": 20},  "very_bad": {"ratio": 2.0, "abs": 50}},
+    "ext_loss_pct": {"dir": "up",   "mode": "diff",     "bad": {"abs": 3},                 "very_bad": {"abs": 10}},
+    "rssi_med":     {"dir": "down", "mode": "diff",     "bad": {"abs": 10},                "very_bad": {"abs": 15, "floor": -75}},
+    "dns_med":      {"dir": "up",   "mode": "ratio",    "bad": {"ratio": 2.0, "abs": 50},  "very_bad": {"ratio": 4.0, "abs": 150}},
+    "dns_fail_pct": {"dir": "up",   "mode": "absolute", "bad": {"value": 20},              "very_bad": {"value": 50}},
+    "tcp_med":      {"dir": "up",   "mode": "ratio",    "bad": {"ratio": 2.0, "abs": 50},  "very_bad": {"ratio": 3.0, "abs": 150}},
+    "bg_mbps":      {"dir": "up",   "mode": "absolute", "bad": {"value": 3.0},             "very_bad": {"value": 10.0}}
+  },
+
+  "rules": {
+    "disconnect_loss_pct": 80,
+    "internet_down_loss_pct": 80
+  },
+
+  "default_baseline": {
+    "_comment": "기준 없이 진단할 때 쓰는 일반 기준값 (정확도 낮음)",
+    "gw_rtt_p90":   {"median": 5,   "p90": 15},
+    "gw_loss_pct":  {"median": 0,   "p90": 1},
+    "gw_jitter":    {"median": 2,   "p90": 5},
+    "ext_rtt_p90":  {"median": 40,  "p90": 70},
+    "ext_loss_pct": {"median": 0,   "p90": 1},
+    "rssi_med":     {"median": -60, "p90": -55},
+    "dns_med":      {"median": 20,  "p90": 40},
+    "tcp_med":      {"median": 40,  "p90": 70}
+  },
+
+  "llm": {
+    "provider": "anthropic",
+    "model": "claude-haiku-5-5",
+    "timeout_sec": 10,
+    "api_key_env": "ANTHROPIC_API_KEY"
+  }
+}
