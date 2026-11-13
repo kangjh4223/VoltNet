@@ -8,7 +8,8 @@
   python -m netdiag diagnose --sim                    # 시뮬레이션 진단
   python -m netdiag list
   python -m netdiag replay --session 3 --compare      # 개인 기준 vs 고정 기준 정확도
-  python -m netdiag evaluate --session 3              # 실시간 판정 정확도
+  python -m netdiag evaluate --session 3 --settle     # 실시간 판정 정확도 (단계 시작 후 75초 제외)
+  python -m netdiag experiment --plan plans/home_basic.json   # 단계별 안내 + 정답 라벨 자동 기록
 
 진단 중 입력 명령
   mark [메모]            지금 불편해요 표시
@@ -181,25 +182,108 @@ def cmd_list(args):
             print(f"        메모: {s['note']}")
 
 
+def _settle(args, cfg):
+    """--settle: 없으면 0, 값 없이 쓰면 자동(윈도우 + 히스테리시스 = 기본 75초), 숫자면 그 초."""
+    from netdiag.tools.experiment import auto_settle
+    v = getattr(args, "settle", None)
+    if v is None:
+        return 0
+    return auto_settle(cfg) if v == "auto" else float(v)
+
+
+def _settle_title(settle):
+    return f" · 정답 구간 시작 후 {settle:.0f}초 제외" if settle else ""
+
+
 def cmd_replay(args):
     from netdiag.tools.replay import print_accuracy, replay_session
     st, cfg = Storage(args.db), load_config(args.config)
-    _, rows = replay_session(st, args.session, cfg, "fixed" if args.fixed else "personal")
-    print_accuracy(rows, "고정 기준" if args.fixed else "개인 기준")
+    settle = _settle(args, cfg)
+    _, rows = replay_session(st, args.session, cfg, "fixed" if args.fixed else "personal", settle)
+    print_accuracy(rows, ("고정 기준" if args.fixed else "개인 기준") + _settle_title(settle))
     if args.compare and not args.fixed:
-        _, rows2 = replay_session(st, args.session, cfg, "fixed")
-        print_accuracy(rows2, "고정 기준 (비교용)")
+        _, rows2 = replay_session(st, args.session, cfg, "fixed", settle)
+        print_accuracy(rows2, "고정 기준 (비교용)" + _settle_title(settle))
 
 
 def cmd_evaluate(args):
-    st = Storage(args.db)
-    rows = st.live_accuracy(args.session)
-    if not rows:
+    from netdiag.tools.experiment import live_accuracy_rows
+    from netdiag.tools.replay import print_accuracy
+    st, cfg = Storage(args.db), load_config(args.config)
+    if not st.get_labels(args.session):
         print("이 세션에는 정답 라벨이 없어요.")
         return
-    for r in rows:
-        print(f"{r['scenario']:<14}{r['expected']:<16}{r['windows']:>5} 중 {r['correct']:>4} 정답 "
-              f"({r['correct'] / r['windows'] * 100:.0f}%)")
+    settle = _settle(args, cfg)
+    print_accuracy(live_accuracy_rows(st, args.session, settle), "실시간 판정 정확도" + _settle_title(settle))
+
+
+def _brief(r):
+    """실험 진행 줄에 붙일 지금 상태 요약."""
+    if r is None:
+        return "첫 판정을 기다리는 중"
+    s = r.stats
+    verdict = "준비 중 (첫 1분)" if r.verdict == "판정 중" else r.verdict
+    raw = f"(원판정 {r.raw.label}) " if r.raw.label not in (r.verdict, "판정 중") else ""
+    return (f"판정 {verdict} {raw}· 신호 {_v(s.get('rssi_med'))} · 공유기 {_v(s.get('gw_rtt_p90'), 'ms')} · "
+            f"외부 {_v(s.get('ext_rtt_p90'), 'ms')} · 트래픽 {_v(s.get('bg_mbps'), 'M')}")
+
+
+def cmd_experiment(args):
+    import dataclasses
+
+    from netdiag.tools.experiment import (ExperimentRunner, auto_settle, fmt_duration, live_accuracy_rows,
+                                          load_plan)
+    from netdiag.tools.replay import print_accuracy
+    try:
+        name, desc, steps = load_plan(args.plan)
+    except (OSError, ValueError) as e:
+        sys.exit(f"계획 파일을 읽을 수 없어요: {e}")
+    if args.step_sec:
+        steps = [dataclasses.replace(s, sec=args.step_sec) for s in steps]
+    engine, cfg = _make_engine(args)
+    settle = 0 if args.no_settle else auto_settle(cfg)
+
+    print(f"실험: {name}" + (f" — {desc}" if desc else ""))
+    print(f"단계 {len(steps)}개, 측정 시간 합계 {fmt_duration(sum(s.sec for s in steps))} "
+          f"(단계 사이 준비 시간 제외)")
+    print("단계마다 안내를 읽고, 안내대로 상황을 만든 다음 Enter 를 누르면 그 단계가 시작돼요.")
+    if settle:
+        print(f"평가할 때 각 단계 시작 후 {fmt_duration(settle)}는 빼요 (판정이 새 상황을 따라오는 시간).")
+
+    sid = engine.start_diagnosis(args.baseline)
+    engine.storage.append_session_note(sid, f"실험: {name}")
+    shared = {"last": None}
+    stopped = threading.Event()
+
+    def printer():
+        while True:
+            ev = engine.events.get()
+            if ev.type == "window":            # 5초 판정은 진행 줄에 요약해서 보여 줌
+                shared["last"] = ev.data["result"]
+                continue
+            _print_event(ev)
+            if ev.type == "stopped":
+                stopped.set()
+                return
+
+    threading.Thread(target=printer, daemon=True).start()
+    runner = ExperimentRunner(engine, name, steps, sim=args.sim is not None, status=lambda: _brief(shared["last"]))
+    finished = False
+    try:
+        finished = runner.run()
+    except KeyboardInterrupt:
+        print("\n실험을 중단했어요.")
+    finally:
+        engine.stop()
+        stopped.wait(15)
+
+    print(f"\n실험 {'완료' if finished else '중단'}: {runner.completed}/{len(steps)}단계 · 세션 {sid}")
+    rows = live_accuracy_rows(engine.storage, sid, settle)
+    if rows:
+        print_accuracy(rows, "시나리오별 정확도 (실시간 판정" + _settle_title(settle) + ")")
+        print(f"\n같은 데이터로 개인 기준 vs 고정 기준 비교: python -m netdiag replay --session {sid} --compare --settle")
+    else:
+        print("기록된 정답 구간이 없어요.")
 
 
 def cmd_demo(args):
@@ -257,6 +341,9 @@ def force_utf8_stdio():
             pass                     # reconfigure 가 없는 대체 스트림이면 그대로 둔다
 
 
+SETTLE_HELP = "정답 구간 시작 직후는 평가에서 빼기 (값 없이 쓰면 윈도우+히스테리시스=75초, 숫자면 그 초)"
+
+
 def main(argv=None):
     force_utf8_stdio()
     p = argparse.ArgumentParser(prog="netdiag", description="기준 비교 네트워크 진단기")
@@ -284,11 +371,23 @@ def main(argv=None):
     r.add_argument("--session", type=int, required=True)
     r.add_argument("--fixed", action="store_true", help="일반 기준값으로 판정")
     r.add_argument("--compare", action="store_true", help="개인 기준과 고정 기준 모두")
+    r.add_argument("--settle", nargs="?", const="auto", default=None, help=SETTLE_HELP)
     r.set_defaults(func=cmd_replay)
 
     e = sub.add_parser("evaluate", help="실시간 판정 정확도 (정답 라벨 기준)")
     e.add_argument("--session", type=int, required=True)
+    e.add_argument("--settle", nargs="?", const="auto", default=None, help=SETTLE_HELP)
     e.set_defaults(func=cmd_evaluate)
+
+    x = sub.add_parser("experiment", help="계획 파일대로 실험 (단계별 안내 + 정답 라벨 자동 기록)")
+    x.add_argument("--plan", required=True, help="예: plans/home_basic.json")
+    x.add_argument("--baseline", default=None, help="비교할 기준 이름 (없으면 자동)")
+    x.add_argument("--sim", nargs="?", const="normal", default=None,
+                   help="시뮬레이션 (단계의 scenario 로 상황이 자동으로 바뀜)")
+    x.add_argument("--block-gw", action="store_true")
+    x.add_argument("--no-settle", action="store_true", help="단계 시작 직후도 평가에 넣기")
+    x.add_argument("--step-sec", type=float, default=None, help="모든 단계 시간을 이 초로 (연습용)")
+    x.set_defaults(func=cmd_experiment)
 
     sub.add_parser("demo", help="가상 데이터로 전체 흐름 확인").set_defaults(func=cmd_demo)
 

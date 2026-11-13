@@ -31,8 +31,9 @@ def accuracy(results, labels):
     return rows
 
 
-def replay_session(storage, session_id, cfg, mode="personal"):
-    """DB 의 진단 세션을 다시 돌린다. mode: 'personal' | 'fixed'"""
+def replay_session(storage, session_id, cfg, mode="personal", settle_sec=0):
+    """DB 의 진단 세션을 다시 돌린다. mode: 'personal' | 'fixed'
+    settle_sec: 정답 구간이 시작된 직후 이만큼은 평가에서 뺀다 (윈도우가 새 상황으로 차는 동안)."""
     s = storage.get_session(session_id)
     items = storage.load_items(session_id)
     stats, avail = None, None
@@ -45,7 +46,8 @@ def replay_session(storage, session_id, cfg, mode="personal"):
         if (s.get("ext_target") or b["ext_target"]) != b["ext_target"]:
             avail["ext"] = False
     results = replay(items, cfg, stats, avail)
-    labels = [(l["start_ts"], l["end_ts"], l["scenario"], l["expected"]) for l in storage.get_labels(session_id)]
+    labels = [(l["start_ts"] + settle_sec, l["end_ts"], l["scenario"], l["expected"])
+              for l in storage.get_labels(session_id)]
     return results, accuracy(results, labels)
 
 

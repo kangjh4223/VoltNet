@@ -114,16 +114,16 @@ class Engine:
         return self.storage.insert_event(ctx["session_id"], time.time(), "user_mark",
                                          to_verdict=self.current_verdict, note=note)
 
-    def label_start(self, scenario, expected):
-        """실험용: 지금부터 '이 상황'이라고 표시 (ground_truth)."""
+    def label_start(self, scenario, expected, note=None):
+        """실험용: 지금부터 '이 상황'이라고 표시 (ground_truth). 끝(label_end)에서 DB 에 기록된다."""
         self.label_end()
-        self._open_label = (time.time(), scenario, expected)
+        self._open_label = (time.time(), scenario, expected, note)
 
     def label_end(self):
         ctx, lab = self._ctx, self._open_label
         self._open_label = None
         if ctx and lab:
-            return self.storage.add_label(ctx["session_id"], lab[0], time.time(), lab[1], lab[2])
+            return self.storage.add_label(ctx["session_id"], lab[0], time.time(), lab[1], lab[2], note=lab[3])
         return None
 
     def set_sim_scenario(self, name):

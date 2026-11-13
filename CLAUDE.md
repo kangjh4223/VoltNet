@@ -81,8 +81,10 @@ netdiag/
     schema.sql         9개 테이블
     db.py              Storage (WAL, 연결 하나 + lock)
   tools/replay.py      재생 실험, 정확도 표 (개인 기준 vs 고정 기준)
+  tools/experiment.py  실험 모드: plan 파일대로 단계 안내 + 정답 라벨 자동 기록, 단계 시작 후 제외(settle) 정확도
 tests/                 pytest (slow 마커 = 실제 시간 통합 테스트 약 1분)
 config/thresholds.json 판정 기준값, 일반 기준값, LLM 설정
+plans/*.json           실험 계획 (steps: scenario, expected, sec, instruction)
 ```
 
 ## DB (storage/schema.sql)
@@ -101,11 +103,13 @@ python -m netdiag baseline --place 도서관
 python -m netdiag diagnose
 python -m netdiag list
 python -m netdiag replay --session 3 --compare
-python -m netdiag evaluate --session 3
+python -m netdiag evaluate --session 3 --settle          # --settle: 정답 구간 시작 후 75초(윈도우+히스테리시스) 제외
+python -m netdiag experiment --plan plans/home_basic.json # 단계별 안내, Enter 로 단계 시작, 라벨 자동, 끝나면 정확도
 
 # 시뮬레이션 (어느 OS 든)
 python -m netdiag baseline --place 테스트 --sim
 python -m netdiag diagnose --sim   # 진단 중 'sim congestion' 입력하면 상황 변경 + 정답 라벨 자동
+python -m netdiag experiment --plan plans/home_basic.json --sim --step-sec 60   # 실험 순서 연습
 ```
 LLM: 환경변수 `ANTHROPIC_API_KEY` 가 있으면 사용, 없으면 기본 문구. 키를 코드나 깃에 넣지 말 것.
 
@@ -142,6 +146,7 @@ LLM: 환경변수 `ANTHROPIC_API_KEY` 가 있으면 사용, 없으면 기본 문
   - [ ] '내 트래픽 포화' 재현: 다운로드로는 회선이 안 참. 다음에 큰 파일 업로드로
   - [ ] 공유기에서 멀어지기 (신호 약함)
 - [ ] LLM 설명 실제 호출 확인, 프롬프트 다듬기 (`PROMPT_VERSION` 올리기)
+- [x] 실험 모드 (`experiment`): 손으로 label/end 를 치다 빠뜨리는 문제 해결. 실험은 이걸로 한다
 - [ ] 실험 1차 (정답 라벨 기록) → replay 로 기준값 조정 → 실험 2차로 최종 정확도
 - [ ] 화면 (PySide6 + pyqtgraph): 첫 실행 / 시작 화면 / 기준 측정 중 / 진단 화면
 - [ ] 보고서용 표: 시나리오별 정확도, 개인 기준 vs 고정 기준

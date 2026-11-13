@@ -230,6 +230,11 @@ class Storage:
             r["start_ts"], r["end_ts"] = sec(r["start_ts"]), sec(r["end_ts"])
         return rows
 
+    def get_window_verdicts(self, session_id):
+        """실시간 진단 때 저장된 5초 판정 [(ts 초, 확정 판정)]."""
+        rows = self._all("SELECT ts, verdict FROM window_results WHERE session_id=? ORDER BY ts", (session_id,))
+        return [(sec(r["ts"]), r["verdict"]) for r in rows]
+
     def live_accuracy(self, session_id):
         """실시간 진단 때 저장된 판정(window_results)과 정답 라벨 비교."""
         return self._all("""
