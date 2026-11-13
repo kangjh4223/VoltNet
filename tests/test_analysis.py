@@ -1,6 +1,6 @@
 from netdiag.analysis.hysteresis import Hysteresis
 from netdiag.analysis.rules import (CONGESTION, DISCONNECTED, DNS, ISP, NORMAL, OWN_TRAFFIC,
-                                    WEAK_SIGNAL, diagnose)
+                                    UNCERTAIN, WEAK_SIGNAL, diagnose)
 from netdiag.analysis.stats import percentile, window_stats
 from netdiag.analysis.status import BAD, OK, UNKNOWN, VERY_BAD, evaluate, level_for
 from netdiag.config import load_config
@@ -75,6 +75,29 @@ def test_rules_each_cause():
     assert run(gw_rtt_p90=48, gw_loss_pct=7, gw_jitter=14) == CONGESTION
     assert run(ext_rtt_p90=120) == ISP
     assert run(dns_med=300) == DNS
+
+
+def test_high_traffic_alone_is_normal_and_busy():
+    """다운로드 17Mbps 인데 RTT 는 평소 그대로 -> 정상 (빠른 회선이라 포화되지 않음)."""
+    stats = {**NORMAL_STATS, "bg_mbps": 17}
+    status = evaluate(stats, BASE, CFG)
+    assert status["bg_mbps"]["level"] == VERY_BAD           # 지표 자체는 높다고 표시
+    v = diagnose(stats, status, CFG)
+    assert v.label == NORMAL and v.detail == {"busy": True}
+    assert diagnose(NORMAL_STATS, evaluate(NORMAL_STATS, BASE, CFG), CFG).detail == {}
+
+
+def test_high_traffic_with_rtt_bad_is_still_own_traffic():
+    assert run(bg_mbps=17, gw_rtt_p90=25) == OWN_TRAFFIC
+    assert run(bg_mbps=17, ext_rtt_p90=120) == OWN_TRAFFIC
+
+
+def test_uncertain_evidence_excludes_traffic():
+    """복합·불확실의 근거에는 증상 지표만 (배경 트래픽은 빠짐)."""
+    stats = {**NORMAL_STATS, "bg_mbps": 17, "tcp_med": 200}    # TCP 만 나쁨 (외부 ping 은 정상)
+    status = evaluate(stats, BASE, CFG)
+    v = diagnose(stats, status, CFG)
+    assert v.label == UNCERTAIN and v.evidence == ["tcp_med"]
 
 
 def test_unavailable_gw_ping_is_unknown_not_disconnect():

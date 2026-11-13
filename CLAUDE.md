@@ -36,8 +36,8 @@
 | 4 | Wi-Fi 혼잡·간섭 | 신호 정상 + 공유기 RTT/손실/지터 중 하나 이상 나쁨 |
 | 5 | 회선(통신사) 문제 | 공유기 정상 + 외부 RTT/손실 나쁨 (외부 손실 ≥ 80% 면 '인터넷 단절' detail) |
 | 6 | DNS 문제 | 공유기·외부 정상 + DNS 응답 또는 실패율 나쁨 |
-| 7 | 정상 | 나쁜 지표 없음 |
-| 8 | 복합·불확실 | 그 밖의 조합 |
+| 7 | 정상 | 나쁜 지표 없음. **배경 트래픽(맥락 지표)은 빼고 본다** → 트래픽만 높으면 정상 + `detail.busy=True` |
+| 8 | 복합·불확실 | 그 밖의 조합 (근거도 배경 트래픽 제외). 기본 문구에 나빠진 지표 이름·평소값·현재값을 넣음 |
 확신도: 근거 지표 중 '매우 나쁨'이 있거나 3개 이상 → 높음, 2개 → 보통, 1개 → 낮음.
 
 ※ RSSI 는 상대 조건만 쓰면 아주 강한 기준(예: -34dBm)에서 -44dBm 같은 좋은 신호도 '나쁨'이 되므로 절대 조건을 함께 쓴다.
@@ -113,7 +113,7 @@ LLM: 환경변수 `ANTHROPIC_API_KEY` 가 있으면 사용, 없으면 기본 문
 - 사용자에게 보이는 문자열은 한국어, 존댓말 '~해요' 체.
 - `analysis/` 는 순수 함수만. 새 판정 로직은 여기에 넣고 `tests/test_analysis.py` 에 케이스 추가.
 - 실시간 진단, 기준 계산, 재생 실험은 같은 `WindowBuilder` + `window_stats` + `Analyzer` 를 써야 한다. 한쪽만 고치지 말 것.
-- 새 지표를 추가할 때 함께 고칠 곳: `stats.METRICS`, `window_stats`, `thresholds.json`, `rules.py`(+`METRIC_KO`), `sim.PROFILES`, 테스트.
+- 새 지표를 추가할 때 함께 고칠 곳: `stats.METRICS`, `window_stats`, `thresholds.json`, `rules.py`(+`METRIC_KO`, `METRIC_UNIT`, 맥락 지표면 `CONTEXT_METRICS`), `sim.PROFILES`, 테스트.
 - 판정 기준 숫자를 코드에 하드코딩하지 말고 `thresholds.json` 에.
 - 프로브는 실패해도 예외로 죽지 않고 None/실패 값을 낸다.
 - 스레드끼리는 큐로만 주고받는다. DB 쓰기는 Engine 스레드에서만.
@@ -137,6 +137,10 @@ LLM: 환경변수 `ANTHROPIC_API_KEY` 가 있으면 사용, 없으면 기본 문
 - [x] 외부 ping 차단 시 1.1.1.1 대체: 처음 15개 연속 실패 + TCP 성공이면 세션당 한 번 교체, 막힌 대상의 손실은 버리고
       `ProbeNote` → `sessions.note` 에 기록 (`live.py` 상단 설명, `tests/test_live_fallback.py`)
   - [x] 기준과 진단의 외부 ping 대상 일치 (설계 결정 14). 기존 DB 는 `Storage._migrate()` 가 ALTER TABLE 로 칸 추가
+- [ ] 실제 진단 관찰 (2026-11-14 새벽, 집, 세션 4)
+  - [x] 다운로드 약 65Mbps 에도 RTT 그대로(빠른 회선) → '복합·불확실'로 오판 → 배경 트래픽만 높으면 정상으로 수정
+  - [ ] '내 트래픽 포화' 재현: 다운로드로는 회선이 안 참. 다음에 큰 파일 업로드로
+  - [ ] 공유기에서 멀어지기 (신호 약함)
 - [ ] LLM 설명 실제 호출 확인, 프롬프트 다듬기 (`PROMPT_VERSION` 올리기)
 - [ ] 실험 1차 (정답 라벨 기록) → replay 로 기준값 조정 → 실험 2차로 최종 정확도
 - [ ] 화면 (PySide6 + pyqtgraph): 첫 실행 / 시작 화면 / 기준 측정 중 / 진단 화면

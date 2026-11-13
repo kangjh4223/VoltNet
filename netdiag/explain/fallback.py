@@ -19,5 +19,24 @@ FALLBACK = {
 }
 
 
-def fallback_text(label):
+def fallback_text(label, evidence=None):
+    """기본 문구. evidence: build_payload 의 '근거 지표' 목록 [{항목, 평소, 현재, 단위, 상태}].
+
+    '복합·불확실'은 상황이 매번 달라서 고정 문구로는 오해를 주므로, 실제로 나빠진 지표를 넣어 만든다.
+    """
+    if label == "복합·불확실" and evidence:
+        items = [f"{e['항목']} (평소 {_v(e.get('평소'), e.get('단위'))} → 지금 {_v(e.get('현재'), e.get('단위'))})"
+                 for e in evidence]
+        if len(items) == 1:
+            return (f"{items[0]}만 평소와 달라졌어요. 이것만으로는 어느 구간의 문제인지 정하기 어려워요. "
+                    f"잠시 후 다시 진단해 보고, 계속 느리면 진단을 켜 둔 채로 지켜봐 주세요.")
+        return (f"여러 항목이 함께 나빠졌어요: {', '.join(items)}. 이 조합으로는 원인을 하나로 좁히기 어려워요. "
+                f"잠시 후 다시 진단하거나, 가장 많이 나빠진 항목부터 확인해 보세요.")
     return FALLBACK.get(label, FALLBACK["복합·불확실"])
+
+
+def _v(v, unit):
+    if v is None:
+        return "-"
+    num = f"{v:.0f}" if abs(v) >= 10 else f"{v:.1f}"
+    return f"{num}{unit or ''}"

@@ -10,7 +10,7 @@ import os
 import time
 import urllib.request
 
-from netdiag.analysis.rules import METRIC_KO
+from netdiag.analysis.rules import METRIC_KO, METRIC_UNIT
 from netdiag.analysis.status import LEVEL_KO
 from netdiag.explain.fallback import fallback_text
 
@@ -43,6 +43,13 @@ def build_payload(result, symptom=None, band=None, time_desc=None):
         "판정": result.raw.label,
         "확신도": result.raw.confidence,
         "판정 근거": result.reasons,
+        "근거 지표": [{
+            "항목": METRIC_KO.get(m, m),
+            "평소": _r(result.status.get(m, {}).get("base_median")),
+            "현재": _r(result.status.get(m, {}).get("value")),
+            "단위": METRIC_UNIT.get(m, ""),
+            "상태": LEVEL_KO.get(result.status.get(m, {}).get("level")),
+        } for m in result.raw.evidence],
         "상세": result.raw.detail,
     }
 
@@ -71,7 +78,7 @@ class Explainer:
                 text, ok = None, False
         latency = int((time.perf_counter() - t0) * 1000)
         if not ok:
-            text = fallback_text(payload.get("판정"))
+            text = fallback_text(payload.get("판정"), payload.get("근거 지표"))
         return {"text": text, "ok": ok, "fallback": not ok, "latency_ms": latency,
                 "model": self.model if ok else None, "prompt_version": PROMPT_VERSION}
 

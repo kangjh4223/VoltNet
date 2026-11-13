@@ -24,6 +24,13 @@ METRIC_KO = {
     "ext_rtt_p90": "외부 RTT(p90)", "ext_loss_pct": "외부 손실률", "rssi_med": "신호 세기",
     "dns_med": "DNS 응답", "dns_fail_pct": "DNS 실패율", "tcp_med": "TCP 연결", "bg_mbps": "배경 트래픽",
 }
+METRIC_UNIT = {
+    "gw_rtt_p90": "ms", "gw_loss_pct": "%", "gw_jitter": "ms", "ext_rtt_p90": "ms", "ext_loss_pct": "%",
+    "rssi_med": "dBm", "dns_med": "ms", "dns_fail_pct": "%", "tcp_med": "ms", "bg_mbps": "Mbps",
+}
+# 원인 후보(맥락) 지표: 혼자 높다고 문제는 아니다. '내 트래픽 포화'(RTT 나쁨과 함께)에만 쓰고,
+# 정상/복합·불확실을 가를 때는 빼고 본다. (빠른 회선에서 다운로드만 하고 있으면 정상)
+CONTEXT_METRICS = ("bg_mbps",)
 
 
 @dataclass
@@ -96,9 +103,10 @@ def diagnose(stats, status, cfg, availability=None):
     if not gw_bad and not ext_bad and (bad("dns_med") or bad("dns_fail_pct")):
         return _make(DNS, status, ["dns_med", "dns_fail_pct"])
 
-    # 7. 정상
-    if not any(bad(m) for m in status):
-        return Verdict(NORMAL, None, [])
+    # 7. 정상 (배경 트래픽만 높으면 정상. 다운로드 중이라는 사실은 detail 로 남긴다)
+    symptoms = [m for m in status if m not in CONTEXT_METRICS and bad(m)]
+    if not symptoms:
+        return Verdict(NORMAL, None, [], {"busy": True} if bad("bg_mbps") else {})
 
-    # 8. 그 밖의 조합
-    return _make(UNCERTAIN, status, [m for m in status if bad(m)])
+    # 8. 그 밖의 조합 (근거도 증상 지표만)
+    return _make(UNCERTAIN, status, symptoms)
