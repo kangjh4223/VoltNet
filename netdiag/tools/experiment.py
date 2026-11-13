@@ -12,6 +12,9 @@ plan 파일 (JSON)
   -> sec 초 동안 진행 상황 표시 -> 라벨 끝 -> 다음 단계 안내 ... -> 진단 종료 -> 정확도 표
   Enter 를 기다리는 동안(자리 이동 등)은 라벨이 없어서 평가에 들어가지 않는다.
 
+재현 확인: 단계가 끝나면 그 단계 안의 윈도우 지표(측정값)만 보고 상황이 재현됐는지 정해 ground_truth.repro 에
+저장한다 (analysis/reproduction.py). '재현 실패' 단계는 전체 정확도에서 뺀다. 판정 결과는 보지 않는다.
+
 평가: 실시간 판정(window_results)을 라벨과 비교한다. 단계 시작 직후 settle 초(기본 = 윈도우 60초 +
 히스테리시스 5초x3 = 75초)는 윈도우가 아직 이전 상황을 담고 있으므로 뺀다. 라벨 자체는 단계 전체를 저장한다.
 """
@@ -21,9 +24,10 @@ import time
 from collections import namedtuple
 from dataclasses import dataclass
 
+from netdiag.analysis import reproduction
 from netdiag.analysis.rules import LABELS
 from netdiag.engine import DIAGNOSIS as DIAGNOSING
-from netdiag.tools.replay import accuracy
+from netdiag.tools.replay import accuracy, label_tuples, session_baseline
 
 WindowVerdict = namedtuple("WindowVerdict", "ts verdict")
 
@@ -68,11 +72,25 @@ def auto_settle(cfg):
 
 
 def live_accuracy_rows(storage, session_id, settle_sec=0):
-    """실시간 판정과 정답 라벨 비교 -> replay.accuracy 와 같은 형식의 표."""
+    """실시간 판정과 정답 라벨 비교 -> replay.accuracy 와 같은 형식의 표 (재현 여부 포함)."""
     results = [WindowVerdict(ts, v) for ts, v in storage.get_window_verdicts(session_id)]
-    labels = [(l["start_ts"] + settle_sec, l["end_ts"], l["scenario"], l["expected"])
-              for l in storage.get_labels(session_id)]
-    return accuracy(results, labels)
+    return accuracy(results, label_tuples(storage, session_id, settle_sec))
+
+
+def check_step(storage, session_id, label_id, cfg):
+    """정답 구간 하나의 상황 재현 여부를 측정값으로 확인해 ground_truth 에 저장한다. -> (상태, 근거)
+
+    윈도우 전체가 단계 안에 들어가는 윈도우(끝 시각 >= 시작 + window_sec)의 지표 중앙값을 쓴다.
+    단계가 윈도우보다 짧으면 단계 안에 끝나는 윈도우라도 쓴다.
+    """
+    lab = storage.get_label(label_id)
+    start, end = lab["start_ts"], lab["end_ts"]
+    stats_list = (storage.get_window_stats(session_id, start + cfg["window_sec"], end)
+                  or storage.get_window_stats(session_id, start, end))
+    base, avail = session_baseline(storage, storage.get_session(session_id))
+    status, note = reproduction.check(lab["expected"], reproduction.summarize(stats_list), base, cfg, avail)
+    storage.set_label_repro(label_id, status, note)
+    return status, note
 
 
 def fmt_duration(sec):
@@ -100,10 +118,12 @@ class ExperimentRunner:
     PROGRESS_EVERY = 15.0
 
     def __init__(self, engine, name, steps, *, sim=False, ask=input, say=print,
-                 clock=time.monotonic, sleep=time.sleep, status=None):
+                 clock=time.monotonic, sleep=time.sleep, status=None, on_step_end=None):
+        """on_step_end(label_id, i, step) -> 보여 줄 문장 또는 None (재현 확인용)."""
         self.engine, self.name, self.steps, self.sim = engine, name, steps, sim
         self.ask, self.say, self.clock, self.sleep = ask, say, clock, sleep
         self.status = status or (lambda: "")
+        self.on_step_end = on_step_end
         self.active = None          # 진행 중인 (번호, Step)
         self.completed = 0
 
@@ -130,15 +150,22 @@ class ExperimentRunner:
                 if not self._wait(i, n, step):
                     self.say("  진단이 멈춰서 실험을 끝낼게요.")
                     return False
-                self.engine.label_end()
-                self.active = None
                 self.completed = i
                 self.say(f"  ✔ {i}/{n}단계 끝")
+                self._close()
             return True
         finally:
-            if self.active:                 # 중간에 멈춰도 진행한 구간은 기록
-                self.engine.label_end()
-                self.active = None
+            if self.active:                 # 중간에 멈춰도 진행한 구간은 기록하고 재현도 확인
+                self._close()
+
+    def _close(self):
+        i, step = self.active
+        self.active = None
+        label_id = self.engine.label_end()
+        if self.on_step_end and label_id is not None:
+            msg = self.on_step_end(label_id, i, step)
+            if msg:
+                self.say(msg)
 
     def _wait(self, i, n, step):
         end = self.clock() + step.sec

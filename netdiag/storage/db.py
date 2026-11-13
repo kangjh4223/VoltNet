@@ -46,6 +46,8 @@ class Storage:
     MIGRATIONS = [
         ("baselines", "ext_target", "TEXT NOT NULL DEFAULT '8.8.8.8'"),
         ("sessions", "ext_target", "TEXT DEFAULT '8.8.8.8'"),
+        ("ground_truth", "repro", "TEXT"),
+        ("ground_truth", "repro_note", "TEXT"),
     ]
 
     def _migrate(self):
@@ -229,6 +231,21 @@ class Storage:
         for r in rows:
             r["start_ts"], r["end_ts"] = sec(r["start_ts"]), sec(r["end_ts"])
         return rows
+
+    def set_label_repro(self, label_id, repro, repro_note=None):
+        self._q("UPDATE ground_truth SET repro=?, repro_note=? WHERE id=?", (repro, repro_note, label_id))
+
+    def get_label(self, label_id):
+        r = self._one("SELECT * FROM ground_truth WHERE id=?", (label_id,))
+        if r:
+            r["start_ts"], r["end_ts"] = sec(r["start_ts"]), sec(r["end_ts"])
+        return r
+
+    def get_window_stats(self, session_id, start_ts, end_ts):
+        """[start_ts, end_ts] 에 끝나는 5초 판정의 윈도우 지표(측정값) 목록. 판정 칸은 읽지 않는다."""
+        rows = self._all("""SELECT stats_json FROM window_results WHERE session_id=? AND ts BETWEEN ? AND ?
+                            ORDER BY ts""", (session_id, ms(start_ts), ms(end_ts)))
+        return [json.loads(r["stats_json"]) for r in rows]
 
     def get_window_verdicts(self, session_id):
         """실시간 진단 때 저장된 5초 판정 [(ts 초, 확정 판정)]."""

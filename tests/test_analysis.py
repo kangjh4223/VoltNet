@@ -122,3 +122,50 @@ def test_window_stats_loss_uses_sent_count():
     w = WindowData(0, 60, gw=[PingResult("gw", i, i, None if i % 10 == 0 else 3.0) for i in range(1, 51)])
     s = window_stats(w)
     assert s["gw_sent"] == 50 and s["gw_loss_pct"] == 10.0
+
+
+# ---------------------------------------------------------------- 상황 재현 확인 (측정값만)
+from netdiag.analysis import reproduction as rp  # noqa: E402
+
+HOME = {**BASE, "gw_rtt_p90": {"median": 12, "p90": 15}, "ext_rtt_p90": {"median": 47, "p90": 50},
+        "tcp_med": {"median": 46, "p90": 50}, "rssi_med": {"median": -34, "p90": -34}}
+
+
+def test_repro_weak_signal():
+    assert rp.check("신호 약함", {"rssi_med": -71}, HOME, CFG)[0] == rp.REPRODUCED
+    status, note = rp.check("신호 약함", {"rssi_med": -58}, HOME, CFG)      # 멀어졌지만 -65 아래로 안 내려감
+    assert status == rp.NOT_REPRODUCED and "-58dBm" in note and "-65dBm" in note
+    assert rp.check("신호 약함", {"rssi_med": -65}, HOME, CFG)[0] == rp.REPRODUCED   # 경계 포함
+    assert rp.check("신호 약함", {}, HOME, CFG)[0] == rp.NO_DATA
+
+
+def test_repro_own_traffic():
+    # 업로드 20Mbps + 공유기 RTT 40ms (경계 max(15x2, 15+10)=30 이상) -> 재현
+    status, note = rp.check("내 트래픽 포화", {"bg_mbps": 20, "gw_rtt_p90": 40, "ext_rtt_p90": 52}, HOME, CFG)
+    assert status == rp.REPRODUCED and "나쁨 경계 30ms" in note
+    # 업로드해도 공유기·외부 RTT 가 기준 p90 안 -> 재현 실패 (빠른 회선)
+    assert rp.check("내 트래픽 포화", {"bg_mbps": 60, "gw_rtt_p90": 14, "ext_rtt_p90": 49},
+                    HOME, CFG)[0] == rp.NOT_REPRODUCED
+    # RTT 는 나쁜데 트래픽이 낮음 -> 내 트래픽 때문이 아님
+    assert rp.check("내 트래픽 포화", {"bg_mbps": 1, "gw_rtt_p90": 40, "ext_rtt_p90": 52},
+                    HOME, CFG)[0] == rp.NOT_REPRODUCED
+    # 외부 RTT 만 나빠도 재현 (경계 max(50x1.5, 50+20)=75)
+    assert rp.check("내 트래픽 포화", {"bg_mbps": 20, "gw_rtt_p90": 14, "ext_rtt_p90": 80},
+                    HOME, CFG)[0] == rp.REPRODUCED
+
+
+def test_repro_own_traffic_uses_tcp_when_ext_unknown():
+    stats = {"bg_mbps": 20, "gw_rtt_p90": 14, "ext_rtt_p90": 500, "tcp_med": 140}
+    status, note = rp.check("내 트래픽 포화", stats, HOME, CFG, {"gw": True, "ext": False})
+    assert status == rp.REPRODUCED and "TCP 연결" in note and "외부 RTT" not in note
+    stats["tcp_med"] = 48
+    assert rp.check("내 트래픽 포화", stats, HOME, CFG, {"gw": True, "ext": False})[0] == rp.NOT_REPRODUCED
+
+
+def test_repro_other_labels_not_checked_and_summarize():
+    assert rp.check("정상", {"rssi_med": -40}, HOME, CFG)[0] == rp.NOT_CHECKED
+    assert rp.check("신호 약함", {"rssi_med": -70}, None, CFG)[0] == rp.REPRODUCED   # 기준 없음 -> 일반 기준값
+    s = rp.summarize([{"rssi_med": -70, "connected": True, "bg_mbps": None},
+                      {"rssi_med": -72, "connected": True, "bg_mbps": 4.0},
+                      {"rssi_med": -74, "connected": False, "bg_mbps": 6.0}])
+    assert s["rssi_med"] == -72 and s["bg_mbps"] == 5.0 and s["connected"] is None

@@ -190,3 +190,84 @@ def test_evaluate_and_replay_accept_settle(tmp_path, capsys):
     assert "75초 제외" in capsys.readouterr().out
     cli.main(["--db", db, "replay", "--session", str(sid), "--settle", "30"])
     assert "30초 제외" in capsys.readouterr().out
+
+
+# ---------------------------------------------------------------- 상황 재현 확인
+
+def _windows(st, sid, t0, sec, stats_fn, verdict="정상"):
+    for k in range(0, int(sec) + 1, 5):
+        st.conn.execute("INSERT OR REPLACE INTO window_results VALUES (?,?,?,?,?,?,?)",
+                        (sid, ms(t0 + k), json.dumps(stats_fn(k)), "{}", verdict, verdict, None))
+    st.conn.commit()
+
+
+def test_check_step_uses_measurements_inside_step_only():
+    from netdiag.analysis.reproduction import NOT_REPRODUCED, REPRODUCED
+    from netdiag.tools.experiment import check_step
+    cfg = load_config()
+    st = Storage(":memory:")
+    sid = st.create_session("diagnosis", cfg)
+    t0 = 1_700_000_000.0
+    # 0~180초 멀어지기: 처음 60초 윈도우는 아직 이전 자리(-40)를 담음, 그 뒤로 -70
+    _windows(st, sid, t0, 180, lambda k: {"rssi_med": -40 if k < 60 else -70}, verdict="정상")
+    lid = st.add_label(sid, t0, t0 + 180, "weak_signal", "신호 약함")
+    status, note = check_step(st, sid, lid, cfg)
+    assert status == REPRODUCED and "-70dBm" in note             # 판정 칸('정상')은 보지 않음
+    assert st.get_label(lid)["repro"] == REPRODUCED
+
+    _windows(st, sid, t0 + 300, 180, lambda k: {"rssi_med": -58})
+    lid2 = st.add_label(sid, t0 + 300, t0 + 480, "weak_signal", "신호 약함")
+    assert check_step(st, sid, lid2, cfg)[0] == NOT_REPRODUCED
+
+
+def test_failed_reproduction_excluded_from_total(capsys):
+    from netdiag.analysis.reproduction import NOT_CHECKED, NOT_REPRODUCED
+    from netdiag.tools.replay import print_accuracy, summarize_accuracy
+    st = Storage(":memory:")
+    sid = st.create_session("diagnosis", {})
+    t0 = 1_700_000_000.0
+    _windows(st, sid, t0, 100, lambda k: {}, verdict="정상")            # 정상 구간: 다 맞음
+    _windows(st, sid, t0 + 200, 100, lambda k: {}, verdict="정상")      # 멀어지기: 신호가 안 떨어져 '정상'
+    a = st.add_label(sid, t0, t0 + 100, "normal", "정상")
+    b = st.add_label(sid, t0 + 200, t0 + 300, "weak_signal", "신호 약함")
+    st.set_label_repro(a, NOT_CHECKED, "-")
+    st.set_label_repro(b, NOT_REPRODUCED, "신호 중앙값 -58dBm")
+    rows = live_accuracy_rows(st, sid, 0)
+    assert rows[1]["repro"] == NOT_REPRODUCED and rows[1]["accuracy"] == 0
+    assert summarize_accuracy(rows) == (21, 21, 1)                        # 실패 구간은 전체에서 빠짐
+    print_accuracy(rows, "t")
+    out = capsys.readouterr().out
+    assert "✘ 실패" in out and "100%   (재현 실패 구간 제외)" in out and "재현 실패 1구간" in out
+    assert "신호 중앙값 -58dBm" in out
+
+
+def test_runner_calls_step_end_with_label_id():
+    r, eng, said = _runner(STEPS, ["", ""])
+    ids = iter([11, 12])
+    eng.label_end = lambda: (eng.calls.append(("end", eng.clock.t)), next(ids))[1]
+    seen = []
+    r.on_step_end = lambda lid, i, step: (seen.append((lid, i, step.expected)), f"재현 확인 {lid}")[1]
+    assert r.run() is True
+    assert seen == [(11, 1, "정상"), (12, 2, "신호 약함")] and "재현 확인 12" in said
+
+
+def test_runner_checks_partial_step_on_stop():
+    r, eng, said = _runner(STEPS, ["", ""], stop_after_sec=45)
+    eng.label_end = lambda: 7
+    seen = []
+    r.on_step_end = lambda lid, i, step: seen.append((lid, i)) or None
+    assert r.run() is False and seen == [(7, 1), (7, 2)]
+
+
+def test_migration_adds_repro_columns(tmp_path):
+    path = str(tmp_path / "old.db")
+    st = Storage(path)
+    for col in ("repro", "repro_note"):
+        st.conn.execute(f"ALTER TABLE ground_truth DROP COLUMN {col}")
+    st.conn.commit()
+    st.conn.close()
+    st = Storage(path)
+    sid = st.create_session("diagnosis", {})
+    lid = st.add_label(sid, 0, 10, "a", "정상")
+    st.set_label_repro(lid, "재현됨", "근거")
+    assert st.get_label(lid)["repro"] == "재현됨"

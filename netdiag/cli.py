@@ -231,8 +231,9 @@ def _brief(r):
 def cmd_experiment(args):
     import dataclasses
 
-    from netdiag.tools.experiment import (ExperimentRunner, auto_settle, fmt_duration, live_accuracy_rows,
-                                          load_plan)
+    from netdiag.analysis.reproduction import NO_DATA, NOT_REPRODUCED, REPRODUCED
+    from netdiag.tools.experiment import (ExperimentRunner, auto_settle, check_step, fmt_duration,
+                                          live_accuracy_rows, load_plan)
     from netdiag.tools.replay import print_accuracy
     try:
         name, desc, steps = load_plan(args.plan)
@@ -267,7 +268,19 @@ def cmd_experiment(args):
                 return
 
     threading.Thread(target=printer, daemon=True).start()
-    runner = ExperimentRunner(engine, name, steps, sim=args.sim is not None, status=lambda: _brief(shared["last"]))
+    def step_end(label_id, i, step):
+        """단계가 끝나면 측정값만으로 상황 재현 여부 확인 (판정은 안 봄)."""
+        status, note = check_step(engine.storage, sid, label_id, cfg)
+        if status == REPRODUCED:
+            return f"  재현 확인: ✔ 재현됨 · {note}"
+        if status == NOT_REPRODUCED:
+            return f"  재현 확인: ✘ 재현 실패 · {note}" + chr(10) + "    → 이 단계는 정확도 계산에서 빠져요."
+        if status == NO_DATA:
+            return f"  재현 확인: ? 측정값 부족 · {note}"
+        return None
+
+    runner = ExperimentRunner(engine, name, steps, sim=args.sim is not None, status=lambda: _brief(shared["last"]),
+                              on_step_end=step_end)
     finished = False
     try:
         finished = runner.run()

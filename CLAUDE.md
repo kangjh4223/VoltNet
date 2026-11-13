@@ -45,6 +45,19 @@
   - 매우 나쁨: 평소와 상관없이 **-75dBm 이하** (rssi_med.very_bad.floor)
   - `limit` 은 다른 지표에도 쓸 수 있는 일반 조건이다 (`status._hit`: dir=down 이면 값 ≤ limit, up 이면 값 ≥ limit).
 
+## 실험·평가 원칙
+- **재현 실패 단계는 정확도에서 뺀다.** 상황 재현에 실패한 단계(예: 멀어지기에서 신호가 -65dBm 아래로 안 내려감,
+  업로드해도 공유기·외부 RTT 가 기준 p90 안)는 '재현 실패'로 표시하고 정확도 계산에서 뺀다.
+- 이 판단은 **결과(판정)를 보기 전에, 측정값 기준으로만** 한다. (판정을 보고 빼면 정확도를 부풀리게 됨)
+- 보고서에는 **재현 실패 단계 수를 따로** 적는다.
+- 구현: `analysis/reproduction.py` (순수 함수). 단계가 끝날 때 그 단계 안의 60초 윈도우 지표(`window_results.stats_json`,
+  판정 칸은 안 봄)의 중앙값으로 확인해 `ground_truth.repro` 에 저장. 기준선은 판정 기준값을 그대로 쓴다.
+  - 신호 약함: 신호 중앙값 ≤ `rssi_med.bad.limit`(-65dBm)
+  - 내 트래픽 포화: 트래픽 ≥ `bg_mbps.bad.value`(3Mbps) AND (공유기 RTT 또는 외부 RTT 가 기준 대비 '나쁨' 경계 이상.
+    외부 ping 이 '모름'이면 TCP 연결 시간)
+  - 그 밖의 기대 판정은 '확인 안 함'(정확도에 포함)
+- 단계 시작 직후 75초(윈도우 + 히스테리시스)는 평가에서 뺀다 (`--settle`, 실험 모드는 기본).
+
 ## 측정 항목
 | 측정 | 간격 | 방법 (Windows) | 지표 |
 |---|---|---|---|
@@ -73,6 +86,7 @@ netdiag/
     rules.py           원인 8가지 판정, METRIC_KO
     hysteresis.py
     analyzer.py        Analyzer.step(window, now) -> WindowResult, ping 차단 감지
+    reproduction.py    실험 단계의 상황 재현 여부 (측정값만, 판정 안 봄)
   baseline/service.py  compute_baseline (윈도우 분포, 트래픽 큰 윈도우 제외, 안정성 검사)
   explain/
     llm.py             build_payload(개인정보 없음), Explainer (Anthropic API, urllib)
@@ -88,7 +102,7 @@ plans/*.json           실험 계획 (steps: scenario, expected, sec, instructio
 ```
 
 ## DB (storage/schema.sql)
-baselines(ext_target) · sessions(kind=baseline|diagnosis, config_json, gw_ping_ok, ext_ping_ok, ext_target, note) · ping_results(응답 하나하나) · slow_samples(5초) · traffic_samples(1초) · baseline_stats · window_results(5초 판정, 비교표 JSON) · events(type=verdict_change|user_mark|network_change|clock_jump + LLM 요청/응답) · ground_truth(실험 정답 라벨).
+baselines(ext_target) · sessions(kind=baseline|diagnosis, config_json, gw_ping_ok, ext_ping_ok, ext_target, note) · ping_results(응답 하나하나) · slow_samples(5초) · traffic_samples(1초) · baseline_stats · window_results(5초 판정, 비교표 JSON) · events(type=verdict_change|user_mark|network_change|clock_jump + LLM 요청/응답) · ground_truth(실험 정답 라벨, repro=상황 재현 여부·repro_note=근거).
 시간은 DB 에서 epoch 밀리초 정수, 파이썬에서는 초(float). 변환은 `storage/db.py` 의 `ms()`, `sec()` 에서만.
 
 ## 실행

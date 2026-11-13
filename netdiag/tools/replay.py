@@ -6,8 +6,12 @@
 - 실시간 진단과 같은 WindowBuilder / Analyzer 를 쓰므로 결과가 실시간과 같은 코드로 나온다.
 """
 from netdiag.analysis.analyzer import Analyzer
+from netdiag.analysis.reproduction import NO_DATA, NOT_CHECKED, NOT_REPRODUCED, REPRODUCED
 from netdiag.analysis.rules import WARMUP
 from netdiag.pipeline.window import iter_windows
+
+
+REPRO_MARK = {REPRODUCED: "✔ 재현", NOT_REPRODUCED: "✘ 실패", NOT_CHECKED: "-", NO_DATA: "? 부족"}
 
 
 def replay(items, cfg, baseline_stats=None, availability=None):
@@ -17,9 +21,13 @@ def replay(items, cfg, baseline_stats=None, availability=None):
 
 
 def accuracy(results, labels):
-    """labels: [(start_ts, end_ts, scenario, expected), ...] -> 시나리오별 정확도 표."""
+    """labels: [(start_ts, end_ts, scenario, expected[, repro[, repro_note]]), ...] -> 시나리오별 정확도 표.
+    repro == '재현 실패' 인 구간은 표에는 나오지만 전체 정확도에서 뺀다 (print_accuracy)."""
     rows = []
-    for start, end, scenario, expected in labels:
+    for lab in labels:
+        start, end, scenario, expected = lab[:4]
+        repro = lab[4] if len(lab) > 4 else None
+        repro_note = lab[5] if len(lab) > 5 else None
         rs = [r for r in results if start <= r.ts <= end and r.verdict != WARMUP]
         correct = sum(1 for r in rs if r.verdict == expected)
         confusion = {}
@@ -27,8 +35,28 @@ def accuracy(results, labels):
             confusion[r.verdict] = confusion.get(r.verdict, 0) + 1
         rows.append({"scenario": scenario, "expected": expected, "windows": len(rs),
                      "correct": correct, "accuracy": (correct / len(rs)) if rs else None,
-                     "confusion": confusion})
+                     "confusion": confusion, "repro": repro, "repro_note": repro_note})
     return rows
+
+
+def session_baseline(storage, session, mode="personal"):
+    """진단 세션이 비교한 기준 -> (baseline_stats 또는 None(일반 기준값), availability 또는 None)."""
+    if mode != "personal" or not session.get("baseline_id"):
+        return None, None
+    stats = storage.get_baseline_stats(session["baseline_id"])
+    b = storage.get_baseline_by_id(session["baseline_id"])
+    avail = {"gw": bool(b["gw_ping_ok"]), "ext": bool(b["ext_ping_ok"])}
+    # 진단 중 외부 ping 대상이 기준과 달라졌으면 실시간과 똑같이 외부 ping 지표는 '모름'
+    # (대상 교체는 처음 15개 실패 직후, 즉 첫 판정 전에만 일어나므로 처음부터 '모름'으로 봐도 같다)
+    if (session.get("ext_target") or b["ext_target"]) != b["ext_target"]:
+        avail["ext"] = False
+    return stats, avail
+
+
+def label_tuples(storage, session_id, settle_sec=0):
+    """ground_truth -> accuracy() 에 넣을 (시작+settle, 끝, 시나리오, 기대 판정, 재현 여부, 재현 근거)."""
+    return [(l["start_ts"] + settle_sec, l["end_ts"], l["scenario"], l["expected"], l.get("repro"),
+             l.get("repro_note")) for l in storage.get_labels(session_id)]
 
 
 def replay_session(storage, session_id, cfg, mode="personal", settle_sec=0):
@@ -36,30 +64,35 @@ def replay_session(storage, session_id, cfg, mode="personal", settle_sec=0):
     settle_sec: 정답 구간이 시작된 직후 이만큼은 평가에서 뺀다 (윈도우가 새 상황으로 차는 동안)."""
     s = storage.get_session(session_id)
     items = storage.load_items(session_id)
-    stats, avail = None, None
-    if mode == "personal" and s.get("baseline_id"):
-        stats = storage.get_baseline_stats(s["baseline_id"])
-        b = storage.get_baseline_by_id(s["baseline_id"])
-        avail = {"gw": bool(b["gw_ping_ok"]), "ext": bool(b["ext_ping_ok"])}
-        # 진단 중 외부 ping 대상이 기준과 달라졌으면 실시간과 똑같이 외부 ping 지표는 '모름'
-        # (대상 교체는 처음 15개 실패 직후, 즉 첫 판정 전에만 일어나므로 처음부터 '모름'으로 봐도 같다)
-        if (s.get("ext_target") or b["ext_target"]) != b["ext_target"]:
-            avail["ext"] = False
+    stats, avail = session_baseline(storage, s, mode)
     results = replay(items, cfg, stats, avail)
-    labels = [(l["start_ts"] + settle_sec, l["end_ts"], l["scenario"], l["expected"])
-              for l in storage.get_labels(session_id)]
-    return results, accuracy(results, labels)
+    return results, accuracy(results, label_tuples(storage, session_id, settle_sec))
+
+
+def summarize_accuracy(rows):
+    """전체 정확도. 재현 실패 구간은 뺀다. -> (윈도우 수, 정답 수, 재현 실패 구간 수)"""
+    used = [r for r in rows if r.get("repro") != NOT_REPRODUCED]
+    return (sum(r["windows"] for r in used), sum(r["correct"] for r in used),
+            sum(1 for r in rows if r.get("repro") == NOT_REPRODUCED))
 
 
 def print_accuracy(rows, title=""):
     if title:
         print(f"\n== {title} ==")
-    total_w = sum(r["windows"] for r in rows)
-    total_c = sum(r["correct"] for r in rows)
-    print(f"{'시나리오':<14}{'기대 판정':<16}{'윈도우':>6}{'정답':>6}{'정확도':>8}   오답 내역")
+    total_w, total_c, n_fail = summarize_accuracy(rows)
+    show_repro = any(r.get("repro") for r in rows)
+    repro_head = f"{'   재현':<10}" if show_repro else ""
+    print(f"{'시나리오':<14}{'기대 판정':<16}{'윈도우':>6}{'정답':>6}{'정확도':>8}{repro_head}   오답 내역")
     for r in rows:
         acc = "-" if r["accuracy"] is None else f"{r['accuracy'] * 100:.0f}%"
         wrong = {k: v for k, v in r["confusion"].items() if k != r["expected"]}
-        print(f"{r['scenario']:<14}{r['expected']:<16}{r['windows']:>6}{r['correct']:>6}{acc:>8}   {wrong or ''}")
+        repro = f"   {REPRO_MARK.get(r.get('repro'), '-'):<7}" if show_repro else ""
+        print(f"{r['scenario']:<14}{r['expected']:<16}{r['windows']:>6}{r['correct']:>6}{acc:>8}{repro}   {wrong or ''}")
     if total_w:
-        print(f"{'전체':<30}{total_w:>6}{total_c:>6}{total_c / total_w * 100:>7.0f}%")
+        print(f"{'전체':<30}{total_w:>6}{total_c:>6}{total_c / total_w * 100:>7.0f}%"
+              + ("   (재현 실패 구간 제외)" if n_fail else ""))
+    if n_fail:
+        print(f"재현 실패 {n_fail}구간 (정확도에서 제외):")
+        for r in rows:
+            if r.get("repro") == NOT_REPRODUCED:
+                print(f"  · {r['scenario']} ({r['expected']}): {r.get('repro_note') or '-'}")

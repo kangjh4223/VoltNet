@@ -138,5 +138,7 @@ CREATE TABLE IF NOT EXISTS ground_truth (
     end_ts        INTEGER NOT NULL,
     scenario      TEXT    NOT NULL,
     expected      TEXT    NOT NULL,
-    note          TEXT
+    note          TEXT,
+    repro         TEXT,                         -- 상황 재현 여부: 재현됨 | 재현 실패 | 확인 안 함 | 측정값 부족 (NULL = 확인 전)
+    repro_note    TEXT                          -- 재현 판단 근거 (측정값)
 );
