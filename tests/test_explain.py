@@ -112,3 +112,15 @@ def test_engine_notifies_once_when_normal_with_weak_signal():
     assert len(texts) == 1 and texts[0]["event_id"] is None
     assert "1201Mbps → 지금 324Mbps" in texts[0]["text"]
     assert st.list_events(sid) == []
+
+
+# ---------------------------------------------------------------- 회선(통신사) 문제: 다른 기기 먼저
+def test_isp_text_checks_other_devices_first():
+    from netdiag.explain.llm import PROMPT_VERSION, SYSTEM_PROMPT
+    t = fallback_text("회선(통신사) 문제")
+    assert "같은 Wi-Fi 를 쓰는 다른 기기(TV, 휴대폰, 다른 컴퓨터)" in t
+    assert t.index("다른 기기") < t.index("통신사 회선 문제일 수 있어요")
+    assert "그런 기기가 없는데도 계속되면" in t
+    assert "회선(통신사) 문제" in SYSTEM_PROMPT and "다른 기기" in SYSTEM_PROMPT and PROMPT_VERSION == "v1.3"
+    res = _result(ext_rtt_p90=200)                       # 공유기 정상 + 외부 나쁨
+    assert res.raw.label == "회선(통신사) 문제" and _fallback(res)["text"] == t

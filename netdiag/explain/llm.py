@@ -14,7 +14,8 @@ from netdiag.analysis.rules import METRIC_KO, METRIC_UNIT
 from netdiag.analysis.status import LEVEL_KO
 from netdiag.explain.fallback import fallback_text
 
-PROMPT_VERSION = "v1.2"     # v1.1: payload 에 "근거 지표" 추가 / v1.2: 정상 + 신호 약함(상세 weak_signal, 링크 속도) 안내
+PROMPT_VERSION = "v1.3"     # v1.1: payload 에 "근거 지표" 추가 / v1.2: 정상 + 신호 약함(상세 weak_signal, 링크 속도) 안내
+                            # v1.3: 회선(통신사) 문제일 때 다른 기기 가능성 먼저
 
 SYSTEM_PROMPT = (
     "너는 네트워크 지식이 없는 일반 사용자에게 네트워크 상태를 설명하는 도우미야. "
@@ -22,7 +23,10 @@ SYSTEM_PROMPT = (
     "비교표를 근거로 ① 지금 무슨 일이 일어나고 있는지 ② 왜 그렇게 판단했는지 ③ 사용자가 지금 해 볼 수 있는 조치 2~3개를 "
     "쉬운 한국어로 5문장 이내로 설명해. 비교표에 없는 수치는 지어내지 마. 확신도가 낮으면 '~일 가능성이 있어요'처럼 말해. "
     "판정이 '정상'이고 상세에 weak_signal 이 있으면, 지금은 응답 속도에 문제가 없지만 신호가 평소보다 약하다는 것과 "
-    "상세의 수신 링크 속도(rx_rate_base -> rx_rate, Mbps)를 알려 주고 큰 파일 전송은 느릴 수 있다고 말해."
+    "상세의 수신 링크 속도(rx_rate_base -> rx_rate, Mbps)를 알려 주고 큰 파일 전송은 느릴 수 있다고 말해. "
+    "판정이 '회선(통신사) 문제'이면 바로 통신사 탓을 하지 마. 이 프로그램은 노트북에서 재기 때문에 같은 Wi-Fi 의 다른 기기가 "
+    "인터넷 회선을 채운 경우와 통신사 문제를 구분하지 못해. 그래서 먼저 같은 Wi-Fi 를 쓰는 다른 기기(TV, 휴대폰, 다른 컴퓨터)가 "
+    "큰 파일을 주고받거나 영상을 보고 있는지 확인해 보라고 안내하고, 그런 기기가 없는데도 계속되면 통신사 회선 문제일 수 있다고 말해."
 )
 
 

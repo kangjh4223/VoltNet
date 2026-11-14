@@ -151,7 +151,7 @@ def test_home_congestion_plan():
     assert [(s.scenario, s.sec) for s in steps] == [
         ("normal", 180), ("other_download", 180), ("normal", 120), ("other_upload", 180), ("normal", 120)]
     for s in (steps[1], steps[3]):
-        assert s.accept == ["Wi-Fi 혼잡·간섭", "정상"] and s.repro == "other_traffic"
+        assert s.accept == ["Wi-Fi 혼잡·간섭", "정상", "회선(통신사) 문제"] and s.repro == "other_traffic"
         assert "같은 Wi-Fi 에 연결했는지 확인하세요" in s.instruction
     assert all(s.repro is None for s in (steps[0], steps[2], steps[4]))
 
