@@ -114,18 +114,19 @@ class Engine:
         return self.storage.insert_event(ctx["session_id"], time.time(), "user_mark",
                                          to_verdict=self.current_verdict, note=note)
 
-    def label_start(self, scenario, expected, note=None, accept=None):
+    def label_start(self, scenario, expected, note=None, accept=None, repro_check=None):
         """실험용: 지금부터 '이 상황'이라고 표시 (ground_truth). 끝(label_end)에서 DB 에 기록된다.
-        accept: 허용 판정 목록 (예: ["신호 약함", "정상+weak_signal"]). 없으면 expected 하나."""
+        accept: 허용 판정 목록 (예: ["신호 약함", "정상+weak_signal"]). 없으면 expected 하나.
+        repro_check: 재현 확인 종류 (analysis.reproduction.KINDS). 없으면 기대 판정으로."""
         self.label_end()
-        self._open_label = (time.time(), scenario, expected, note, accept)
+        self._open_label = (time.time(), scenario, expected, note, accept, repro_check)
 
     def label_end(self):
         ctx, lab = self._ctx, self._open_label
         self._open_label = None
         if ctx and lab:
             return self.storage.add_label(ctx["session_id"], lab[0], time.time(), lab[1], lab[2], note=lab[3],
-                                          accept=lab[4])
+                                          accept=lab[4], repro_check=lab[5])
         return None
 
     def set_sim_scenario(self, name):

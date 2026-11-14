@@ -66,8 +66,9 @@ class FakeEngine:
         self.state, self.calls = DIAGNOSIS, []
         self.stop_after_sec, self.clock = stop_after_sec, clock
 
-    def label_start(self, scenario, expected, note=None, accept=None):
-        self.calls.append(("start", scenario, expected, note, self.clock.t) + ((accept,) if accept else ()))
+    def label_start(self, scenario, expected, note=None, accept=None, repro_check=None):
+        self.calls.append(("start", scenario, expected, note, self.clock.t) + ((accept,) if accept else ())
+                          + ((repro_check,) if repro_check else ()))
 
     def label_end(self):
         self.calls.append(("end", self.clock.t))

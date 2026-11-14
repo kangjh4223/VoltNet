@@ -49,6 +49,7 @@ class Storage:
         ("ground_truth", "repro", "TEXT"),
         ("ground_truth", "repro_note", "TEXT"),
         ("ground_truth", "accept_json", "TEXT"),
+        ("ground_truth", "repro_check", "TEXT"),
         ("window_results", "detail_json", "TEXT"),
     ]
 
@@ -225,12 +226,12 @@ class Storage:
         return self._all("SELECT * FROM events WHERE session_id=? ORDER BY ts", (session_id,))
 
     # ---------- 실험 라벨 ----------
-    def add_label(self, session_id, start_ts, end_ts, scenario, expected, note=None, accept=None):
-        """accept: 허용 판정 목록 (없으면 expected 하나만 정답)."""
-        return self._q("""INSERT INTO ground_truth(session_id, start_ts, end_ts, scenario, expected, note, accept_json)
-                          VALUES (?,?,?,?,?,?,?)""",
+    def add_label(self, session_id, start_ts, end_ts, scenario, expected, note=None, accept=None, repro_check=None):
+        """accept: 허용 판정 목록 (없으면 expected 하나만 정답). repro_check: 재현 확인 종류 (없으면 기대 판정으로)."""
+        return self._q("""INSERT INTO ground_truth(session_id, start_ts, end_ts, scenario, expected, note, accept_json,
+                          repro_check) VALUES (?,?,?,?,?,?,?,?)""",
                        (session_id, ms(start_ts), ms(end_ts), scenario, expected, note,
-                        json.dumps(list(accept), ensure_ascii=False) if accept else None)).lastrowid
+                        json.dumps(list(accept), ensure_ascii=False) if accept else None, repro_check)).lastrowid
 
     @staticmethod
     def _label_row(r):

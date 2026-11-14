@@ -1,10 +1,12 @@
 """실험 단계의 '상황 재현' 여부 (순수 함수).
 
 원칙 (CLAUDE.md 실험·평가 원칙): 판정 결과는 보지 않고 측정값만으로 정한다.
-  - 신호 약함    : 단계 중 신호 중앙값 <= rssi_med.bad.limit (-65dBm)
-  - 내 트래픽 포화: 트래픽 >= bg_mbps.bad.value AND (공유기 RTT 또는 외부 RTT 가 기준 대비 '나쁨' 경계 이상)
-                   외부 ping 이 '모름'(차단·대상 불일치)이면 외부 대신 TCP 연결 시간
-  - 그 밖        : 확인 안 함 (정확도에 그대로 포함)
+재현 확인 종류(kind). plan 단계의 repro 로 정하고, 없으면 기대 판정으로 정한다.
+  - weak_signal   (신호 약함 기본)    : 단계 중 신호 중앙값 <= rssi_med.bad.limit (-65dBm)
+  - own_traffic   (내 트래픽 포화 기본): 트래픽 >= bg_mbps.bad.value AND (공유기 RTT 또는 외부 RTT 가 기준 대비 '나쁨' 경계 이상)
+                                       외부 ping 이 '모름'(차단·대상 불일치)이면 외부 대신 TCP 연결 시간
+  - other_traffic : 다른 기기 트래픽 단계. 노트북 트래픽 < bg_mbps.bad.value (내 트래픽이 아닌지)만 확인
+  - none          (그 밖 기본)         : 확인 안 함 (정확도에 그대로 포함)
 기준선은 판정 기준값(thresholds.json)을 그대로 쓴다. 따로 숫자를 두지 않는다.
 """
 from statistics import median
@@ -13,6 +15,14 @@ from netdiag.analysis.rules import METRIC_KO, OWN_TRAFFIC, WEAK_SIGNAL
 from netdiag.analysis.status import BAD, VERY_BAD, level_for
 
 REPRODUCED, NOT_REPRODUCED, NOT_CHECKED, NO_DATA = "재현됨", "재현 실패", "확인 안 함", "측정값 부족"
+KINDS = ("weak_signal", "own_traffic", "other_traffic", "none")
+DEFAULT_KIND = {WEAK_SIGNAL: "weak_signal", OWN_TRAFFIC: "own_traffic"}
+
+
+def kind_for(expected, kind=None):
+    if kind is not None and kind not in KINDS:
+        raise ValueError(f"재현 확인 종류(repro)는 다음 중 하나여야 해요: {', '.join(KINDS)}")
+    return kind or DEFAULT_KIND.get(expected, "none")
 
 
 def summarize(stats_list):
@@ -38,14 +48,26 @@ def bad_boundary(base, rule):
     return None if ref is None else max(ref * t["ratio"], ref + t["abs"])
 
 
-def check(expected, stats, baseline, cfg, availability=None):
-    """-> (상태, 근거 문장). stats: summarize() 결과. baseline: {metric: {median, p90}} (None 이면 일반 기준값)."""
+def check(expected, stats, baseline, cfg, availability=None, kind=None):
+    """-> (상태, 근거 문장). stats: summarize() 결과. baseline: {metric: {median, p90}} (None 이면 일반 기준값).
+    kind: 재현 확인 종류 (None 이면 기대 판정으로 정함)."""
+    kind = kind_for(expected, kind)
     availability = availability or {"gw": True, "ext": True}
     if baseline is None:
         baseline = {k: v for k, v in cfg["default_baseline"].items() if not k.startswith("_")}
     metrics = cfg["metrics"]
 
-    if expected == WEAK_SIGNAL:
+    if kind == "other_traffic":
+        thr = metrics["bg_mbps"]["bad"]["value"]
+        bg = stats.get("bg_mbps")
+        if bg is None:
+            return NO_DATA, "노트북 트래픽 측정값이 없어요."
+        ok = bg < thr
+        return (REPRODUCED if ok else NOT_REPRODUCED,
+                f"노트북 트래픽 {bg:.1f}Mbps ({thr:g} 미만이어야 다른 기기 트래픽 단계로 인정"
+                f"{'' if ok else ', 노트북에서도 데이터를 쓰고 있었어요'})")
+
+    if kind == "weak_signal":
         limit = metrics["rssi_med"]["bad"]["limit"]
         v = stats.get("rssi_med")
         if v is None:
@@ -54,7 +76,7 @@ def check(expected, stats, baseline, cfg, availability=None):
         return (REPRODUCED if ok else NOT_REPRODUCED,
                 f"신호 중앙값 {v:.0f}dBm ({limit}dBm 이하여야 재현{'' if ok else ', 더 멀리 가야 해요'})")
 
-    if expected == OWN_TRAFFIC:
+    if kind == "own_traffic":
         thr = metrics["bg_mbps"]["bad"]["value"]
         bg = stats.get("bg_mbps")
         rtts = []

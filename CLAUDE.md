@@ -67,10 +67,12 @@
 - 구현: `analysis/reproduction.py` (순수 함수). 단계가 끝날 때 그 단계 안의 **원래 측정값**으로 60초 윈도우 지표를 다시 계산해
   (판정과 같은 `window_stats`·`rssi_source`, 저장된 판정은 안 읽음) 중앙값으로 확인하고 `ground_truth.repro` 에 저장.
   기준선은 판정 기준값을 그대로 쓴다. 측정 방식을 고친 뒤 예전 실험은 `evaluate/replay --recheck` 로 다시 확인.
-  - 신호 약함: 신호 중앙값 ≤ `rssi_med.bad.limit`(-65dBm)
-  - 내 트래픽 포화: 트래픽 ≥ `bg_mbps.bad.value`(3Mbps) AND (공유기 RTT 또는 외부 RTT 가 기준 대비 '나쁨' 경계 이상.
+  - 재현 확인 종류는 plan 단계의 `repro` 로 정하고(→ `ground_truth.repro_check`), 없으면 기대 판정으로 정한다.
+  - `weak_signal`(신호 약함 기본): 신호 중앙값 ≤ `rssi_med.bad.limit`(-65dBm)
+  - `own_traffic`(내 트래픽 포화 기본): 트래픽 ≥ `bg_mbps.bad.value`(3Mbps) AND (공유기 RTT 또는 외부 RTT 가 기준 대비 '나쁨' 경계 이상.
     외부 ping 이 '모름'이면 TCP 연결 시간)
-  - 그 밖의 기대 판정은 '확인 안 함'(정확도에 포함)
+  - `other_traffic`(다른 기기 트래픽 단계): 노트북 트래픽 < `bg_mbps.bad.value` (내 트래픽이 아닌지)만 확인
+  - `none`(그 밖 기본): '확인 안 함'(정확도에 포함)
 - 단계 시작 직후 75초(윈도우 + 히스테리시스)는 평가에서 뺀다 (`--settle`, 실험 모드는 기본).
 - **2차 실험은 동결된 버전으로만 하고, 결과를 보고 다시 고치지 않는다.** 1차(조정용) 데이터로 규칙·기준값 조정이 끝나면
   `thresholds.json` 과 코드를 동결하고 `git tag config-v1` 을 단다. 2차 실험은 이 태그의 코드로만 돌리고, 2차 결과를 보고
@@ -80,7 +82,7 @@
 ## 측정 항목
 | 측정 | 간격 | 방법 (Windows) | 지표 |
 |---|---|---|---|
-| 공유기 ping | 응답마다(약 1초) | `ping -t <gateway>` 를 계속 켜 두고 한 줄씩 읽기 | p90, 손실률, 지터(`jitter_method`: 연속 RTT 차이의 mean/median/trim10) |
+| 공유기 ping | 응답마다(약 1초) | `ping -t <gateway>` 를 계속 켜 두고 한 줄씩 읽기 | p90, 손실률, 지터(연속 RTT 차이의 절댓값, **trim10** = 큰 쪽 10% 빼고 평균) |
 | 외부 ping | 응답마다 | `ping -t 8.8.8.8` | p90, 손실률 |
 | Wi-Fi | 5초 | `netsh wlan show interfaces` (Rssi 줄 있으면 사용, 없으면 신호%/2-100) | RSSI 중앙값, 연결 상태 |
 | DNS | 5초 | 시스템 DNS 서버에 UDP 질의 직접 전송 (캐시 우회) | 중앙값, 실패율 |
@@ -118,7 +120,7 @@ netdiag/
   tools/experiment.py  실험 모드: plan 파일대로 단계 안내 + 정답 라벨 자동 기록, 단계 시작 후 제외(settle) 정확도
 tests/                 pytest (slow 마커 = 실제 시간 통합 테스트 약 1분)
 config/thresholds.json 판정 기준값, 일반 기준값, LLM 설정
-plans/*.json           실험 계획 (steps: scenario, expected, sec, instruction, accept). home_basic, hotspot
+plans/*.json           실험 계획 (steps: scenario, expected, sec, instruction, accept, repro). home_basic, hotspot, home_congestion
 ```
 
 ## DB (storage/schema.sql)
@@ -206,9 +208,15 @@ LLM: 환경변수 `ANTHROPIC_API_KEY` 가 있으면 사용, 없으면 기본 문
     기준 3개 recompute-baselines
   - 발견 2: 공유기 ping 하나(294ms)로 지터 3→16ms → '혼잡' 30초. 지터 계산 방식 비교(세션 4·6·8, `scratch/compare_jitter.py`):
     median/trim10 은 세션 8 의 혼잡 5개가 회선으로 바뀜(혼잡 7→0), 세션 4·6 은 변화 없음. 시뮬레이션 혼잡은 세 방식 모두 21/21
-    (RTT·손실도 같이 올라서 지터만의 차이는 이 데이터로 못 가림). → 방식 선택 대기 (지금 `jitter_method: mean`)
+    (RTT·손실도 같이 올라서 지터만의 차이는 이 데이터로 못 가림).
+    → **`jitter_method: trim10` 으로 결정** (2026-11-14). mean 은 이상치 하나에 민감했고(세션 8 실측: ping 하나 294ms 로
+    지터 3→16ms, '혼잡' 30초), median 은 차이의 절반 이상이 커야 반응해서 진짜 혼잡에 둔감할 위험. trim10 은 10% 미만의
+    튀는 값은 무시하고 넓게 퍼진 지터에는 반응. 기준 3개 recompute-baselines (공유기 지터 중앙값 집 5.6→4.3, 핫스팟 2.5→1.6)
   - 한계: 휴대폰 자체 트래픽(앱 동기화 등)은 노트북에서 안 보임 → '회선 문제'로 보임. 집에서도 다른 기기 트래픽은 마찬가지
 - [ ] 다음 실험
+  - [ ] **집 혼잡 1차(조정용)**: `experiment --plan plans/home_congestion.json` (정상 3분 / 휴대폰 다운로드 3분 / 정상 2분 /
+        휴대폰 업로드 3분 / 정상 2분). 실측 혼잡 데이터가 없어서 동결 전에 모음. 다른 기기 단계: 재현 = 노트북 트래픽이 낮은지,
+        허용 판정 [Wi-Fi 혼잡·간섭, 정상] (회선이 빨라서 안 막히면 정상이 맞음). 끝나면 지터 3방식 다시 비교 → `config-v1` 태그
   - [ ] 휴대폰 핫스팟 2~3회 반복 (휴대폰 회선은 통제하지 않은 지연이 잦음)
   - [ ] 학교 도서관: 기준 측정 → `home_basic` 과 같은 실험 (두 번째 장소, 개인 기준 vs 고정 기준)
 - [ ] 조정 끝 → `thresholds.json`·코드 동결, `git tag config-v1` → 실험 2차(동결 버전으로만) → 최종 정확도

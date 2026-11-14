@@ -6,6 +6,7 @@ plan 파일 (JSON)
   {"name": "home_basic", "description": "...",
    "steps": [{"scenario": "normal", "expected": "정상", "sec": 180, "instruction": "..."}, ...]}
   steps 목록만 있어도 된다. expected 는 판정 8가지(rules.LABELS) 중 하나 (재현 확인 기준도 이것).
+  repro(선택): 재현 확인 종류 (weak_signal | own_traffic | other_traffic | none). 없으면 기대 판정으로 정한다.
   accept(선택): 정답으로 칠 판정 목록. "판정" 또는 "판정+상세플래그"(예: "정상+weak_signal").
   정답은 '원인을 알아챘는가' 기준이다. 재현 조건은 판정 규칙과 독립적으로 정한다 (순환 평가 방지).
 
@@ -44,6 +45,7 @@ class Step:
     sec: float
     instruction: str = ""
     accept: list = None        # 허용 판정 목록 (예: ["신호 약함", "정상+weak_signal"]). 없으면 expected 하나
+    repro: str = None          # 재현 확인 종류 (weak_signal | own_traffic | other_traffic | none). 없으면 기대 판정으로
 
 
 def load_plan(path):
@@ -69,6 +71,11 @@ def load_plan(path):
                 raise ValueError(f"{i}번째 단계의 accept 는 판정 목록이어야 해요.")
             try:
                 step.accept = [validate_accept(str(t)) for t in s["accept"]]
+            except ValueError as e:
+                raise ValueError(f"{i}번째 단계: {e}") from None
+        if s.get("repro") is not None:
+            try:
+                step.repro = reproduction.kind_for(step.expected, str(s["repro"]))
             except ValueError as e:
                 raise ValueError(f"{i}번째 단계: {e}") from None
         if step.sec <= 0:
@@ -112,7 +119,8 @@ def check_step(storage, session_id, label_id, cfg):
                for t, w in iter_windows(items, cfg["window_sec"], cfg["step_sec"], start=start, end=end)]
     stats_list = [s for t, s in windows if t >= start + cfg["window_sec"] - 1e-9] or [s for _, s in windows]
     base, avail = session_baseline(storage, storage.get_session(session_id))
-    status, note = reproduction.check(lab["expected"], reproduction.summarize(stats_list), base, cfg, avail)
+    status, note = reproduction.check(lab["expected"], reproduction.summarize(stats_list), base, cfg, avail,
+                                      kind=lab.get("repro_check"))
     storage.set_label_repro(label_id, status, note)
     return status, note
 
@@ -139,7 +147,7 @@ def banner(i, n, step):
 class ExperimentRunner:
     """단계 진행만 맡는다 (출력·입력·시계를 바꿔 끼울 수 있어서 실제 시간 없이 테스트할 수 있다).
 
-    engine 에 필요한 것: state, label_start(scenario, expected, note, accept), label_end(), set_sim_scenario(name)
+    engine 에 필요한 것: state, label_start(scenario, expected, note, accept, repro_check), label_end(), set_sim_scenario(name)
     """
     PROGRESS_EVERY = 15.0
 
@@ -171,7 +179,7 @@ class ExperimentRunner:
                     except ValueError as e:
                         self.say(f"  (시뮬레이션) {e}")
                 self.engine.label_start(step.scenario, step.expected, note=f"{self.name} {i}/{n}",
-                                        accept=step.accept)
+                                        accept=step.accept, repro_check=step.repro)
                 self.active = (i, step)
                 self.say(f"  ● {i}/{n}단계 시작 · 정답 라벨 기록 중 ({step.expected})")
                 if not self._wait(i, n, step):

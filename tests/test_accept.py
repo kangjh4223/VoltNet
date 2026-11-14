@@ -137,8 +137,68 @@ def test_runner_passes_accept_to_engine():
     from netdiag.tools.experiment import ExperimentRunner, Step
     calls = []
     Eng = namedtuple("Eng", "state label_start label_end set_sim_scenario")
-    eng = Eng(DIAGNOSIS, lambda sc, ex, note=None, accept=None: calls.append(accept), lambda: None, lambda n: None)
+    eng = Eng(DIAGNOSIS, lambda sc, ex, note=None, accept=None, repro_check=None: calls.append(accept), lambda: None, lambda n: None)
     t = [0.0]
     r = ExperimentRunner(eng, "t", [Step("w", "신호 약함", 2, "", ACCEPT)], ask=lambda p: "", say=lambda m: None,
                          clock=lambda: t[0], sleep=lambda d: t.__setitem__(0, t[0] + d))
     assert r.run() is True and calls == [ACCEPT]
+
+
+# ---------------------------------------------------------------- 다른 기기 트래픽 (home_congestion)
+def test_home_congestion_plan():
+    name, _, steps = load_plan(os.path.join(ROOT, "plans", "home_congestion.json"))
+    assert name == "home_congestion"
+    assert [(s.scenario, s.sec) for s in steps] == [
+        ("normal", 180), ("other_download", 180), ("normal", 120), ("other_upload", 180), ("normal", 120)]
+    for s in (steps[1], steps[3]):
+        assert s.accept == ["Wi-Fi 혼잡·간섭", "정상"] and s.repro == "other_traffic"
+        assert "같은 Wi-Fi 에 연결했는지 확인하세요" in s.instruction
+    assert all(s.repro is None for s in (steps[0], steps[2], steps[4]))
+
+
+def test_plan_repro_validation(tmp_path):
+    with pytest.raises(ValueError, match="재현 확인 종류"):
+        load_plan(_plan(tmp_path, [{"scenario": "x", "expected": "정상", "sec": 5, "repro": "phone"}]))
+
+
+def test_other_traffic_reproduction():
+    from netdiag.analysis import reproduction as rp
+    from netdiag.config import load_config
+    cfg = load_config()
+    assert rp.check("Wi-Fi 혼잡·간섭", {"bg_mbps": 0.4}, None, cfg, kind="other_traffic")[0] == rp.REPRODUCED
+    status, note = rp.check("Wi-Fi 혼잡·간섭", {"bg_mbps": 12.0}, None, cfg, kind="other_traffic")
+    assert status == rp.NOT_REPRODUCED and "노트북에서도" in note
+    assert rp.check("Wi-Fi 혼잡·간섭", {}, None, cfg, kind="other_traffic")[0] == rp.NO_DATA
+    assert rp.check("Wi-Fi 혼잡·간섭", {"bg_mbps": 0.4}, None, cfg)[0] == rp.NOT_CHECKED   # 종류 없으면 기대 판정으로
+    assert rp.kind_for("신호 약함") == "weak_signal" and rp.kind_for("정상") == "none"
+
+
+def test_repro_check_is_stored_and_used_by_check_step():
+    from netdiag.analysis.reproduction import REPRODUCED
+    from netdiag.config import load_config
+    from netdiag.models import TrafficSample
+    from netdiag.tools.experiment import check_step
+    cfg = load_config()
+    st = Storage(":memory:")
+    sid = st.create_session("diagnosis", cfg)
+    t0 = 1_700_000_000.0
+    st.insert_items(sid, [TrafficSample(t0 + k, 200.0, 50.0) for k in range(181)])   # 노트북은 0.25Mbps
+    lid = st.add_label(sid, t0, t0 + 180, "other_download", "Wi-Fi 혼잡·간섭",
+                       accept=["Wi-Fi 혼잡·간섭", "정상"], repro_check="other_traffic")
+    assert st.get_label(lid)["repro_check"] == "other_traffic"
+    status, note = check_step(st, sid, lid, cfg)
+    assert status == REPRODUCED and "0.2Mbps" in note
+
+
+def test_engine_label_keeps_repro_check():
+    from netdiag.config import load_config
+    from netdiag.engine import Engine
+    st = Storage(":memory:")
+    eng = Engine(st, load_config(), probe_factory=None)
+    sid = st.create_session("diagnosis", {})
+    eng._ctx = {"session_id": sid}
+    eng.label_start("other_upload", "Wi-Fi 혼잡·간섭", note="t 4/5", accept=["Wi-Fi 혼잡·간섭", "정상"],
+                    repro_check="other_traffic")
+    lid = eng.label_end()
+    lab = st.get_label(lid)
+    assert (lab["repro_check"], lab["accept"], lab["note"]) == ("other_traffic", ["Wi-Fi 혼잡·간섭", "정상"], "t 4/5")
