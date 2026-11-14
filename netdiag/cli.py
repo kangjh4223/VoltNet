@@ -217,6 +217,23 @@ def cmd_recompute_baselines(args):
                 print(f"    {m:<12} {_v(r.before.get(m), unit)} → {_v(r.after.get(m), unit)}")
 
 
+def cmd_report(args):
+    from netdiag.tools.report import MODE_KO, PHASE_KO, write_report
+    st, cfg = Storage(args.db), load_config(args.config)
+    settle = _settle(args, cfg)
+    summary, files = write_report(st, cfg, args.out, settle, set(args.session) if args.session else None)
+    if not summary:
+        print("정답 라벨이 있는 진단 세션이 없어요.")
+        return
+    for phase, d in summary.items():
+        t = d["total"]
+        print(f"{PHASE_KO[phase]} · 세션 {', '.join(map(str, d['sessions']))} · 재현 실패 {len(d['repro_fail'])}단계")
+        for m in ("live", "personal", "fixed"):
+            c, w = t[m]
+            print(f"    {MODE_KO[m]:<12} {c}/{w}" + (f" ({c / w * 100:.0f}%)" if w else ""))
+    print("저장:", ", ".join(files))
+
+
 def cmd_replay(args):
     from netdiag.tools.replay import print_accuracy, replay_session
     st, cfg = Storage(args.db), load_config(args.config)
@@ -266,8 +283,8 @@ def cmd_experiment(args):
     import dataclasses
 
     from netdiag.analysis.reproduction import NO_DATA, NOT_REPRODUCED, REPRODUCED
-    from netdiag.tools.experiment import (ExperimentRunner, auto_settle, check_step, fmt_duration,
-                                          live_accuracy_rows, load_plan)
+    from netdiag.tools.experiment import (FREEZE_TAG, ExperimentRunner, auto_settle, check_step, fmt_duration,
+                                          freeze_status, live_accuracy_rows, load_plan, phase_note)
     from netdiag.tools.replay import print_accuracy
     try:
         name, desc, steps = load_plan(args.plan)
@@ -275,6 +292,23 @@ def cmd_experiment(args):
         sys.exit(f"계획 파일을 읽을 수 없어요: {e}")
     if args.step_sec:
         steps = [dataclasses.replace(s, sec=args.step_sec) for s in steps]
+    notes = [f"실험: {name}"]
+    if args.phase == 2:
+        same, commit, msg = freeze_status(FREEZE_TAG)
+        notes.append(phase_note(2, FREEZE_TAG, commit))
+        if same:
+            print(f"2차 실험 ({FREEZE_TAG}, 커밋 {commit}): {msg}")
+        else:
+            print("=" * 70 + f"\n  ⚠ {msg}\n  2차 실험은 동결된 버전으로만 해야 해요 (CLAUDE.md 동결 규칙).\n" + "=" * 70)
+            try:
+                ans = input("그래도 2차로 기록하며 진행할까요? (y/N) ")
+            except EOFError:
+                ans = ""
+            if ans.strip().lower() != "y":
+                sys.exit("실험을 시작하지 않았어요.")
+            notes.append(f"동결 확인 실패: {msg}")
+    elif args.phase == 1:
+        notes.append(phase_note(1))
     engine, cfg = _make_engine(args)
     settle = 0 if args.no_settle else auto_settle(cfg)
 
@@ -286,7 +320,7 @@ def cmd_experiment(args):
         print(f"평가할 때 각 단계 시작 후 {fmt_duration(settle)}는 빼요 (판정이 새 상황을 따라오는 시간).")
 
     sid = engine.start_diagnosis(args.baseline)
-    engine.storage.append_session_note(sid, f"실험: {name}")
+    engine.storage.append_session_note(sid, " / ".join(notes))
     shared = {"last": None}
     stopped = threading.Event()
 
@@ -428,6 +462,12 @@ def main(argv=None):
     e.add_argument("--settle", nargs="?", const="auto", default=None, help=SETTLE_HELP)
     e.add_argument("--recheck", action="store_true", help=RECHECK_HELP)
 
+    rp = sub.add_parser("report", help="보고서용 표 (1차/2차 나눠서, 마크다운 + CSV)")
+    rp.add_argument("--out", default="reports", help="저장할 폴더 (기본 reports)")
+    rp.add_argument("--settle", nargs="?", const="auto", default="auto", help=SETTLE_HELP + " (기본 75초)")
+    rp.add_argument("--session", type=int, action="append", help="이 세션만 (여러 번 쓸 수 있음)")
+    rp.set_defaults(func=cmd_report)
+
     rb = sub.add_parser("recompute-baselines", help="저장된 기준 측정값으로 기준 통계 다시 계산 (측정 방식을 고친 뒤)")
     rb.add_argument("--name", action="append", help="이 기준만 (여러 번 쓸 수 있음)")
     rb.set_defaults(func=cmd_recompute_baselines)
@@ -441,6 +481,8 @@ def main(argv=None):
     x.add_argument("--block-gw", action="store_true")
     x.add_argument("--no-settle", action="store_true", help="단계 시작 직후도 평가에 넣기")
     x.add_argument("--step-sec", type=float, default=None, help="모든 단계 시간을 이 초로 (연습용)")
+    x.add_argument("--phase", type=int, choices=(1, 2), default=None,
+                   help="1 = 1차(조정용), 2 = 2차(동결 버전 config-v1 확인 후 기록). report 가 이 표시로 나눠요")
     x.set_defaults(func=cmd_experiment)
 
     sub.add_parser("demo", help="가상 데이터로 전체 흐름 확인").set_defaults(func=cmd_demo)

@@ -128,7 +128,9 @@ netdiag/
     db.py              Storage (WAL, 연결 하나 + lock)
   tools/replay.py      재생 실험, 정확도 표 (개인 기준 vs 고정 기준)
   tools/recompute.py   recompute-baselines: 저장된 기준 측정값으로 기준 통계만 다시 계산 (측정 방식을 고친 뒤)
-  tools/experiment.py  실험 모드: plan 파일대로 단계 안내 + 정답 라벨 자동 기록, 단계 시작 후 제외(settle) 정확도
+  tools/experiment.py  실험 모드: plan 파일대로 단계 안내 + 정답 라벨 자동 기록, 단계 시작 후 제외(settle) 정확도,
+                       --phase 2 동결 확인(freeze_status)
+  tools/report.py      보고서용 표: 1차/2차 나눠서 실시간·재생(개인/고정) 정확도, 시나리오별, 정상 오탐률, 혼동 행렬 → md + csv
 tests/                 pytest (slow 마커 = 실제 시간 통합 테스트 약 1분)
 config/thresholds.json 판정 기준값, 일반 기준값, LLM 설정
 plans/*.json           실험 계획 (steps: scenario, expected, sec, instruction, accept, repro). home_basic, hotspot, home_congestion
@@ -154,6 +156,8 @@ python -m netdiag evaluate --session 3 --settle          # --settle: 정답 구�
 python -m netdiag experiment --plan plans/home_basic.json # 단계별 안내, Enter 로 단계 시작, 라벨 자동, 끝나면 정확도
 python -m netdiag recompute-baselines                     # rssi_source 등 측정 계산을 바꾼 뒤 기준 통계 다시 계산
 python -m netdiag replay --session 6 --compare --settle --recheck   # --recheck: 재현 여부를 지금 설정으로 다시 확인
+python -m netdiag experiment --plan plans/home_basic.json --phase 2  # 2차: config-v1 과 동결 파일이 같은지 확인, 메모 "2차(config-v1) @ 커밋"
+python -m netdiag report                                  # reports/ 에 report.md, steps.csv, summary.csv, confusion.csv (1차/2차 나눔)
 
 # 시뮬레이션 (어느 OS 든)
 python -m netdiag baseline --place 테스트 --sim
@@ -245,6 +249,13 @@ LLM: 환경변수 `ANTHROPIC_API_KEY` 가 있으면 사용, 없으면 기본 문
         끝나면 지터 3방식 다시 비교 → `config-v1` 태그
   - [ ] 휴대폰 핫스팟 2~3회 반복 (휴대폰 회선은 통제하지 않은 지연이 잦음)
   - [ ] 학교 도서관: 기준 측정 → `home_basic` 과 같은 실험 (두 번째 장소, 개인 기준 vs 고정 기준)
-- [ ] 조정 끝 → `thresholds.json`·코드 동결, `git tag config-v1` → 실험 2차(동결 버전으로만) → 최종 정확도
+- [x] 조정 끝 → 동결, `git tag config-v1` (2026-11-14, 커밋 96d1bfc)
+- [ ] **실험 2차 (config-v1, `--phase 2` 로만)** → `python -m netdiag report` 로 최종 표
+  - [ ] 집 `home_basic` 1~2회
+  - [ ] 집 `home_congestion` 1회
+  - [ ] 휴대폰 핫스팟 `hotspot` 2~3회 (핫스팟 기준은 시간대가 바뀌면 새로 측정)
+  - [ ] 학교 도서관: 기준 측정(`baseline --place 도서관`) 후 `home_basic` 1회 (두 번째 장소, 개인 기준 vs 고정 기준)
+  - 2차 세션은 `sessions.note` 에 "2차(config-v1) @ 커밋" 이 남는다. report 는 이 표시로 1차/2차를 나눈다.
+    결과를 보고 규칙·기준값·정답 정의를 바꾸지 않는다 (동결 규칙)
 - [ ] 화면 (PySide6 + pyqtgraph): 첫 실행 / 시작 화면 / 기준 측정 중 / 진단 화면
 - [ ] 보고서용 표: 시나리오별 정확도, 개인 기준 vs 고정 기준

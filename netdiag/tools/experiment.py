@@ -24,6 +24,7 @@ window_stats, 같은 rssi_source) 상황이 재현됐는지 정하고 ground_tru
 """
 import json
 import os
+import subprocess
 import time
 from collections import namedtuple
 from dataclasses import dataclass
@@ -31,6 +32,7 @@ from dataclasses import dataclass
 from netdiag.analysis import reproduction
 from netdiag.analysis.rules import LABELS
 from netdiag.analysis.stats import stats_options, window_stats
+from netdiag.config import ROOT
 from netdiag.engine import DIAGNOSIS as DIAGNOSING
 from netdiag.pipeline.window import iter_windows
 from netdiag.tools.replay import accuracy, label_tuples, session_baseline, validate_accept
@@ -84,6 +86,44 @@ def load_plan(path):
     if not steps:
         raise ValueError("계획에 단계(steps)가 없어요.")
     return name, data.get("description", ""), steps
+
+
+# 동결 대상 (CLAUDE.md 동결 규칙). 2차 실험은 이 파일들이 동결 태그와 같아야 한다.
+FREEZE_TAG = "config-v1"
+FROZEN_PATHS = ("netdiag/analysis", "config/thresholds.json", "netdiag/probes", "netdiag/baseline",
+                "netdiag/tools/replay.py")
+
+
+def phase_note(phase, tag=FREEZE_TAG, commit=None):
+    """sessions.note 에 남길 실험 단계 표시. report.py 가 이 문자열로 1차/2차를 나눈다."""
+    if phase == 2:
+        return f"2차({tag})" + (f" @ {commit}" if commit else "")
+    return "1차(조정용)"
+
+
+def session_phase(note):
+    """sessions.note -> 1 | 2. '2차(' 가 있으면 2차, 아니면 1차(조정용)."""
+    return 2 if note and "2차(" in note else 1
+
+
+def freeze_status(tag=FREEZE_TAG, run=subprocess.run):
+    """-> (같은지 True/False/None(확인 불가), 지금 커밋, 설명). 작업 폴더의 고치지 않은 변경도 포함해 비교한다."""
+    def git(*a):
+        return run(["git", "-C", ROOT, *a], capture_output=True, text=True, timeout=15)
+    try:
+        head = git("rev-parse", "--short", "HEAD")
+        if head.returncode != 0:
+            return None, None, "git 저장소가 아니어서 동결 여부를 확인할 수 없어요."
+        commit = head.stdout.strip()
+        if git("rev-parse", "--verify", "--quiet", f"{tag}^{{commit}}").returncode != 0:
+            return None, commit, f"동결 태그 {tag} 가 없어요."
+        diff = git("diff", "--name-only", tag, "--", *FROZEN_PATHS)
+        changed = [x for x in diff.stdout.splitlines() if x.strip()]
+        if changed:
+            return False, commit, f"{tag} 이후 동결 대상 파일이 바뀌었어요: {', '.join(changed)}"
+        return True, commit, f"동결 대상 파일이 {tag} 와 같아요."
+    except (OSError, subprocess.SubprocessError):
+        return None, None, "git 을 실행할 수 없어서 동결 여부를 확인할 수 없어요."
 
 
 def auto_settle(cfg):
