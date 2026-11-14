@@ -12,8 +12,9 @@ plan 파일 (JSON)
   -> sec 초 동안 진행 상황 표시 -> 라벨 끝 -> 다음 단계 안내 ... -> 진단 종료 -> 정확도 표
   Enter 를 기다리는 동안(자리 이동 등)은 라벨이 없어서 평가에 들어가지 않는다.
 
-재현 확인: 단계가 끝나면 그 단계 안의 윈도우 지표(측정값)만 보고 상황이 재현됐는지 정해 ground_truth.repro 에
-저장한다 (analysis/reproduction.py). '재현 실패' 단계는 전체 정확도에서 뺀다. 판정 결과는 보지 않는다.
+재현 확인: 단계가 끝나면 그 단계 안의 원래 측정값으로 60초 윈도우 지표를 다시 계산해(판정과 같은
+window_stats, 같은 rssi_source) 상황이 재현됐는지 정하고 ground_truth.repro 에 저장한다
+(analysis/reproduction.py). '재현 실패' 단계는 전체 정확도에서 뺀다. 판정 결과는 보지 않는다.
 
 평가: 실시간 판정(window_results)을 라벨과 비교한다. 단계 시작 직후 settle 초(기본 = 윈도우 60초 +
 히스테리시스 5초x3 = 75초)는 윈도우가 아직 이전 상황을 담고 있으므로 뺀다. 라벨 자체는 단계 전체를 저장한다.
@@ -26,7 +27,9 @@ from dataclasses import dataclass
 
 from netdiag.analysis import reproduction
 from netdiag.analysis.rules import LABELS
+from netdiag.analysis.stats import rssi_source, window_stats
 from netdiag.engine import DIAGNOSIS as DIAGNOSING
+from netdiag.pipeline.window import iter_windows
 from netdiag.tools.replay import accuracy, label_tuples, session_baseline
 
 WindowVerdict = namedtuple("WindowVerdict", "ts verdict")
@@ -77,16 +80,26 @@ def live_accuracy_rows(storage, session_id, settle_sec=0):
     return accuracy(results, label_tuples(storage, session_id, settle_sec))
 
 
+def recheck_session(storage, session_id, cfg):
+    """세션의 모든 정답 구간을 지금 설정으로 다시 재현 확인한다 (측정 방식을 고친 뒤 예전 실험을 다시 볼 때).
+    -> [(라벨 id, 상태, 근거)]"""
+    return [(l["id"], *check_step(storage, session_id, l["id"], cfg)) for l in storage.get_labels(session_id)]
+
+
 def check_step(storage, session_id, label_id, cfg):
     """정답 구간 하나의 상황 재현 여부를 측정값으로 확인해 ground_truth 에 저장한다. -> (상태, 근거)
 
-    윈도우 전체가 단계 안에 들어가는 윈도우(끝 시각 >= 시작 + window_sec)의 지표 중앙값을 쓴다.
-    단계가 윈도우보다 짧으면 단계 안에 끝나는 윈도우라도 쓴다.
+    단계 안의 측정값만으로 윈도우를 만들고(판정과 같은 window_stats·rssi_source), 윈도우 전체가 단계 안에
+    들어가는 것(끝 시각 >= 시작 + window_sec)의 지표 중앙값을 쓴다. 단계가 윈도우보다 짧으면 있는 윈도우를 다 쓴다.
+    저장된 판정(window_results)은 읽지 않으므로, 측정 방식을 고친 뒤 예전 세션을 다시 확인할 수도 있다.
     """
     lab = storage.get_label(label_id)
     start, end = lab["start_ts"], lab["end_ts"]
-    stats_list = (storage.get_window_stats(session_id, start + cfg["window_sec"], end)
-                  or storage.get_window_stats(session_id, start, end))
+    items = [x for x in storage.load_items(session_id) if start <= x.ts <= end]
+    src = rssi_source(cfg)
+    windows = [(t, window_stats(w, src))
+               for t, w in iter_windows(items, cfg["window_sec"], cfg["step_sec"], start=start, end=end)]
+    stats_list = [s for t, s in windows if t >= start + cfg["window_sec"] - 1e-9] or [s for _, s in windows]
     base, avail = session_baseline(storage, storage.get_session(session_id))
     status, note = reproduction.check(lab["expected"], reproduction.summarize(stats_list), base, cfg, avail)
     storage.set_label_repro(label_id, status, note)

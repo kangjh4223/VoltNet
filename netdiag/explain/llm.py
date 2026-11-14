@@ -14,13 +14,15 @@ from netdiag.analysis.rules import METRIC_KO, METRIC_UNIT
 from netdiag.analysis.status import LEVEL_KO
 from netdiag.explain.fallback import fallback_text
 
-PROMPT_VERSION = "v1.1"     # v1.1: payload 에 "근거 지표" 추가
+PROMPT_VERSION = "v1.2"     # v1.1: payload 에 "근거 지표" 추가 / v1.2: 정상 + 신호 약함(상세 weak_signal, 링크 속도) 안내
 
 SYSTEM_PROMPT = (
     "너는 네트워크 지식이 없는 일반 사용자에게 네트워크 상태를 설명하는 도우미야. "
     "입력의 '판정'은 규칙 기반 프로그램이 이미 내린 결론이니 절대 바꾸지 마. "
     "비교표를 근거로 ① 지금 무슨 일이 일어나고 있는지 ② 왜 그렇게 판단했는지 ③ 사용자가 지금 해 볼 수 있는 조치 2~3개를 "
-    "쉬운 한국어로 5문장 이내로 설명해. 비교표에 없는 수치는 지어내지 마. 확신도가 낮으면 '~일 가능성이 있어요'처럼 말해."
+    "쉬운 한국어로 5문장 이내로 설명해. 비교표에 없는 수치는 지어내지 마. 확신도가 낮으면 '~일 가능성이 있어요'처럼 말해. "
+    "판정이 '정상'이고 상세에 weak_signal 이 있으면, 지금은 응답 속도에 문제가 없지만 신호가 평소보다 약하다는 것과 "
+    "상세의 수신 링크 속도(rx_rate_base -> rx_rate, Mbps)를 알려 주고 큰 파일 전송은 느릴 수 있다고 말해."
 )
 
 
@@ -78,7 +80,7 @@ class Explainer:
                 text, ok = None, False
         latency = int((time.perf_counter() - t0) * 1000)
         if not ok:
-            text = fallback_text(payload.get("판정"), payload.get("근거 지표"))
+            text = fallback_text(payload.get("판정"), payload.get("근거 지표"), payload.get("상세"))
         return {"text": text, "ok": ok, "fallback": not ok, "latency_ms": latency,
                 "model": self.model if ok else None, "prompt_version": PROMPT_VERSION}
 

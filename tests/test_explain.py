@@ -38,11 +38,17 @@ def test_uncertain_single_metric_names_it():
 
 
 def test_uncertain_multiple_metrics_lists_them():
-    res = _result(tcp_med=200, rssi_med=-70)             # 신호 나쁨 + TCP 나쁨: 정해진 규칙에 안 맞는 조합
-    assert res.raw.label == UNCERTAIN
-    text = _fallback(res)["text"]
+    ev = [{"항목": "TCP 연결", "평소": 46, "현재": 200, "단위": "ms"},
+          {"항목": "DNS 실패율", "평소": 0, "현재": 40, "단위": "%"}]
+    text = fallback_text(UNCERTAIN, ev)
     assert text.startswith("여러 항목이 함께 나빠졌어요:")
-    assert "신호 세기 (평소 -34dBm → 지금 -70dBm)" in text and "TCP 연결 (평소 46ms → 지금 200ms)" in text
+    assert "TCP 연결 (평소 46ms → 지금 200ms)" in text and "DNS 실패율 (평소 0.0% → 지금 40%)" in text
+
+
+def test_uncertain_with_weak_signal_keeps_signal_out_of_evidence():
+    res = _result(tcp_med=200, rssi_med=-70)             # 신호는 맥락 지표: 근거에서 빠지고 detail 로
+    assert res.raw.label == UNCERTAIN and res.raw.evidence == ["tcp_med"]
+    assert res.raw.detail.get("weak_signal") is True
 
 
 def test_other_labels_and_missing_evidence_keep_fixed_text():
@@ -54,3 +60,55 @@ def test_other_labels_and_missing_evidence_keep_fixed_text():
 def test_payload_has_evidence_with_units():
     p = build_payload(_result(tcp_med=200))
     assert p["근거 지표"] == [{"항목": "TCP 연결", "평소": 46, "현재": 200, "단위": "ms", "상태": "매우 나쁨"}]
+
+
+# ---------------------------------------------------------------- 정상 + 신호 약함 경고
+def test_weak_signal_warning_text():
+    t = fallback_text("정상", None, {"weak_signal": True, "rx_rate": 324, "rx_rate_base": 1201})
+    assert t.startswith("신호가 평소보다 약해요 (수신 링크 속도 평소 1201Mbps → 지금 324Mbps)")
+    assert "응답 속도에 영향이 없지만" in t and "큰 파일" in t
+    assert "링크" not in fallback_text("정상", None, {"weak_signal": True, "rx_rate": None})
+    assert fallback_text("정상", None, {"busy": True}) == FALLBACK["정상"]
+
+
+def test_engine_notifies_once_when_normal_with_weak_signal():
+    """정상인데 신호만 약함이 3번 연속이면 알림(설명) 한 번. events 표에는 안 남김."""
+    import queue
+
+    from netdiag.engine import Engine
+    from netdiag.models import NetworkInfo
+    from netdiag.storage.db import Storage
+
+    st = Storage(":memory:")
+    cfg = {**CFG, "llm": {**CFG["llm"], "provider": "none"}}
+    eng = Engine(st, cfg, probe_factory=None)
+    weak = _result(rssi_med=-70)
+    weak.raw.detail.update(rx_rate=324, rx_rate_base=1201)
+    weak.changed = False
+    normal = _result()
+    normal.changed = False
+    seq = iter([weak, weak, weak, weak, normal, weak])
+
+    class StubAnalyzer:
+        def step(self, window, now):
+            return next(seq)
+
+    class StubBuilder:
+        def snapshot(self, now):
+            return None
+
+    sid = st.create_session("diagnosis", cfg)
+    ctx = {"session_id": sid, "analyzer": StubAnalyzer(), "net": NetworkInfo(band="5 GHz"), "slot": "오후"}
+    for k in range(6):
+        eng._step(ctx, StubBuilder(), 1_700_000_000 + 5 * k)
+    texts = []
+    while True:
+        try:
+            ev = eng.events.get(timeout=1)
+        except queue.Empty:
+            break
+        if ev.type == "explanation":
+            texts.append(ev.data)
+    assert len(texts) == 1 and texts[0]["event_id"] is None
+    assert "1201Mbps → 지금 324Mbps" in texts[0]["text"]
+    assert st.list_events(sid) == []

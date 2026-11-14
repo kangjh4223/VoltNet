@@ -6,7 +6,7 @@
 from dataclasses import dataclass
 
 from netdiag.analysis.analyzer import detect_availability
-from netdiag.analysis.stats import median, summarize_windows, window_stats
+from netdiag.analysis.stats import median, rssi_source, summarize_windows, window_stats
 from netdiag.pipeline.window import iter_windows
 
 
@@ -22,7 +22,8 @@ class BaselineResult:
 
 def compute_baseline(items, cfg):
     bcfg = cfg["baseline"]
-    all_stats = [window_stats(w) for _, w in
+    src = rssi_source(cfg)
+    all_stats = [window_stats(w, src) for _, w in
                  iter_windows(items, cfg["window_sec"], cfg["step_sec"])]
     # 윈도우가 덜 찬 앞부분은 버린다
     full = all_stats[int(cfg["window_sec"] / cfg["step_sec"]) - 1:]
@@ -39,7 +40,7 @@ def compute_baseline(items, cfg):
                               "측정 중 인터넷 사용을 줄이고 다시 측정해 주세요.", {}, len(used), excluded)
 
     # ping이 막힌 네트워크인지: 기준 전체를 하나로 보고 판단
-    whole = window_stats(_whole_window(items))
+    whole = window_stats(_whole_window(items), src)
     availability = detect_availability(whole)
 
     ok, msg = stability_check(used, bcfg)

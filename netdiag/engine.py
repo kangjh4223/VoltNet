@@ -10,7 +10,7 @@ Engine 은 화면을 직접 건드리지 않는다 (측정 스레드에서 UI �
   diagnosis_started  data: session_id, baseline(이름 또는 None), uses_default
   window             5초마다 판정. data: result(WindowResult)
   verdict_change     data: event_id, result
-  explanation        data: event_id, text, ok
+  explanation        data: event_id(None = 정상 + 신호 약함 알림), text, ok
   network_change     data: old, new
   probe_note         프로브가 측정 방식을 바꿈 (예: 외부 ping 대상 변경). data: message
   clock_jump         절전 복귀 등
@@ -256,12 +256,19 @@ class Engine:
             self._emit("verdict_change", event_id=eid, result=res)
             if res.verdict != "정상":
                 threading.Thread(target=self._explain, args=(ctx, eid, res), daemon=True).start()
+        # 정상인데 신호만 약함(detail.weak_signal)이 히스테리시스 횟수만큼 이어지면 한 번 알린다
+        weak = res.verdict == res.raw.label == "정상" and res.raw.detail.get("weak_signal")
+        ctx["weak_run"] = ctx.get("weak_run", 0) + 1 if weak else 0
+        if ctx["weak_run"] == self.cfg["hysteresis_n"]:
+            threading.Thread(target=self._explain, args=(ctx, None, res), daemon=True).start()
 
     def _explain(self, ctx, event_id, res):
+        """event_id 가 None 이면 판정 변경이 아닌 알림(정상 + 신호 약함)이라 events 에는 남기지 않는다."""
         payload = build_payload(res, band=ctx["net"].band, time_desc=ctx.get("slot"))
         r = self.explainer.explain(payload)
-        self.storage.update_event_llm(event_id, r["model"], r["prompt_version"], payload, r["text"],
-                                      r["latency_ms"], r["ok"], r["fallback"])
+        if event_id is not None:
+            self.storage.update_event_llm(event_id, r["model"], r["prompt_version"], payload, r["text"],
+                                          r["latency_ms"], r["ok"], r["fallback"])
         self._emit("explanation", event_id=event_id, text=r["text"], ok=r["ok"])
 
     def _on_network_change(self, ctx, builder, old, new, now):

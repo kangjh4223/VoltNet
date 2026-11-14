@@ -5,6 +5,9 @@
   "hysteresis_n": 3,
   "warmup_sec": 60,
 
+  "rssi_source": "signal_pct",
+  "_rssi_source": "신호 세기 소스. signal_pct = netsh 신호 % 환산(%/2-100, 실시간), netsh_rssi = netsh 'Rssi' 줄(이 PC 드라이버는 가끔만 갱신). 신호 % 가 없으면 rssi_dbm",
+
   "baseline": {
     "duration_sec": 600,
     "exclude_bg_mbps": 3.0,

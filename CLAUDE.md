@@ -26,32 +26,41 @@
     외부 ping 이 처음 15개 연속 실패 + TCP 성공이면 세션당 한 번 다른 대상(1.1.1.1 ↔ 8.8.8.8)으로 교체.
     진단 중 교체되어 기준과 달라지면 이후 `ext_rtt_p90`·`ext_loss_pct` 는 '모름', TCP 연결 시간으로 대신 판정(결정 9와 같은 방식).
     재생(replay)도 세션과 기준의 ext_target 이 다르면 같은 처리.
+15. **판정용 신호 세기(rssi_med)는 netsh 신호 % 환산값**(signal_pct/2 - 100)으로 계산한다. netsh `Rssi` 줄은 저장만 하고 판정에 안 쓴다.
+    이 PC 드라이버는 Rssi 를 가끔만 갱신해서 멀어져도 -39 에 멈춰 있었고(WLAN API 로 읽어도 같은 값), 신호 % 는 95→50~60% 로 따라왔다.
+    `thresholds.json` 의 `rssi_source`(기본 `signal_pct`, 예전 방식 `netsh_rssi`). 신호 % 가 없는 측정값(시뮬레이션)은 rssi_dbm.
+    실시간·기준·재생·재현 확인 모두 `stats.window_stats(w, rssi_source(cfg))` 를 거친다. 소스를 바꾸면 `recompute-baselines`.
 
 ## 판정: 원인 8가지 (위에서부터 처음 맞는 것)
 | 순서 | 판정 | 조건 요약 |
 |---|---|---|
 | 1 | 공유기 연결 끊김 | Wi-Fi 연결 안 됨, 또는 공유기 ping 손실 ≥ 80% |
-| 2 | 신호 약함 | RSSI 매우 나쁨, 또는 RSSI 나쁨 + 공유기(또는 외부) 지표 나쁨 ※ |
+| 2 | 신호 약함 | RSSI 매우 나쁨(단독으로도), 또는 RSSI 나쁨 + 공유기(또는 외부) 지표 나쁨 ※ |
 | 3 | 내 트래픽 포화 | 배경 트래픽 ≥ 3Mbps + (공유기 또는 외부 RTT 나쁨) |
 | 4 | Wi-Fi 혼잡·간섭 | 신호 정상 + 공유기 RTT/손실/지터 중 하나 이상 나쁨 |
 | 5 | 회선(통신사) 문제 | 공유기 정상 + 외부 RTT/손실 나쁨 (외부 손실 ≥ 80% 면 '인터넷 단절' detail) |
 | 6 | DNS 문제 | 공유기·외부 정상 + DNS 응답 또는 실패율 나쁨 |
-| 7 | 정상 | 나쁜 지표 없음. **배경 트래픽(맥락 지표)은 빼고 본다** → 트래픽만 높으면 정상 + `detail.busy=True` |
-| 8 | 복합·불확실 | 그 밖의 조합 (근거도 배경 트래픽 제외). 기본 문구에 나빠진 지표 이름·평소값·현재값을 넣음 |
+| 7 | 정상 | 나쁜 지표 없음. **맥락 지표(배경 트래픽, 신호 세기)는 빼고 본다** → 트래픽만 높으면 `detail.busy`, 신호만 '나쁨'이면 `detail.weak_signal` (+ 수신 링크 속도 `rx_rate`/`rx_rate_base`) |
+| 8 | 복합·불확실 | 그 밖의 조합 (근거도 맥락 지표 제외, 맥락 플래그는 detail 에). 기본 문구에 나빠진 지표 이름·평소값·현재값을 넣음 |
 확신도: 근거 지표 중 '매우 나쁨'이 있거나 3개 이상 → 높음, 2개 → 보통, 1개 → 낮음.
 
 ※ RSSI 는 상대 조건만 쓰면 아주 강한 기준(예: -34dBm)에서 -44dBm 같은 좋은 신호도 '나쁨'이 되므로 절대 조건을 함께 쓴다.
   - 나쁨: 평소(중앙값)보다 **10dB 이상 하락 AND 값이 -65dBm 이하** (`thresholds.json` rssi_med.bad.abs / limit)
   - 매우 나쁨: 평소와 상관없이 **-75dBm 이하** (rssi_med.very_bad.floor)
   - `limit` 은 다른 지표에도 쓸 수 있는 일반 조건이다 (`status._hit`: dir=down 이면 값 ≤ limit, up 이면 값 ≥ limit).
+  - dBm 값은 신호 % 환산값이다 (설계 결정 15): -65dBm ≈ 70%, -75dBm ≈ 50%. 집 기준 95% ≈ -52.5.
+  - 신호는 **원인 후보(맥락 지표)**: '나쁨'만 있고 RTT·손실이 정상이면 '정상' + `detail.weak_signal`. 이때 콘솔 진행 줄에 경고,
+    히스테리시스 횟수(3번) 이어지면 설명 한 번("신호가 평소보다 약해요 (수신 링크 속도 평소 1201 → 지금 360Mbps). 지금은 응답 속도에
+    영향이 없지만 큰 파일 전송은 느릴 수 있어요"). 1차 실험에서 이런 경우를 발견해서 규칙과 정답 정의를 보완했다.
 
 ## 실험·평가 원칙
 - **재현 실패 단계는 정확도에서 뺀다.** 상황 재현에 실패한 단계(예: 멀어지기에서 신호가 -65dBm 아래로 안 내려감,
   업로드해도 공유기·외부 RTT 가 기준 p90 안)는 '재현 실패'로 표시하고 정확도 계산에서 뺀다.
 - 이 판단은 **결과(판정)를 보기 전에, 측정값 기준으로만** 한다. (판정을 보고 빼면 정확도를 부풀리게 됨)
 - 보고서에는 **재현 실패 단계 수를 따로** 적는다.
-- 구현: `analysis/reproduction.py` (순수 함수). 단계가 끝날 때 그 단계 안의 60초 윈도우 지표(`window_results.stats_json`,
-  판정 칸은 안 봄)의 중앙값으로 확인해 `ground_truth.repro` 에 저장. 기준선은 판정 기준값을 그대로 쓴다.
+- 구현: `analysis/reproduction.py` (순수 함수). 단계가 끝날 때 그 단계 안의 **원래 측정값**으로 60초 윈도우 지표를 다시 계산해
+  (판정과 같은 `window_stats`·`rssi_source`, 저장된 판정은 안 읽음) 중앙값으로 확인하고 `ground_truth.repro` 에 저장.
+  기준선은 판정 기준값을 그대로 쓴다. 측정 방식을 고친 뒤 예전 실험은 `evaluate/replay --recheck` 로 다시 확인.
   - 신호 약함: 신호 중앙값 ≤ `rssi_med.bad.limit`(-65dBm)
   - 내 트래픽 포화: 트래픽 ≥ `bg_mbps.bad.value`(3Mbps) AND (공유기 RTT 또는 외부 RTT 가 기준 대비 '나쁨' 경계 이상.
     외부 ping 이 '모름'이면 TCP 연결 시간)
@@ -95,6 +104,7 @@ netdiag/
     schema.sql         9개 테이블
     db.py              Storage (WAL, 연결 하나 + lock)
   tools/replay.py      재생 실험, 정확도 표 (개인 기준 vs 고정 기준)
+  tools/recompute.py   recompute-baselines: 저장된 기준 측정값으로 기준 통계만 다시 계산 (측정 방식을 고친 뒤)
   tools/experiment.py  실험 모드: plan 파일대로 단계 안내 + 정답 라벨 자동 기록, 단계 시작 후 제외(settle) 정확도
 tests/                 pytest (slow 마커 = 실제 시간 통합 테스트 약 1분)
 config/thresholds.json 판정 기준값, 일반 기준값, LLM 설정
@@ -119,6 +129,8 @@ python -m netdiag list
 python -m netdiag replay --session 3 --compare
 python -m netdiag evaluate --session 3 --settle          # --settle: 정답 구간 시작 후 75초(윈도우+히스테리시스) 제외
 python -m netdiag experiment --plan plans/home_basic.json # 단계별 안내, Enter 로 단계 시작, 라벨 자동, 끝나면 정확도
+python -m netdiag recompute-baselines                     # rssi_source 등 측정 계산을 바꾼 뒤 기준 통계 다시 계산
+python -m netdiag replay --session 6 --compare --settle --recheck   # --recheck: 재현 여부를 지금 설정으로 다시 확인
 
 # 시뮬레이션 (어느 OS 든)
 python -m netdiag baseline --place 테스트 --sim
@@ -131,7 +143,7 @@ LLM: 환경변수 `ANTHROPIC_API_KEY` 가 있으면 사용, 없으면 기본 문
 - 사용자에게 보이는 문자열은 한국어, 존댓말 '~해요' 체.
 - `analysis/` 는 순수 함수만. 새 판정 로직은 여기에 넣고 `tests/test_analysis.py` 에 케이스 추가.
 - 실시간 진단, 기준 계산, 재생 실험은 같은 `WindowBuilder` + `window_stats` + `Analyzer` 를 써야 한다. 한쪽만 고치지 말 것.
-- 새 지표를 추가할 때 함께 고칠 곳: `stats.METRICS`, `window_stats`, `thresholds.json`, `rules.py`(+`METRIC_KO`, `METRIC_UNIT`, 맥락 지표면 `CONTEXT_METRICS`), `sim.PROFILES`, 테스트.
+- 새 지표를 추가할 때 함께 고칠 곳: `stats.METRICS`, `window_stats`, `thresholds.json`, `rules.py`(+`METRIC_KO`, `METRIC_UNIT`, 맥락 지표면 `CONTEXT_METRICS`/`CONTEXT_FLAGS`). 설명에만 쓰면 `stats.INFO_METRICS`, `sim.PROFILES`, 테스트.
 - 판정 기준 숫자를 코드에 하드코딩하지 말고 `thresholds.json` 에.
 - 프로브는 실패해도 예외로 죽지 않고 None/실패 값을 낸다.
 - 스레드끼리는 큐로만 주고받는다. DB 쓰기는 Engine 스레드에서만.
@@ -143,7 +155,10 @@ LLM: 환경변수 `ANTHROPIC_API_KEY` 가 있으면 사용, 없으면 기본 문
   - [x] `ping -t` 파이프: 한 줄씩 바로 나옴. 응답 간격 평균 1.01초(0.98~1.04). 손실(타임아웃)이면 2초 간격
         → 손실이 많은 윈도우는 ping 개수가 줄어듦. 손실률 분모가 '보낸 개수'라 문제없음.
   - [x] netsh 에 `Rssi` 줄 있음, 위치 권한 없이 나옴. Rssi -35 / Signal 93% → % 환산 -53.5 로 약 18dB 차이
-        → 실제 RSSI 우선 사용이 맞음 (`rssi_source=netsh_rssi`).
+        → ~~실제 RSSI 우선 사용이 맞음~~ **정정 (2026-11-14, 1차 실험)**: 이 드라이버의 Rssi 는 가끔만 갱신된다.
+        멀어지기 단계에서 신호 % 95→50~60, 수신 링크 1201→324Mbps 로 떨어지는 동안 Rssi 는 -39 에 고정.
+        `WlanQueryInterface(wlan_intf_opcode_rssi)` 도 같은 값(`scratch/check_wlan_rssi.py`). 정지 상태 1일차 검증으로는 알 수 없었다.
+        → 판정은 신호 % 환산값 (설계 결정 15). 기존 기준 2개는 `recompute-baselines` 로 다시 계산(rssi_med -34/-36 → -52).
   - [x] psutil pernic 키와 PowerShell InterfaceAlias 일치 (`Wi-Fi`).
   - [x] 인코딩: ping/netsh/powershell 은 OEM 코드페이지로 출력 → `live.ENC = "oem"`.
         콘솔이 아닌 stdout(리다이렉트·파이프)은 cp1252 라 한글 print 가 죽음 → `cli.force_utf8_stdio()`.
@@ -152,15 +167,22 @@ LLM: 환경변수 `ANTHROPIC_API_KEY` 가 있으면 사용, 없으면 기본 문
         한국어 Windows 실기 확인은 아직 (`scratch/check_ping.py`, `check_cp949.py` 로 확인).
 - [ ] 실제 기준 측정 → 진단 콘솔 동작 확인 (집, 학교)
   - [x] 집 기준 `집-새벽-주말` 10분 측정 성공 (2026-11-14): 공유기 RTT p90 중앙값 12.2ms, 외부 47.1ms, RSSI -34, DNS 9.6ms, TCP 46.4ms
+  - [x] 학교 Wi-Fi 는 ping 을 막지 않음 (사용자 확인). 설계 결정 9(ping 차단 → '모름'·TCP 대신)는 실측 기회가 없어 시뮬레이션·테스트로만 확인
+  - [ ] 학교 기준 측정 + 진단 (집과 '평소 상태'가 다른 두 번째 장소 → 개인 기준 vs 고정 기준 실측 근거)
 - [x] 외부 ping 차단 시 1.1.1.1 대체: 처음 15개 연속 실패 + TCP 성공이면 세션당 한 번 교체, 막힌 대상의 손실은 버리고
       `ProbeNote` → `sessions.note` 에 기록 (`live.py` 상단 설명, `tests/test_live_fallback.py`)
   - [x] 기준과 진단의 외부 ping 대상 일치 (설계 결정 14). 기존 DB 는 `Storage._migrate()` 가 ALTER TABLE 로 칸 추가
 - [ ] 실제 진단 관찰 (2026-11-14 새벽, 집, 세션 4)
   - [x] 다운로드 약 65Mbps 에도 RTT 그대로(빠른 회선) → '복합·불확실'로 오판 → 배경 트래픽만 높으면 정상으로 수정
   - [ ] '내 트래픽 포화' 재현: 다운로드로는 회선이 안 참. 다음에 큰 파일 업로드로
-  - [ ] 공유기에서 멀어지기 (신호 약함)
+  - [x] 공유기에서 멀어지기: 신호 % 50~60(≈ -70)까지 내려갔지만 RTT 정상 → 정상 + 신호 약함 경고가 맞는 답 (실험 1차)
 - [ ] LLM 설명 실제 호출 확인, 프롬프트 다듬기 (`PROMPT_VERSION` 올리기)
 - [x] 실험 모드 (`experiment`): 손으로 label/end 를 치다 빠뜨리는 문제 해결. 실험은 이걸로 한다
-- [ ] 실험 1차 (정답 라벨 기록) → replay 로 기준값 조정 → 실험 2차로 최종 정확도
+- [x] **실험 1차 (조정용)** — 2026-11-14 오전, 집, 세션 6 (`home_basic`, 기준 `집-오전-주말`)
+  - 정상 3단계: 100%. 멀어지기: netsh Rssi 멈춤 때문에 처음엔 '재현 실패'로 보임 → 신호 % 로 보니 -70(재현됨)이지만
+    공유기·외부 RTT 는 정상 → **신호만 약하고 성능은 정상인 경우 발견 → 규칙(신호 = 맥락 지표)과 정답 정의(기대 판정 '정상') 보완**
+  - 업로드: 17Mbps(최대 44)에도 RTT 그대로 → 재현 실패. 이 집 회선은 업로드로도 안 참
+  - 새 규칙 replay(75초 제외): 재현 실패 1구간 제외 60/60 (개인·고정 기준 같음. 이 실험에는 차이가 나는 단계가 없음)
+- [ ] 실험 2차 (정답 라벨 기록) → replay 로 기준값 조정 → 실험 2차로 최종 정확도
 - [ ] 화면 (PySide6 + pyqtgraph): 첫 실행 / 시작 화면 / 기준 측정 중 / 진단 화면
 - [ ] 보고서용 표: 시나리오별 정확도, 개인 기준 vs 고정 기준

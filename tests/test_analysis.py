@@ -1,3 +1,5 @@
+import pytest
+
 from netdiag.analysis.hysteresis import Hysteresis
 from netdiag.analysis.rules import (CONGESTION, DISCONNECTED, DNS, ISP, NORMAL, OWN_TRAFFIC,
                                     UNCERTAIN, WEAK_SIGNAL, diagnose)
@@ -169,3 +171,58 @@ def test_repro_other_labels_not_checked_and_summarize():
                       {"rssi_med": -72, "connected": True, "bg_mbps": 4.0},
                       {"rssi_med": -74, "connected": False, "bg_mbps": 6.0}])
     assert s["rssi_med"] == -72 and s["bg_mbps"] == 5.0 and s["connected"] is None
+
+
+# ---------------------------------------------------------------- 신호는 맥락 지표 (1차 실험에서 발견)
+B52 = {**BASE, "rssi_med": {"median": -52, "p90": -52}}     # 신호 % 환산 기준 (95% ≈ -52.5)
+
+
+def _diag(**over):
+    stats = {**NORMAL_STATS, **over}
+    return diagnose(stats, evaluate(stats, B52, CFG), CFG)
+
+
+def test_weak_signal_alone_is_normal_with_flag():
+    v = _diag(rssi_med=-70)                                   # 18dB 하락, -65 이하 = '나쁨', RTT 정상
+    assert v.label == NORMAL and v.detail == {"weak_signal": True}
+
+
+def test_very_weak_signal_alone_is_weak_signal():
+    assert _diag(rssi_med=-76).label == WEAK_SIGNAL           # -75 이하 = '매우 나쁨'은 단독으로도
+
+
+def test_weak_signal_with_gw_bad_is_weak_signal():
+    assert _diag(rssi_med=-70, gw_rtt_p90=25).label == WEAK_SIGNAL
+    assert _diag(rssi_med=-70, bg_mbps=17).detail == {"weak_signal": True, "busy": True}
+
+
+def test_window_stats_rssi_source():
+    from netdiag.models import SlowSample
+    stale = [SlowSample(ts=i, rssi_dbm=-39, signal_pct=60, rx_rate_mbps=r) for i, r in enumerate((324, 360, 432))]
+    w = WindowData(0, 60, slow=stale)
+    assert window_stats(w)["rssi_med"] == -70                     # 기본 = 신호 % 환산
+    assert window_stats(w, "netsh_rssi")["rssi_med"] == -39       # 예전 방식 (멈춘 값)
+    assert window_stats(w)["rx_rate_med"] == 360
+    no_pct = WindowData(0, 60, slow=[SlowSample(ts=0, rssi_dbm=-60)])   # 시뮬레이션·예전 데이터
+    assert window_stats(no_pct)["rssi_med"] == -60
+
+
+def test_rssi_source_config_is_validated():
+    from netdiag.analysis.stats import rssi_source
+    assert rssi_source(CFG) == "signal_pct" and rssi_source({}) == "signal_pct"
+    with pytest.raises(ValueError):
+        rssi_source({"rssi_source": "bogus"})
+
+
+def test_analyzer_adds_link_rate_to_weak_signal_detail():
+    from netdiag.analysis.analyzer import Analyzer
+    from netdiag.models import SlowSample
+    base = {**B52, "rx_rate_med": {"median": 1201, "p90": 1201}}
+    an = Analyzer({**CFG, "warmup_sec": 0}, base, {"gw": True, "ext": True})
+    gw = [PingResult("gw", i, i, 3.0) for i in range(1, 61)]
+    ext = [PingResult("ext", i, i, 40.0) for i in range(1, 61)]
+    slow = [SlowSample(ts=i * 5, connected=True, rssi_dbm=-39, signal_pct=60, rx_rate_mbps=324,
+                       dns_ms=15, dns_ok=True, tcp_ms=38, tcp_ok=True) for i in range(12)]
+    r = an.step(WindowData(0, 60, gw=gw, ext=ext, slow=slow), 60)
+    assert r.raw.label == NORMAL
+    assert r.raw.detail == {"weak_signal": True, "rx_rate": 324, "rx_rate_base": 1201}

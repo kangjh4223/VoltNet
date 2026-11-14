@@ -75,7 +75,7 @@ def _print_event(ev):
         print(f"[{_hms(r.ts)}] {r.verdict:<12} 원판정={r.raw.label:<10} "
               f"공유기 {_v(s.get('gw_rtt_p90'), 'ms')} 손실 {_v(s.get('gw_loss_pct'), '%')} | "
               f"외부 {_v(s.get('ext_rtt_p90'), 'ms')} | 신호 {_v(s.get('rssi_med'))} | "
-              f"DNS {_v(s.get('dns_med'), 'ms')} | 트래픽 {_v(s.get('bg_mbps'), 'M')}")
+              f"DNS {_v(s.get('dns_med'), 'ms')} | 트래픽 {_v(s.get('bg_mbps'), 'M')}{_weak_note(r)}")
     elif t == "verdict_change":
         r = d["result"]
         print("\n" + "=" * 70)
@@ -195,9 +195,32 @@ def _settle_title(settle):
     return f" · 정답 구간 시작 후 {settle:.0f}초 제외" if settle else ""
 
 
+def _maybe_recheck(args, st, cfg):
+    """--recheck: 정답 구간의 재현 여부를 지금 설정(rssi_source 등)으로 다시 확인해 저장."""
+    if not getattr(args, "recheck", False):
+        return
+    from netdiag.tools.experiment import recheck_session
+    for lid, status, note in recheck_session(st, args.session, cfg):
+        print(f"재현 다시 확인: 라벨 #{lid} {status} · {note}")
+
+
+def cmd_recompute_baselines(args):
+    from netdiag.tools.recompute import recompute_baselines
+    st, cfg = Storage(args.db), load_config(args.config)
+    rows = recompute_baselines(st, cfg, args.name or None)
+    if not rows:
+        print("저장된 기준이 없어요.")
+    for r in rows:
+        print(f"{'✔' if r.ok else '✘'} {r.name}: {r.message}")
+        for m, unit in (("rssi_med", "dBm"), ("gw_rtt_p90", "ms"), ("ext_rtt_p90", "ms"), ("rx_rate_med", "Mbps")):
+            if r.before.get(m) != r.after.get(m):
+                print(f"    {m:<12} {_v(r.before.get(m), unit)} → {_v(r.after.get(m), unit)}")
+
+
 def cmd_replay(args):
     from netdiag.tools.replay import print_accuracy, replay_session
     st, cfg = Storage(args.db), load_config(args.config)
+    _maybe_recheck(args, st, cfg)
     settle = _settle(args, cfg)
     _, rows = replay_session(st, args.session, cfg, "fixed" if args.fixed else "personal", settle)
     print_accuracy(rows, ("고정 기준" if args.fixed else "개인 기준") + _settle_title(settle))
@@ -213,8 +236,19 @@ def cmd_evaluate(args):
     if not st.get_labels(args.session):
         print("이 세션에는 정답 라벨이 없어요.")
         return
+    _maybe_recheck(args, st, cfg)
     settle = _settle(args, cfg)
     print_accuracy(live_accuracy_rows(st, args.session, settle), "실시간 판정 정확도" + _settle_title(settle))
+
+
+def _weak_note(r):
+    """정상인데 신호만 약할 때 진행 줄 끝에 붙이는 경고."""
+    d = r.raw.detail or {}
+    if not d.get("weak_signal"):
+        return ""
+    cur, base = d.get("rx_rate"), d.get("rx_rate_base")
+    link = f", 링크 {_v(base)}→{_v(cur)}Mbps" if cur is not None and base is not None else ""
+    return f" ⚠ 신호 약함{link}"
 
 
 def _brief(r):
@@ -225,7 +259,7 @@ def _brief(r):
     verdict = "준비 중 (첫 1분)" if r.verdict == "판정 중" else r.verdict
     raw = f"(원판정 {r.raw.label}) " if r.raw.label not in (r.verdict, "판정 중") else ""
     return (f"판정 {verdict} {raw}· 신호 {_v(s.get('rssi_med'))} · 공유기 {_v(s.get('gw_rtt_p90'), 'ms')} · "
-            f"외부 {_v(s.get('ext_rtt_p90'), 'ms')} · 트래픽 {_v(s.get('bg_mbps'), 'M')}")
+            f"외부 {_v(s.get('ext_rtt_p90'), 'ms')} · 트래픽 {_v(s.get('bg_mbps'), 'M')}{_weak_note(r)}")
 
 
 def cmd_experiment(args):
@@ -354,6 +388,7 @@ def force_utf8_stdio():
             pass                     # reconfigure 가 없는 대체 스트림이면 그대로 둔다
 
 
+RECHECK_HELP = "정답 구간의 상황 재현 여부를 지금 설정으로 다시 확인 (측정값만 사용)"
 SETTLE_HELP = "정답 구간 시작 직후는 평가에서 빼기 (값 없이 쓰면 윈도우+히스테리시스=75초, 숫자면 그 초)"
 
 
@@ -385,11 +420,17 @@ def main(argv=None):
     r.add_argument("--fixed", action="store_true", help="일반 기준값으로 판정")
     r.add_argument("--compare", action="store_true", help="개인 기준과 고정 기준 모두")
     r.add_argument("--settle", nargs="?", const="auto", default=None, help=SETTLE_HELP)
+    r.add_argument("--recheck", action="store_true", help=RECHECK_HELP)
     r.set_defaults(func=cmd_replay)
 
     e = sub.add_parser("evaluate", help="실시간 판정 정확도 (정답 라벨 기준)")
     e.add_argument("--session", type=int, required=True)
     e.add_argument("--settle", nargs="?", const="auto", default=None, help=SETTLE_HELP)
+    e.add_argument("--recheck", action="store_true", help=RECHECK_HELP)
+
+    rb = sub.add_parser("recompute-baselines", help="저장된 기준 측정값으로 기준 통계 다시 계산 (측정 방식을 고친 뒤)")
+    rb.add_argument("--name", action="append", help="이 기준만 (여러 번 쓸 수 있음)")
+    rb.set_defaults(func=cmd_recompute_baselines)
     e.set_defaults(func=cmd_evaluate)
 
     x = sub.add_parser("experiment", help="계획 파일대로 실험 (단계별 안내 + 정답 라벨 자동 기록)")

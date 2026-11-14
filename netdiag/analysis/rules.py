@@ -28,9 +28,12 @@ METRIC_UNIT = {
     "gw_rtt_p90": "ms", "gw_loss_pct": "%", "gw_jitter": "ms", "ext_rtt_p90": "ms", "ext_loss_pct": "%",
     "rssi_med": "dBm", "dns_med": "ms", "dns_fail_pct": "%", "tcp_med": "ms", "bg_mbps": "Mbps",
 }
-# 원인 후보(맥락) 지표: 혼자 높다고 문제는 아니다. '내 트래픽 포화'(RTT 나쁨과 함께)에만 쓰고,
-# 정상/복합·불확실을 가를 때는 빼고 본다. (빠른 회선에서 다운로드만 하고 있으면 정상)
-CONTEXT_METRICS = ("bg_mbps",)
+# 원인 후보(맥락) 지표: 혼자 나쁘다고 문제는 아니다. 다른 지표(공유기·외부)가 나쁠 때 원인을 고르는 데만 쓰고,
+# 정상/복합·불확실을 가를 때는 빼고 본다.
+#   bg_mbps : 빠른 회선에서 다운로드만 하고 있으면 정상 (detail.busy)
+#   rssi_med: 신호가 '나쁨'이어도 RTT·손실이 정상이면 정상 (detail.weak_signal). '매우 나쁨'은 단독으로도 신호 약함
+CONTEXT_METRICS = ("bg_mbps", "rssi_med")
+CONTEXT_FLAGS = {"bg_mbps": "busy", "rssi_med": "weak_signal"}
 
 
 @dataclass
@@ -103,10 +106,13 @@ def diagnose(stats, status, cfg, availability=None):
     if not gw_bad and not ext_bad and (bad("dns_med") or bad("dns_fail_pct")):
         return _make(DNS, status, ["dns_med", "dns_fail_pct"])
 
-    # 7. 정상 (배경 트래픽만 높으면 정상. 다운로드 중이라는 사실은 detail 로 남긴다)
+    # 7. 정상 (맥락 지표만 나쁘면 정상. 다운로드 중·신호 약함이라는 사실은 detail 로 남긴다)
     symptoms = [m for m in status if m not in CONTEXT_METRICS and bad(m)]
+    context = {flag: True for m, flag in CONTEXT_FLAGS.items() if bad(m)}
     if not symptoms:
-        return Verdict(NORMAL, None, [], {"busy": True} if bad("bg_mbps") else {})
+        return Verdict(NORMAL, None, [], context)
 
     # 8. 그 밖의 조합 (근거도 증상 지표만)
-    return _make(UNCERTAIN, status, symptoms)
+    v = _make(UNCERTAIN, status, symptoms)
+    v.detail.update(context)
+    return v

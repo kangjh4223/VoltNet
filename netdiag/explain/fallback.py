@@ -19,11 +19,27 @@ FALLBACK = {
 }
 
 
-def fallback_text(label, evidence=None):
-    """기본 문구. evidence: build_payload 의 '근거 지표' 목록 [{항목, 평소, 현재, 단위, 상태}].
+def weak_signal_text(detail):
+    """정상이지만 신호만 약할 때 (detail.weak_signal). 수신 링크 속도가 있으면 같이 보여 준다."""
+    cur, base = (detail or {}).get("rx_rate"), (detail or {}).get("rx_rate_base")
+    if cur is not None and base is not None:
+        link = f" (수신 링크 속도 평소 {base:.0f}Mbps → 지금 {cur:.0f}Mbps)"
+    elif cur is not None:
+        link = f" (수신 링크 속도 지금 {cur:.0f}Mbps)"
+    else:
+        link = ""
+    return (f"신호가 평소보다 약해요{link}. 지금은 응답 속도에 영향이 없지만, 큰 파일을 주고받으면 느릴 수 있어요. "
+            f"공유기에 더 가까이 가면 좋아져요.")
+
+
+def fallback_text(label, evidence=None, detail=None):
+    """기본 문구. evidence: build_payload 의 '근거 지표' 목록 [{항목, 평소, 현재, 단위, 상태}]. detail: 판정 상세.
 
     '복합·불확실'은 상황이 매번 달라서 고정 문구로는 오해를 주므로, 실제로 나빠진 지표를 넣어 만든다.
+    '정상'인데 신호만 약하면(detail.weak_signal) 경고 문구를 쓴다.
     """
+    if label == "정상" and (detail or {}).get("weak_signal"):
+        return weak_signal_text(detail)
     if label == "복합·불확실" and evidence:
         items = [f"{e['항목']} (평소 {_v(e.get('평소'), e.get('단위'))} → 지금 {_v(e.get('현재'), e.get('단위'))})"
                  for e in evidence]

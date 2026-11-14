@@ -3,7 +3,7 @@ from dataclasses import dataclass, field
 
 from netdiag.analysis.hysteresis import Hysteresis
 from netdiag.analysis.rules import WARMUP, Verdict, diagnose
-from netdiag.analysis.stats import window_stats
+from netdiag.analysis.stats import rssi_source, window_stats
 from netdiag.analysis.status import evaluate
 
 
@@ -64,7 +64,7 @@ class Analyzer:
     def step(self, window, now):
         if self.start_ts is None:
             self.start_ts = now
-        stats = window_stats(window)
+        stats = window_stats(window, rssi_source(self.cfg))
 
         if now - self.start_ts < self.cfg["warmup_sec"] - 1e-9:
             raw = Verdict(WARMUP)
@@ -76,6 +76,9 @@ class Analyzer:
         avail = self._effective_availability()
         status = evaluate(stats, self.baseline, self.cfg, avail)
         raw = diagnose(stats, status, self.cfg, avail)
+        if raw.detail.get("weak_signal"):       # 설명용: 수신 링크 속도 (평소 -> 지금)
+            raw.detail["rx_rate"] = stats.get("rx_rate_med")
+            raw.detail["rx_rate_base"] = (self.baseline.get("rx_rate_med") or {}).get("median")
         confirmed, changed, prev = self.hyst.update(raw.label)
         conf = raw.confidence if confirmed == raw.label else None
         return WindowResult(now, stats, status, raw, confirmed or WARMUP, conf, changed, prev,

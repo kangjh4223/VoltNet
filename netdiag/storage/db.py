@@ -241,11 +241,32 @@ class Storage:
             r["start_ts"], r["end_ts"] = sec(r["start_ts"]), sec(r["end_ts"])
         return r
 
-    def get_window_stats(self, session_id, start_ts, end_ts):
-        """[start_ts, end_ts] 에 끝나는 5초 판정의 윈도우 지표(측정값) 목록. 판정 칸은 읽지 않는다."""
-        rows = self._all("""SELECT stats_json FROM window_results WHERE session_id=? AND ts BETWEEN ? AND ?
-                            ORDER BY ts""", (session_id, ms(start_ts), ms(end_ts)))
-        return [json.loads(r["stats_json"]) for r in rows]
+    def update_label(self, label_id, expected=None, note=None):
+        """정답 라벨 고치기 (예: 1차 실험 뒤 정답 정의 보완). note 는 기존 메모 뒤에 덧붙인다."""
+        if expected:
+            self._q("UPDATE ground_truth SET expected=? WHERE id=?", (expected, label_id))
+        if note:
+            self._q("""UPDATE ground_truth SET note = CASE WHEN note IS NULL OR note = '' THEN ?
+                                                          ELSE note || ' / ' || ? END WHERE id=?""",
+                    (note, note, label_id))
+
+    def replace_baseline_stats(self, baseline_id, stats, availability):
+        """같은 측정 세션으로 기준 통계만 다시 계산했을 때 (recompute-baselines). 측정 세션은 그대로."""
+        now = ms(time.time())
+        with self.lock, self.conn:
+            c = self.conn
+            c.execute("DELETE FROM baseline_stats WHERE baseline_id=?", (baseline_id,))
+            c.executemany("""INSERT INTO baseline_stats(baseline_id, metric, n, median, p10, p90, max, computed_at)
+                             VALUES (?,?,?,?,?,?,?,?)""",
+                          [(baseline_id, m, v["n"], v["median"], v["p10"], v["p90"], v["max"], now)
+                           for m, v in stats.items()])
+            c.execute("UPDATE baselines SET gw_ping_ok=?, ext_ping_ok=?, updated_at=? WHERE id=?",
+                      (_b(availability.get("gw", True)), _b(availability.get("ext", True)), now, baseline_id))
+
+    def baseline_session(self, baseline_id):
+        """기준을 만든 측정 세션 (가장 최근 completed)."""
+        return self._one("""SELECT * FROM sessions WHERE baseline_id=? AND kind='baseline' AND status='completed'
+                            ORDER BY started_at DESC LIMIT 1""", (baseline_id,))
 
     def get_window_verdicts(self, session_id):
         """실시간 진단 때 저장된 5초 판정 [(ts 초, 확정 판정)]."""

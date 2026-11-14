@@ -201,23 +201,34 @@ def _windows(st, sid, t0, sec, stats_fn, verdict="정상"):
     st.conn.commit()
 
 
+def _slow(st, sid, t0, sec, pct_fn, rssi=-39.0):
+    from netdiag.models import SlowSample
+    st.insert_items(sid, [SlowSample(ts=t0 + k, connected=True, rssi_dbm=rssi, signal_pct=pct_fn(k),
+                                     rssi_source="netsh_rssi", rx_rate_mbps=1201.0) for k in range(0, int(sec) + 1, 5)])
+
+
 def test_check_step_uses_measurements_inside_step_only():
+    """재현 확인은 단계 안의 원래 측정값으로 윈도우를 다시 계산한다 (저장된 판정·윈도우 행은 안 읽음).
+    netsh Rssi 는 -39 에 멈춰 있어도 신호 % 로 판단한다 (rssi_source=signal_pct)."""
     from netdiag.analysis.reproduction import NOT_REPRODUCED, REPRODUCED
     from netdiag.tools.experiment import check_step
     cfg = load_config()
     st = Storage(":memory:")
     sid = st.create_session("diagnosis", cfg)
     t0 = 1_700_000_000.0
-    # 0~180초 멀어지기: 처음 60초 윈도우는 아직 이전 자리(-40)를 담음, 그 뒤로 -70
-    _windows(st, sid, t0, 180, lambda k: {"rssi_med": -40 if k < 60 else -70}, verdict="정상")
+    _slow(st, sid, t0 - 300, 290, lambda k: 95)                  # 이전 단계: 가까이 (95% = -52.5)
+    _slow(st, sid, t0, 180, lambda k: 95 if k < 20 else 60)     # 멀어지기: 처음 20초만 가까이, 그 뒤 60% = -70
     lid = st.add_label(sid, t0, t0 + 180, "weak_signal", "신호 약함")
     status, note = check_step(st, sid, lid, cfg)
-    assert status == REPRODUCED and "-70dBm" in note             # 판정 칸('정상')은 보지 않음
+    assert status == REPRODUCED and "-70dBm" in note
     assert st.get_label(lid)["repro"] == REPRODUCED
 
-    _windows(st, sid, t0 + 300, 180, lambda k: {"rssi_med": -58})
+    _slow(st, sid, t0 + 300, 180, lambda k: 80)                 # 80% = -60: 덜 멀어짐
     lid2 = st.add_label(sid, t0 + 300, t0 + 480, "weak_signal", "신호 약함")
     assert check_step(st, sid, lid2, cfg)[0] == NOT_REPRODUCED
+
+    cfg_netsh = {**cfg, "rssi_source": "netsh_rssi"}            # 예전 방식이면 멈춘 -39 때문에 재현 실패
+    assert check_step(st, sid, lid, cfg_netsh)[0] == NOT_REPRODUCED
 
 
 def test_failed_reproduction_excluded_from_total(capsys):
