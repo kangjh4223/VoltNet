@@ -181,3 +181,31 @@ def test_text_formats():
     assert T.network_line(NetworkInfo(ssid="LIB_WiFi", band="2.4 GHz", channel=6), {"signal_pct": 80}) == \
         "LIB_WiFi · 2.4GHz · 채널 6 · 신호 양호"
     assert "확인하지 못했어요" in T.network_line(None)
+
+
+# ---------------------------------------------------------------- 신호가 약해지는 중 (확정 전)
+def test_weak_signal_pending_flow_through_hysteresis():
+    """원판정이 '신호 약함'인데 확정은 아직 '정상'이면 '약해지고 있어요 (확인 중)', 3번 연속이면 '신호 약함'으로."""
+    from netdiag.analysis.hysteresis import Hysteresis
+    h = Hysteresis(CFG["hysteresis_n"])
+    seq = [_res(rssi_med=-70), _res(rssi_med=-76), _res(rssi_med=-76), _res(rssi_med=-76)]
+    shown = []
+    for r in seq:
+        confirmed, changed, prev = h.update(r.raw.label)
+        res = WindowResult(1000.0, r.stats, r.status, r.raw, confirmed, r.raw.confidence if confirmed == r.raw.label
+                           else None, changed, prev)
+        b = VM.banner(res, 900, 1000)
+        segs = VM.segments(res.verdict, res.status, VM.confirmed_detail(res), pending=res.raw.label)
+        shown.append((b.title, b.warn, segs[0].label))
+    assert shown[0][0] == NORMAL and shown[0][1].startswith("신호가 평소보다 약해요") and shown[0][2] == "약함 (영향 없음)"
+    for title, warn, wifi in shown[1:3]:                         # 확정 전 두 번
+        assert (title, warn, wifi) == (NORMAL, VM.WEAK_PENDING, "약해지는 중 (확인 중)")
+    assert shown[3][0] == WEAK_SIGNAL and shown[3][1] == "" and shown[3][2] == "이상"
+
+
+def test_pending_only_for_weak_signal():
+    raw = Verdict(CONGESTION, "높음", ["gw_rtt_p90"], {})
+    lag = WindowResult(1000, {}, {"gw_rtt_p90": {"level": "bad"}}, raw, NORMAL, None)
+    assert VM.banner(lag, 900, 1000).warn == ""                   # 다른 판정은 확정 전 경고를 안 띄움
+    assert VM.segments(NORMAL, {"rssi_med": {"level": "ok"}}, pending=CONGESTION)[0].label == "정상"
+    assert VM.WEAK_PENDING == "신호가 약해지고 있어요 (확인 중)"

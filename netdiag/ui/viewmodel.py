@@ -48,8 +48,12 @@ def _seg_state(status, key, metrics):
     return "bad" if any(lv in ("bad", "very_bad") for lv in levels) else "ok"
 
 
-def segments(verdict, status, detail=None, evidence=None):
-    """evidence: 판정 근거 지표. 복합·불확실은 근거 지표가 있는 칸을 '확인 필요'로 (배너 근거와 같게)."""
+WEAK_PENDING = "신호가 약해지고 있어요 (확인 중)"
+
+
+def segments(verdict, status, detail=None, evidence=None, pending=None):
+    """evidence: 판정 근거 지표. 복합·불확실은 근거 지표가 있는 칸을 '확인 필요'로 (배너 근거와 같게).
+    pending: 원판정 (확정 전). 확정은 정상인데 원판정이 신호 약함이면 Wi-Fi 칸을 '약해지는 중'으로 (배너 경고와 같게)."""
     status, detail = status or {}, detail or {}
     states = {k: _seg_state(status, k, ms) for k, _, ms in SEGMENTS}
     if verdict == UNCERTAIN:
@@ -63,7 +67,9 @@ def segments(verdict, status, detail=None, evidence=None):
     for k, title, _ in SEGMENTS:
         st = states[k]
         if verdict == NORMAL:
-            if k == "wifi" and detail.get("weak_signal"):
+            if k == "wifi" and pending == WEAK_SIGNAL:
+                out.append(Segment(k, title, "약해지는 중 (확인 중)", "warn"))
+            elif k == "wifi" and detail.get("weak_signal"):
                 out.append(Segment(k, title, "약함 (영향 없음)", "warn"))
             else:
                 out.append(Segment(k, title, "모름" if st == "unknown" else "정상", "unknown" if st == "unknown" else "ok"))
@@ -146,6 +152,9 @@ def banner(result, verdict_since=None, now=None, elapsed=None, warmup_sec=60):
     dur = f"{T.duration(now - verdict_since)}째" if verdict_since and now else ""
     detail = confirmed_detail(result)
     if v == NORMAL:
+        if result.raw.label == WEAK_SIGNAL:       # 원판정은 신호 약함인데 아직 확정 전 (히스테리시스)
+            return Banner("normal_warn", "정상", " · ".join(x for x in (dur and dur + " 유지", "응답 속도는 평소와 같아요") if x),
+                          warn=WEAK_PENDING)
         if detail.get("weak_signal"):
             return Banner("normal_warn", "정상", " · ".join(x for x in (dur and dur + " 유지", "응답 속도는 평소와 같아요") if x),
                           warn=weak_signal_line(detail))

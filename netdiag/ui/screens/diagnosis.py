@@ -195,7 +195,8 @@ class DiagnosisScreen(QWidget):
         b = VM.banner(r, self._since(r), now, elapsed, self.cfg.get("warmup_sec", 60))
         detail = VM.confirmed_detail(r)
         evidence = r.raw.evidence if r and r.raw.label == r.verdict else []
-        segs = VM.segments(r.verdict if r else None, r.status if r else {}, detail, evidence)
+        segs = VM.segments(r.verdict if r else None, r.status if r else {}, detail, evidence,
+                           pending=r.raw.label if r else None)
         self.banner.set_banner(b, segs)
         warm = r is None or r.verdict == WARMUP
         base = info.get("baseline_stats") or {}
