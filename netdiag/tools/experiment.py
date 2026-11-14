@@ -5,7 +5,9 @@
 plan 파일 (JSON)
   {"name": "home_basic", "description": "...",
    "steps": [{"scenario": "normal", "expected": "정상", "sec": 180, "instruction": "..."}, ...]}
-  steps 목록만 있어도 된다. expected 는 판정 8가지(rules.LABELS) 중 하나.
+  steps 목록만 있어도 된다. expected 는 판정 8가지(rules.LABELS) 중 하나 (재현 확인 기준도 이것).
+  accept(선택): 정답으로 칠 판정 목록. "판정" 또는 "판정+상세플래그"(예: "정상+weak_signal").
+  정답은 '원인을 알아챘는가' 기준이다. 재현 조건은 판정 규칙과 독립적으로 정한다 (순환 평가 방지).
 
 흐름
   진단 시작 -> 단계마다 안내 -> 사용자가 안내대로 상황을 만든 뒤 Enter -> 라벨 시작
@@ -30,9 +32,9 @@ from netdiag.analysis.rules import LABELS
 from netdiag.analysis.stats import rssi_source, window_stats
 from netdiag.engine import DIAGNOSIS as DIAGNOSING
 from netdiag.pipeline.window import iter_windows
-from netdiag.tools.replay import accuracy, label_tuples, session_baseline
+from netdiag.tools.replay import accuracy, label_tuples, session_baseline, validate_accept
 
-WindowVerdict = namedtuple("WindowVerdict", "ts verdict")
+WindowVerdict = namedtuple("WindowVerdict", "ts verdict detail")
 
 
 @dataclass
@@ -41,6 +43,7 @@ class Step:
     expected: str
     sec: float
     instruction: str = ""
+    accept: list = None        # 허용 판정 목록 (예: ["신호 약함", "정상+weak_signal"]). 없으면 expected 하나
 
 
 def load_plan(path):
@@ -61,6 +64,13 @@ def load_plan(path):
             raise ValueError(f"{i}번째 단계에 scenario, expected, sec 가 모두 있어야 해요.") from None
         if step.expected not in LABELS:
             raise ValueError(f"{i}번째 단계의 기대 판정 '{step.expected}' 는 다음 중 하나여야 해요: {', '.join(LABELS)}")
+        if s.get("accept") is not None:
+            if not isinstance(s["accept"], list) or not s["accept"]:
+                raise ValueError(f"{i}번째 단계의 accept 는 판정 목록이어야 해요.")
+            try:
+                step.accept = [validate_accept(str(t)) for t in s["accept"]]
+            except ValueError as e:
+                raise ValueError(f"{i}번째 단계: {e}") from None
         if step.sec <= 0:
             raise ValueError(f"{i}번째 단계의 sec 는 0보다 커야 해요.")
         steps.append(step)
@@ -76,7 +86,8 @@ def auto_settle(cfg):
 
 def live_accuracy_rows(storage, session_id, settle_sec=0):
     """실시간 판정과 정답 라벨 비교 -> replay.accuracy 와 같은 형식의 표 (재현 여부 포함)."""
-    results = [WindowVerdict(ts, v) for ts, v in storage.get_window_verdicts(session_id)]
+    results = [WindowVerdict(ts, v, (detail or {}) if raw == v else {})
+               for ts, v, raw, detail in storage.get_window_verdicts(session_id)]
     return accuracy(results, label_tuples(storage, session_id, settle_sec))
 
 
@@ -116,7 +127,9 @@ def fmt_duration(sec):
 
 def banner(i, n, step):
     line = "═" * 70
-    out = ["", line, f"  ▶ {i}/{n}단계  ·  {fmt_duration(step.sec)}  ·  기대 판정: {step.expected}", ""]
+    expect = " 또는 ".join(a.replace("+weak_signal", " (신호 약함 경고)").replace("+busy", " (사용 중)")
+                          for a in step.accept) if step.accept else step.expected
+    out = ["", line, f"  ▶ {i}/{n}단계  ·  {fmt_duration(step.sec)}  ·  기대 판정: {expect}", ""]
     for para in (step.instruction or "안내 문구가 없어요.").split("\n"):
         out.append(f"    {para}")
     out += ["", line]
@@ -126,7 +139,7 @@ def banner(i, n, step):
 class ExperimentRunner:
     """단계 진행만 맡는다 (출력·입력·시계를 바꿔 끼울 수 있어서 실제 시간 없이 테스트할 수 있다).
 
-    engine 에 필요한 것: state, label_start(scenario, expected, note), label_end(), set_sim_scenario(name)
+    engine 에 필요한 것: state, label_start(scenario, expected, note, accept), label_end(), set_sim_scenario(name)
     """
     PROGRESS_EVERY = 15.0
 
@@ -157,7 +170,8 @@ class ExperimentRunner:
                         self.engine.set_sim_scenario(step.scenario)
                     except ValueError as e:
                         self.say(f"  (시뮬레이션) {e}")
-                self.engine.label_start(step.scenario, step.expected, note=f"{self.name} {i}/{n}")
+                self.engine.label_start(step.scenario, step.expected, note=f"{self.name} {i}/{n}",
+                                        accept=step.accept)
                 self.active = (i, step)
                 self.say(f"  ● {i}/{n}단계 시작 · 정답 라벨 기록 중 ({step.expected})")
                 if not self._wait(i, n, step):

@@ -48,6 +48,8 @@ class Storage:
         ("sessions", "ext_target", "TEXT DEFAULT '8.8.8.8'"),
         ("ground_truth", "repro", "TEXT"),
         ("ground_truth", "repro_note", "TEXT"),
+        ("ground_truth", "accept_json", "TEXT"),
+        ("window_results", "detail_json", "TEXT"),
     ]
 
     def _migrate(self):
@@ -199,9 +201,11 @@ class Storage:
 
     # ---------- 판정 결과, 이벤트 ----------
     def insert_window_result(self, session_id, res):
-        self._q("""INSERT OR REPLACE INTO window_results VALUES (?,?,?,?,?,?,?)""",
+        self._q("""INSERT OR REPLACE INTO window_results(session_id, ts, stats_json, status_json, raw_verdict,
+                   verdict, confidence, detail_json) VALUES (?,?,?,?,?,?,?,?)""",
                 (session_id, ms(res.ts), json.dumps(res.stats, ensure_ascii=False),
-                 json.dumps(res.status, ensure_ascii=False), res.raw.label, res.verdict, res.confidence))
+                 json.dumps(res.status, ensure_ascii=False), res.raw.label, res.verdict, res.confidence,
+                 json.dumps(res.raw.detail or {}, ensure_ascii=False)))
 
     def insert_event(self, session_id, ts, type_, from_verdict=None, to_verdict=None,
                      confidence=None, snapshot=None, note=None):
@@ -221,30 +225,37 @@ class Storage:
         return self._all("SELECT * FROM events WHERE session_id=? ORDER BY ts", (session_id,))
 
     # ---------- 실험 라벨 ----------
-    def add_label(self, session_id, start_ts, end_ts, scenario, expected, note=None):
-        return self._q("""INSERT INTO ground_truth(session_id, start_ts, end_ts, scenario, expected, note)
-                          VALUES (?,?,?,?,?,?)""",
-                       (session_id, ms(start_ts), ms(end_ts), scenario, expected, note)).lastrowid
+    def add_label(self, session_id, start_ts, end_ts, scenario, expected, note=None, accept=None):
+        """accept: 허용 판정 목록 (없으면 expected 하나만 정답)."""
+        return self._q("""INSERT INTO ground_truth(session_id, start_ts, end_ts, scenario, expected, note, accept_json)
+                          VALUES (?,?,?,?,?,?,?)""",
+                       (session_id, ms(start_ts), ms(end_ts), scenario, expected, note,
+                        json.dumps(list(accept), ensure_ascii=False) if accept else None)).lastrowid
+
+    @staticmethod
+    def _label_row(r):
+        r["start_ts"], r["end_ts"] = sec(r["start_ts"]), sec(r["end_ts"])
+        r["accept"] = json.loads(r["accept_json"]) if r.get("accept_json") else None
+        return r
 
     def get_labels(self, session_id):
         rows = self._all("SELECT * FROM ground_truth WHERE session_id=? ORDER BY start_ts", (session_id,))
-        for r in rows:
-            r["start_ts"], r["end_ts"] = sec(r["start_ts"]), sec(r["end_ts"])
-        return rows
+        return [self._label_row(r) for r in rows]
 
     def set_label_repro(self, label_id, repro, repro_note=None):
         self._q("UPDATE ground_truth SET repro=?, repro_note=? WHERE id=?", (repro, repro_note, label_id))
 
     def get_label(self, label_id):
         r = self._one("SELECT * FROM ground_truth WHERE id=?", (label_id,))
-        if r:
-            r["start_ts"], r["end_ts"] = sec(r["start_ts"]), sec(r["end_ts"])
-        return r
+        return self._label_row(r) if r else None
 
-    def update_label(self, label_id, expected=None, note=None):
+    def update_label(self, label_id, expected=None, note=None, accept=None):
         """정답 라벨 고치기 (예: 1차 실험 뒤 정답 정의 보완). note 는 기존 메모 뒤에 덧붙인다."""
         if expected:
             self._q("UPDATE ground_truth SET expected=? WHERE id=?", (expected, label_id))
+        if accept is not None:
+            self._q("UPDATE ground_truth SET accept_json=? WHERE id=?",
+                    (json.dumps(list(accept), ensure_ascii=False) if accept else None, label_id))
         if note:
             self._q("""UPDATE ground_truth SET note = CASE WHEN note IS NULL OR note = '' THEN ?
                                                           ELSE note || ' / ' || ? END WHERE id=?""",
@@ -269,9 +280,12 @@ class Storage:
                             ORDER BY started_at DESC LIMIT 1""", (baseline_id,))
 
     def get_window_verdicts(self, session_id):
-        """실시간 진단 때 저장된 5초 판정 [(ts 초, 확정 판정)]."""
-        rows = self._all("SELECT ts, verdict FROM window_results WHERE session_id=? ORDER BY ts", (session_id,))
-        return [(sec(r["ts"]), r["verdict"]) for r in rows]
+        """실시간 진단 때 저장된 5초 판정 [(ts 초, 확정 판정, 원판정, 원판정 상세 또는 None)].
+        상세는 detail_json 칸이 생기기 전 세션이면 None."""
+        rows = self._all("""SELECT ts, verdict, raw_verdict, detail_json FROM window_results WHERE session_id=?
+                            ORDER BY ts""", (session_id,))
+        return [(sec(r["ts"]), r["verdict"], r["raw_verdict"],
+                 json.loads(r["detail_json"]) if r["detail_json"] else None) for r in rows]
 
     def live_accuracy(self, session_id):
         """실시간 진단 때 저장된 판정(window_results)과 정답 라벨 비교."""

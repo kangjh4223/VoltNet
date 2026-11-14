@@ -106,6 +106,7 @@ CREATE TABLE IF NOT EXISTS window_results (
     raw_verdict   TEXT    NOT NULL,
     verdict       TEXT    NOT NULL,
     confidence    TEXT,
+    detail_json   TEXT,                         -- 원판정 상세 (busy, weak_signal 등). 허용 판정 '정상+weak_signal' 평가용
     PRIMARY KEY (session_id, ts)
 ) WITHOUT ROWID;
 
@@ -140,5 +141,6 @@ CREATE TABLE IF NOT EXISTS ground_truth (
     expected      TEXT    NOT NULL,
     note          TEXT,
     repro         TEXT,                         -- 상황 재현 여부: 재현됨 | 재현 실패 | 확인 안 함 | 측정값 부족 (NULL = 확인 전)
-    repro_note    TEXT                          -- 재현 판단 근거 (측정값)
+    repro_note    TEXT,                         -- 재현 판단 근거 (측정값)
+    accept_json   TEXT                          -- 허용 판정 목록 ["신호 약함", "정상+weak_signal"] (NULL = expected 하나)
 );

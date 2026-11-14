@@ -58,6 +58,12 @@
   업로드해도 공유기·외부 RTT 가 기준 p90 안)는 '재현 실패'로 표시하고 정확도 계산에서 뺀다.
 - 이 판단은 **결과(판정)를 보기 전에, 측정값 기준으로만** 한다. (판정을 보고 빼면 정확도를 부풀리게 됨)
 - 보고서에는 **재현 실패 단계 수를 따로** 적는다.
+- **재현 조건은 판정 규칙과 독립적으로 정한다.** 재현 조건은 '만든 상황이 실제로 일어났는가'(측정값)만 본다.
+  판정 규칙과 똑같이 맞추면 '규칙이 판정할 조건이 갖춰진 구간'만 평가돼서 정확도가 항상 100%가 되는 순환 평가가 된다.
+- **정답은 '원인을 알아챘는가' 기준으로 허용 판정 목록을 둘 수 있다.** plan 단계의 `accept`(예: `["신호 약함", "정상+weak_signal"]`)
+  → `ground_truth.accept_json`. `판정+플래그` 는 확정 판정이 그 판정이고 원판정 상세에 플래그가 있을 때 (`tools/replay.py` `matches`).
+  멀어지기: '신호 약함' 또는 '정상 + 신호 약함 경고'면 정답, 그 밖(혼잡, 회선, 복합·불확실, 경고 없는 정상)은 오답.
+  accept 가 없으면 expected 하나만 정답. 실시간 평가는 `window_results.detail_json`(원판정 상세)을 쓴다 (이 칸이 생기기 전 세션은 상세 없음 → replay 로 평가).
 - 구현: `analysis/reproduction.py` (순수 함수). 단계가 끝날 때 그 단계 안의 **원래 측정값**으로 60초 윈도우 지표를 다시 계산해
   (판정과 같은 `window_stats`·`rssi_source`, 저장된 판정은 안 읽음) 중앙값으로 확인하고 `ground_truth.repro` 에 저장.
   기준선은 판정 기준값을 그대로 쓴다. 측정 방식을 고친 뒤 예전 실험은 `evaluate/replay --recheck` 로 다시 확인.
@@ -108,11 +114,11 @@ netdiag/
   tools/experiment.py  실험 모드: plan 파일대로 단계 안내 + 정답 라벨 자동 기록, 단계 시작 후 제외(settle) 정확도
 tests/                 pytest (slow 마커 = 실제 시간 통합 테스트 약 1분)
 config/thresholds.json 판정 기준값, 일반 기준값, LLM 설정
-plans/*.json           실험 계획 (steps: scenario, expected, sec, instruction)
+plans/*.json           실험 계획 (steps: scenario, expected, sec, instruction, accept). home_basic, hotspot
 ```
 
 ## DB (storage/schema.sql)
-baselines(ext_target) · sessions(kind=baseline|diagnosis, config_json, gw_ping_ok, ext_ping_ok, ext_target, note) · ping_results(응답 하나하나) · slow_samples(5초) · traffic_samples(1초) · baseline_stats · window_results(5초 판정, 비교표 JSON) · events(type=verdict_change|user_mark|network_change|clock_jump + LLM 요청/응답) · ground_truth(실험 정답 라벨, repro=상황 재현 여부·repro_note=근거).
+baselines(ext_target) · sessions(kind=baseline|diagnosis, config_json, gw_ping_ok, ext_ping_ok, ext_target, note) · ping_results(응답 하나하나) · slow_samples(5초) · traffic_samples(1초) · baseline_stats · window_results(5초 판정, 비교표 JSON) · events(type=verdict_change|user_mark|network_change|clock_jump + LLM 요청/응답) · ground_truth(실험 정답 라벨, accept_json=허용 판정 목록, repro=상황 재현 여부·repro_note=근거). window_results.detail_json=원판정 상세.
 시간은 DB 에서 epoch 밀리초 정수, 파이썬에서는 초(float). 변환은 `storage/db.py` 의 `ms()`, `sec()` 에서만.
 
 ## 실행
@@ -183,6 +189,13 @@ LLM: 환경변수 `ANTHROPIC_API_KEY` 가 있으면 사용, 없으면 기본 문
     공유기·외부 RTT 는 정상 → **신호만 약하고 성능은 정상인 경우 발견 → 규칙(신호 = 맥락 지표)과 정답 정의(기대 판정 '정상') 보완**
   - 업로드: 17Mbps(최대 44)에도 RTT 그대로 → 재현 실패. 이 집 회선은 업로드로도 안 참
   - 새 규칙 replay(75초 제외): 재현 실패 1구간 제외 60/60 (개인·고정 기준 같음. 이 실험에는 차이가 나는 단계가 없음)
+  - 평가 방식 보완: 정답 정의를 판정 규칙에 맞추지 않고(순환 평가 방지) 멀어지기 단계에 허용 판정 목록
+    [신호 약함, 정상+weak_signal]. 재현 조건은 신호 중앙값 ≤ -65 그대로 → 재현됨.
+    새 규칙 replay 60/60(멀어지기 21/21), 실험 당시 실시간 판정(예전 규칙·멈춘 Rssi) 38/59 = 64%(멀어지기 0/21)
+- [ ] 다음 실험
+  - [ ] 휴대폰 핫스팟: 기준 10분 측정 → `experiment --plan plans/hotspot.json` (정상 3분 / 대용량 다운로드 3분 / 정상 2분).
+        집 회선은 다운로드·업로드로 안 차서 '내 트래픽 포화'는 핫스팟에서 재현
+  - [ ] 학교 도서관: 기준 측정 → `home_basic` 과 같은 실험 (두 번째 장소, 개인 기준 vs 고정 기준)
 - [ ] 실험 2차 (정답 라벨 기록) → replay 로 기준값 조정 → 실험 2차로 최종 정확도
 - [ ] 화면 (PySide6 + pyqtgraph): 첫 실행 / 시작 화면 / 기준 측정 중 / 진단 화면
 - [ ] 보고서용 표: 시나리오별 정확도, 개인 기준 vs 고정 기준

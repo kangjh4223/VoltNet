@@ -7,7 +7,7 @@
 """
 from netdiag.analysis.analyzer import Analyzer
 from netdiag.analysis.reproduction import NO_DATA, NOT_CHECKED, NOT_REPRODUCED, REPRODUCED
-from netdiag.analysis.rules import WARMUP
+from netdiag.analysis.rules import CONTEXT_FLAGS, LABELS, WARMUP
 from netdiag.pipeline.window import iter_windows
 
 
@@ -20,22 +20,63 @@ def replay(items, cfg, baseline_stats=None, availability=None):
     return [an.step(w, t) for t, w in iter_windows(items, cfg["window_sec"], cfg["step_sec"])]
 
 
+# 허용 판정 목록(accept)에 쓸 수 있는 상세 플래그. "정상+weak_signal" = 확정 판정 정상 + 원판정 상세 weak_signal
+ACCEPT_FLAGS = tuple(CONTEXT_FLAGS.values()) + ("internet_down",)
+
+
+def parse_accept(token):
+    """'정상+weak_signal' -> ('정상', 'weak_signal'), '신호 약함' -> ('신호 약함', None)."""
+    label, _, flag = token.partition("+")
+    return label.strip(), (flag.strip() or None)
+
+
+def validate_accept(token):
+    label, flag = parse_accept(token)
+    if label not in LABELS:
+        raise ValueError(f"허용 판정 '{token}' 의 판정은 다음 중 하나여야 해요: {', '.join(LABELS)}")
+    if flag is not None and flag not in ACCEPT_FLAGS:
+        raise ValueError(f"허용 판정 '{token}' 의 상세는 다음 중 하나여야 해요: {', '.join(ACCEPT_FLAGS)}")
+    return token
+
+
+def outcome(r):
+    """판정 결과 하나 -> (확정 판정, 상세 플래그 튜플). 상세는 원판정이 확정 판정과 같을 때만 쓴다.
+    r: WindowResult(재생) 또는 WindowVerdict(실시간 기록, detail 은 이미 같은 조건으로 걸러 둠)."""
+    if hasattr(r, "raw"):
+        detail = r.raw.detail if r.raw.label == r.verdict else {}
+    else:
+        detail = r.detail or {}
+    return r.verdict, tuple(f for f in ACCEPT_FLAGS if detail.get(f))
+
+
+def matches(token, verdict, flags):
+    label, flag = parse_accept(token)
+    return verdict == label and (flag is None or flag in flags)
+
+
 def accuracy(results, labels):
-    """labels: [(start_ts, end_ts, scenario, expected[, repro[, repro_note]]), ...] -> 시나리오별 정확도 표.
+    """labels: [(start_ts, end_ts, scenario, expected[, repro[, repro_note[, accept]]]), ...] -> 시나리오별 정확도 표.
+    accept(허용 판정 목록)가 있으면 그중 하나면 정답, 없으면 expected 만 정답.
     repro == '재현 실패' 인 구간은 표에는 나오지만 전체 정확도에서 뺀다 (print_accuracy)."""
     rows = []
     for lab in labels:
         start, end, scenario, expected = lab[:4]
         repro = lab[4] if len(lab) > 4 else None
         repro_note = lab[5] if len(lab) > 5 else None
+        accept = list(lab[6]) if len(lab) > 6 and lab[6] else [expected]
         rs = [r for r in results if start <= r.ts <= end and r.verdict != WARMUP]
-        correct = sum(1 for r in rs if r.verdict == expected)
-        confusion = {}
+        correct, confusion, wrong = 0, {}, {}
         for r in rs:
-            confusion[r.verdict] = confusion.get(r.verdict, 0) + 1
-        rows.append({"scenario": scenario, "expected": expected, "windows": len(rs),
+            verdict, flags = outcome(r)
+            key = verdict + "".join(f"+{f}" for f in flags)
+            confusion[key] = confusion.get(key, 0) + 1
+            if any(matches(t, verdict, flags) for t in accept):
+                correct += 1
+            else:
+                wrong[key] = wrong.get(key, 0) + 1
+        rows.append({"scenario": scenario, "expected": expected, "accept": accept, "windows": len(rs),
                      "correct": correct, "accuracy": (correct / len(rs)) if rs else None,
-                     "confusion": confusion, "repro": repro, "repro_note": repro_note})
+                     "confusion": confusion, "wrong": wrong, "repro": repro, "repro_note": repro_note})
     return rows
 
 
@@ -54,9 +95,9 @@ def session_baseline(storage, session, mode="personal"):
 
 
 def label_tuples(storage, session_id, settle_sec=0):
-    """ground_truth -> accuracy() 에 넣을 (시작+settle, 끝, 시나리오, 기대 판정, 재현 여부, 재현 근거)."""
+    """ground_truth -> accuracy() 에 넣을 (시작+settle, 끝, 시나리오, 기대 판정, 재현 여부, 재현 근거, 허용 판정)."""
     return [(l["start_ts"] + settle_sec, l["end_ts"], l["scenario"], l["expected"], l.get("repro"),
-             l.get("repro_note")) for l in storage.get_labels(session_id)]
+             l.get("repro_note"), l.get("accept")) for l in storage.get_labels(session_id)]
 
 
 def replay_session(storage, session_id, cfg, mode="personal", settle_sec=0):
@@ -85,9 +126,13 @@ def print_accuracy(rows, title=""):
     print(f"{'시나리오':<14}{'기대 판정':<16}{'윈도우':>6}{'정답':>6}{'정확도':>8}{repro_head}   오답 내역")
     for r in rows:
         acc = "-" if r["accuracy"] is None else f"{r['accuracy'] * 100:.0f}%"
-        wrong = {k: v for k, v in r["confusion"].items() if k != r["expected"]}
+        wrong = r.get("wrong")
+        if wrong is None:
+            wrong = {k: v for k, v in r["confusion"].items() if k != r["expected"]}
         repro = f"   {REPRO_MARK.get(r.get('repro'), '-'):<7}" if show_repro else ""
-        print(f"{r['scenario']:<14}{r['expected']:<16}{r['windows']:>6}{r['correct']:>6}{acc:>8}{repro}   {wrong or ''}")
+        accept = r.get("accept") or [r["expected"]]
+        exp = r["expected"] if accept == [r["expected"]] else "|".join(accept)
+        print(f"{r['scenario']:<14}{exp:<16}{r['windows']:>6}{r['correct']:>6}{acc:>8}{repro}   {wrong or ''}")
     if total_w:
         print(f"{'전체':<30}{total_w:>6}{total_c:>6}{total_c / total_w * 100:>7.0f}%"
               + ("   (재현 실패 구간 제외)" if n_fail else ""))

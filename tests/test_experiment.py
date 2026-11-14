@@ -66,8 +66,8 @@ class FakeEngine:
         self.state, self.calls = DIAGNOSIS, []
         self.stop_after_sec, self.clock = stop_after_sec, clock
 
-    def label_start(self, scenario, expected, note=None):
-        self.calls.append(("start", scenario, expected, note, self.clock.t))
+    def label_start(self, scenario, expected, note=None, accept=None):
+        self.calls.append(("start", scenario, expected, note, self.clock.t) + ((accept,) if accept else ()))
 
     def label_end(self):
         self.calls.append(("end", self.clock.t))
@@ -167,9 +167,9 @@ def test_live_accuracy_with_settle():
     # 0~200초 '신호 약함' 단계: 처음 75초는 아직 '정상'(윈도우가 이전 상황), 그 뒤로 '신호 약함'
     for k in range(0, 201, 5):
         verdict = "정상" if k < 75 else "신호 약함"
-        st.conn.execute("INSERT INTO window_results VALUES (?,?,?,?,?,?,?)",
+        st.conn.execute("INSERT INTO window_results(session_id, ts, stats_json, status_json, raw_verdict, verdict, confidence) VALUES (?,?,?,?,?,?,?)",
                         (sid, ms(t0 + k), "{}", "{}", verdict, verdict, None))
-    st.conn.execute("INSERT INTO window_results VALUES (?,?,?,?,?,?,?)",      # 판정 중은 평가 안 함
+    st.conn.execute("INSERT INTO window_results(session_id, ts, stats_json, status_json, raw_verdict, verdict, confidence) VALUES (?,?,?,?,?,?,?)",      # 판정 중은 평가 안 함
                     (sid, ms(t0 - 5), "{}", "{}", "판정 중", "판정 중", None))
     st.conn.commit()
     st.add_label(sid, t0, t0 + 200, "weak_signal", "신호 약함", note="t 1/1")
@@ -196,7 +196,7 @@ def test_evaluate_and_replay_accept_settle(tmp_path, capsys):
 
 def _windows(st, sid, t0, sec, stats_fn, verdict="정상"):
     for k in range(0, int(sec) + 1, 5):
-        st.conn.execute("INSERT OR REPLACE INTO window_results VALUES (?,?,?,?,?,?,?)",
+        st.conn.execute("INSERT OR REPLACE INTO window_results(session_id, ts, stats_json, status_json, raw_verdict, verdict, confidence) VALUES (?,?,?,?,?,?,?)",
                         (sid, ms(t0 + k), json.dumps(stats_fn(k)), "{}", verdict, verdict, None))
     st.conn.commit()
 
