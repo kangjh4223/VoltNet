@@ -1,0 +1,328 @@
+"""화면 표시 로직 (Qt 없음, 순수 파이썬). 판정은 하지 않고 Engine 이 준 결과를 '어떻게 보여 줄지'만 정한다.
+
+- 구간 4칸: '이상' 칸은 판정 이름으로만 정한다 (배너와 어긋나지 않게). 지표 상태는 나머지 칸에만 쓴다.
+- 문구에는 개발 용어(윈도우, p90 …)를 쓰지 않는다.
+"""
+from collections import deque
+from dataclasses import dataclass
+
+from netdiag.analysis.rules import (CONGESTION, DISCONNECTED, DNS, ISP, NORMAL, OWN_TRAFFIC, UNCERTAIN, WARMUP,
+                                    WEAK_SIGNAL)
+from netdiag.analysis.stats import rssi_value
+from netdiag.models import PingResult, SlowSample
+from netdiag.ui import text as T
+
+# ---------------------------------------------------------------- 구간 4칸
+SEGMENTS = (
+    ("wifi", "Wi-Fi 신호", ("rssi_med",)),
+    ("gw", "노트북 ↔ 공유기", ("gw_rtt_p90", "gw_loss_pct", "gw_jitter")),
+    ("ext", "공유기 ↔ 인터넷", ("ext_rtt_p90", "ext_loss_pct")),
+    ("dns", "DNS", ("dns_med", "dns_fail_pct")),
+)
+SEG_ORDER = [k for k, _, _ in SEGMENTS]
+ISSUE_SEGMENT = {WEAK_SIGNAL: "wifi", CONGESTION: "gw", OWN_TRAFFIC: "gw", DISCONNECTED: "gw", ISP: "ext", DNS: "dns"}
+# 고장 난 곳이 없는 판정은 '이상' 대신 다른 말로 (내 트래픽 포화를 Wi-Fi 고장으로 오해하지 않게)
+ISSUE_LABEL = {OWN_TRAFFIC: ("내 사용량 많음", "busy")}
+DEFAULT_ISSUE = ("이상", "issue")
+SEG_OF_METRIC = {"rssi_med": "wifi", "gw_rtt_p90": "gw", "gw_loss_pct": "gw", "gw_jitter": "gw",
+                 "ext_rtt_p90": "ext", "ext_loss_pct": "ext", "tcp_med": "ext", "dns_med": "dns",
+                 "dns_fail_pct": "dns", "bg_mbps": "bg"}
+SEG_PHRASE = {"wifi": "신호", "gw": "공유기 구간", "ext": "인터넷 구간", "dns": "DNS", "bg": "내 사용량"}
+
+
+@dataclass
+class Segment:
+    key: str
+    title: str
+    label: str
+    tone: str          # ok | issue | busy | affected | warn | check | unknown | pending
+
+
+def _seg_state(status, key, metrics):
+    """구간의 지표 상태 -> 'bad' | 'ok' | 'unknown'."""
+    levels = [status[m]["level"] for m in metrics if m in status]
+    if key == "ext" and levels and all(lv == "unknown" for lv in levels) and "tcp_med" in status:
+        levels = [status["tcp_med"]["level"]]            # 외부 ping 이 '모름'이면 TCP 로 대신 (설계 결정 9)
+    if not levels or all(lv == "unknown" for lv in levels):
+        return "unknown"
+    return "bad" if any(lv in ("bad", "very_bad") for lv in levels) else "ok"
+
+
+def segments(verdict, status, detail=None, evidence=None):
+    """evidence: 판정 근거 지표. 복합·불확실은 근거 지표가 있는 칸을 '확인 필요'로 (배너 근거와 같게)."""
+    status, detail = status or {}, detail or {}
+    states = {k: _seg_state(status, k, ms) for k, _, ms in SEGMENTS}
+    if verdict == UNCERTAIN:
+        flagged = {SEG_OF_METRIC.get(m) for m in evidence or []}
+        if flagged - {None, "bg"}:
+            states = {k: ("bad" if k in flagged else ("unknown" if st == "unknown" else "ok")) for k, st in states.items()}
+    out = []
+    if verdict in (None, WARMUP) or not status:
+        return [Segment(k, t, "확인 중", "pending") for k, t, _ in SEGMENTS]
+    issue = ISSUE_SEGMENT.get(verdict)
+    for k, title, _ in SEGMENTS:
+        st = states[k]
+        if verdict == NORMAL:
+            if k == "wifi" and detail.get("weak_signal"):
+                out.append(Segment(k, title, "약함 (영향 없음)", "warn"))
+            else:
+                out.append(Segment(k, title, "모름" if st == "unknown" else "정상", "unknown" if st == "unknown" else "ok"))
+        elif issue is None:                               # 복합·불확실: '이상' 칸 없이 나쁜 칸만 '확인 필요'
+            if st == "bad":
+                out.append(Segment(k, title, "확인 필요", "check"))
+            else:
+                out.append(Segment(k, title, "모름" if st == "unknown" else "정상", "unknown" if st == "unknown" else "ok"))
+        elif k == issue:
+            label, tone = ISSUE_LABEL.get(verdict, DEFAULT_ISSUE)
+            out.append(Segment(k, title, label, tone))
+        elif SEG_ORDER.index(k) < SEG_ORDER.index(issue):  # 앞쪽 칸은 정상(또는 모름)
+            out.append(Segment(k, title, "모름" if st == "unknown" else "정상", "unknown" if st == "unknown" else "ok"))
+        else:                                             # 뒤쪽 칸: 지표가 나쁘면 앞 구간 영향
+            if st == "bad":
+                out.append(Segment(k, title, "앞 구간 영향", "affected"))
+            else:
+                out.append(Segment(k, title, "모름" if st == "unknown" else "정상", "unknown" if st == "unknown" else "ok"))
+    return out
+
+
+MARK_LABEL = {CONGESTION: "혼잡 감지", WEAK_SIGNAL: "신호 약함 감지", OWN_TRAFFIC: "내 사용량 많음",
+              DISCONNECTED: "연결 끊김 감지", ISP: "인터넷 구간 문제 감지", DNS: "DNS 문제 감지",
+              UNCERTAIN: "확인 필요", NORMAL: "정상 복귀"}
+
+
+def mark_label(verdict):
+    """그래프 세로선 라벨."""
+    return MARK_LABEL.get(verdict, verdict)
+
+
+# ---------------------------------------------------------------- 판정 배너
+@dataclass
+class Banner:
+    kind: str          # warmup | normal | normal_warn | busy | problem | uncertain
+    title: str
+    sub: str
+    warn: str = ""
+
+
+def confirmed_detail(result):
+    """원판정이 확정 판정과 같을 때만 원판정 상세를 쓴다 (히스테리시스로 아직 이전 판정이면 상세 없음)."""
+    if result is None:
+        return {}
+    return result.raw.detail or {} if result.raw.label == result.verdict else {}
+
+
+def weak_signal_line(detail):
+    cur, base = detail.get("rx_rate"), detail.get("rx_rate_base")
+    link = f" (수신 링크 {T.num(base)} → {T.num(cur)}Mbps)" if cur is not None and base is not None else ""
+    return f"신호가 평소보다 약해요{link}. 지금은 응답 속도에 영향이 없지만 큰 파일 전송은 느릴 수 있어요."
+
+
+def reason_sentence(verdict, evidence, detail=None):
+    detail = detail or {}
+    if verdict == OWN_TRAFFIC:
+        return "이 노트북의 사용량이 많아서 응답이 느려졌어요"
+    if verdict == ISP and detail.get("internet_down"):
+        return "인터넷 쪽 응답이 거의 오지 않아요"
+    if verdict == DISCONNECTED:
+        return "공유기와의 연결이 거의 끊겼어요"
+    segs = []
+    for m in evidence or []:
+        s = SEG_OF_METRIC.get(m)
+        if s and s not in segs:
+            segs.append(s)
+    n = len(evidence or [])
+    if not segs:
+        return "평소와 다른 지표가 있어요"
+    where = "·".join(SEG_PHRASE[s] for s in segs)
+    head = "신호는 평소와 같은데 " if verdict == CONGESTION else ""
+    return f"{head}{where} 지표 {n}개가 평소 범위를 벗어났어요"
+
+
+def banner(result, verdict_since=None, now=None, elapsed=None, warmup_sec=60):
+    if result is None or result.verdict == WARMUP:
+        left = max(0, int(warmup_sec - (elapsed or 0)))
+        return Banner("warmup", "판정 중", f"첫 판정까지 약 {left}초 남았어요 · 평소 상태와 비교할 측정값을 모으는 중이에요")
+    v = result.verdict
+    dur = f"{T.duration(now - verdict_since)}째" if verdict_since and now else ""
+    detail = confirmed_detail(result)
+    if v == NORMAL:
+        if detail.get("weak_signal"):
+            return Banner("normal_warn", "정상", " · ".join(x for x in (dur and dur + " 유지", "응답 속도는 평소와 같아요") if x),
+                          warn=weak_signal_line(detail))
+        if detail.get("busy"):
+            return Banner("busy", "정상", " · ".join(x for x in (dur and dur + " 유지",
+                                                                "다운로드·업로드 중이지만 응답 속도는 평소와 같아요") if x))
+        return Banner("normal", "정상", " · ".join(x for x in (dur and dur + " 유지", "모든 구간이 평소 범위 안에 있어요") if x))
+    conf = result.confidence          # 원판정이 확정 판정과 다르면 None (다른 판정의 확신도를 보여 주지 않게)
+    evidence = result.raw.evidence if result.raw.label == v else []
+    parts = [f"확신도 {conf}" if conf else "", f"{dur} 지속" if dur else "", reason_sentence(v, evidence, detail)]
+    return Banner("uncertain" if v == UNCERTAIN else "problem", v, " · ".join(p for p in parts if p))
+
+
+# ---------------------------------------------------------------- 그래프 머리말, 숫자 카드
+def _base(baseline, m):
+    return (baseline or {}).get(m) or {}
+
+
+def badge(status, m):
+    lv = (status or {}).get(m, {}).get("level")
+    return (lv or "unknown"), T.LEVEL_KO.get(lv or "unknown")
+
+
+def graph_header(m, stats, status, baseline, window_sec=60):
+    """-> (큰 값, 단위, 배지(level, 글자), 설명 줄)."""
+    v = (stats or {}).get(m)
+    unit = T.METRIC_VIEW[m]["unit"]
+    b = _base(baseline, m)
+    recent = T.recent_label(window_sec)
+    if m == "rssi_med":
+        sub = f"{recent} · 평소 {T.with_unit(b.get('median'), 'dBm')}"
+    else:
+        usual = f"평소 {T.with_unit(b.get('median'), unit)}"
+        if b.get("p90") is not None:
+            usual += f" (보통 {T.with_unit(b.get('p90'), unit)} 이하)"
+        sub = f"{recent} · {usual}"
+    return T.num(v), unit, badge(status, m), sub
+
+
+def cards(stats, status, baseline, cfg, availability=None):
+    """숫자 카드 5개 -> [{key, title, value, badge, sub}]."""
+    stats, status, availability = stats or {}, status or {}, availability or {"gw": True, "ext": True}
+    recent = T.recent_label(cfg.get("window_sec", 60))
+    out = []
+
+    def add(m, sub):
+        lv, lt = badge(status, m)
+        out.append({"key": m, "title": T.METRIC_VIEW[m]["title"], "value": T.with_unit(stats.get(m), " " + T.METRIC_VIEW[m]["unit"]),
+                    "badge": (lv, lt), "sub": sub})
+
+    j = _base(baseline, "gw_jitter")
+    add("gw_jitter", f"평소 보통 {T.with_unit(j.get('p90'), 'ms')} 이하" if availability.get("gw", True)
+        else "이 네트워크는 공유기 ping 이 막혀 있어요")
+    sent, loss = stats.get("gw_sent"), stats.get("gw_loss_pct")
+    if not availability.get("gw", True):
+        sub = "이 네트워크는 공유기 ping 이 막혀 있어요"
+    elif sent and loss is not None:
+        sub = f"{sent}개 중 {round(sent * loss / 100)}개 손실 · 평소 {T.with_unit(_base(baseline, 'gw_loss_pct').get('median'), '%')}"
+    else:
+        sub = "응답을 모으는 중이에요"
+    add("gw_loss_pct", sub)
+    abs_ = cfg["metrics"]["ext_loss_pct"]["bad"]["abs"]
+    add("ext_loss_pct", f"평소 {T.with_unit(_base(baseline, 'ext_loss_pct').get('median'), '%')} · 기준 +{abs_:g}%p 미만"
+        if availability.get("ext", True) else "외부 ping 을 비교할 수 없어서 TCP 연결로 대신 봐요")
+    thr = cfg["metrics"]["bg_mbps"]["bad"]["value"]
+    add("bg_mbps", f"{recent} · 많음 기준 {thr:g}Mbps")
+    add("tcp_med", f"평소 {T.with_unit(_base(baseline, 'tcp_med').get('median'), 'ms')}")
+    return out
+
+
+# ---------------------------------------------------------------- 조치 전후 비교
+def snapshot(result):
+    """조치 전후 비교에 쓸 결과 요약."""
+    if result is None or result.verdict == WARMUP:
+        return None
+    ev = result.raw.evidence if result.raw.label == result.verdict else []
+    return {"verdict": result.verdict, "evidence": list(ev), "stats": dict(result.stats)}
+
+
+def before_after(before, after):
+    """'조치 전: Wi-Fi 혼잡·간섭 → 조치 후: 정상 (공유기 RTT 48ms → 13ms)'."""
+    if not before or not after:
+        return None
+    line = f"조치 전: {before['verdict']} → 조치 후: {after['verdict']}"
+    keys = [m for m in before.get("evidence", []) if m != "bg_mbps" and m in T.METRIC_VIEW] or \
+           [m for m in before.get("evidence", []) if m in T.METRIC_VIEW]
+    if keys:
+        m = keys[0]
+        v1, v2 = before["stats"].get(m), after["stats"].get(m)
+        if v1 is not None and v2 is not None:
+            u = T.METRIC_VIEW[m]["unit"]
+            line += f" ({T.METRIC_VIEW[m]['title']} {T.num(v1)}{u} → {T.num(v2)}{u})"
+    return line
+
+
+# ---------------------------------------------------------------- 시작 화면
+def baseline_rows(overview, current_name=None):
+    rows = []
+    for b in overview:
+        mins = round((b.get("duration_sec") or 600) / 60)
+        gw = (b["stats"].get("gw_rtt_p90") or {}).get("median")
+        ext = (b["stats"].get("ext_rtt_p90") or {}).get("median")
+        rows.append({"name": b["name"], "current": b["name"] == current_name,
+                     "measured": f"{mins}분 측정 · {T.stamp(b.get('measured_at'))}",
+                     "usual": f"{T.with_unit(gw, 'ms')} / {T.with_unit(ext, 'ms')}",
+                     "wifi": b.get("ssid") or "-"})
+    return rows
+
+
+def match_text(match, info):
+    b = (match or {}).get("baseline")
+    ssid = info.ssid if info and info.ssid else "지금 네트워크"
+    if b and match.get("exact"):
+        return "ok", f"지금 네트워크({ssid})에 맞는 기준이 있어요: {b['name']}"
+    if b:
+        return "warn", f"같은 Wi-Fi({ssid}) 기준이 있지만 시간대가 달라요: {b['name']} (진단은 이 기준으로 비교해요)"
+    return "none", f"지금 네트워크({ssid})에 맞는 기준이 없어요. 새 기준을 측정하거나 일반 기준값으로 진단할 수 있어요."
+
+
+# ---------------------------------------------------------------- 실시간 그래프 버퍼
+class Series:
+    """최근 horizon 초의 (시각, 값). None 값은 손실 눈금으로."""
+
+    def __init__(self, horizon=180):
+        self.horizon = horizon
+        self.points = deque()
+        self.losses = deque()
+
+    def add(self, ts, value):
+        (self.losses if value is None else self.points).append((ts, value))
+
+    def prune(self, now):
+        for d in (self.points, self.losses):
+            while d and d[0][0] < now - self.horizon:
+                d.popleft()
+
+    def xy(self, now):
+        self.prune(now)
+        return [t - now for t, _ in self.points], [v for _, v in self.points]
+
+    def loss_x(self, now):
+        return [t - now for t, _ in self.losses]
+
+    def clear(self):
+        self.points.clear()
+        self.losses.clear()
+
+
+class LiveSeries:
+    """tick 이벤트의 측정값 -> 그래프 4개 (공유기·외부 RTT 는 응답마다, 신호·DNS 는 5초마다)."""
+
+    def __init__(self, rssi_src="signal_pct", horizon=180):
+        self.rssi_src = rssi_src
+        self.s = {m: Series(horizon) for m in ("gw_rtt_p90", "ext_rtt_p90", "rssi_med", "dns_med")}
+        self.marks = deque()            # (시각, 판정) 판정 변경 세로선
+        self.horizon = horizon
+
+    def feed(self, items):
+        for x in items:
+            if isinstance(x, PingResult):
+                self.s["gw_rtt_p90" if x.target == "gw" else "ext_rtt_p90"].add(x.ts, x.rtt_ms)
+            elif isinstance(x, SlowSample):
+                r = rssi_value(x, self.rssi_src)
+                if r is not None:
+                    self.s["rssi_med"].add(x.ts, r)
+                if x.dns_ok is not None:
+                    self.s["dns_med"].add(x.ts, x.dns_ms if x.dns_ok else None)
+
+    def mark(self, ts, verdict):
+        self.marks.append((ts, verdict))
+
+    def marks_x(self, now):
+        while self.marks and self.marks[0][0] < now - self.horizon:
+            self.marks.popleft()
+        return [(t - now, v) for t, v in self.marks]
+
+    def clear(self):
+        for s in self.s.values():
+            s.clear()
+        self.marks.clear()

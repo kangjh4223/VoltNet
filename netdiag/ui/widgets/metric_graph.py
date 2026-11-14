@@ -1,0 +1,118 @@
+"""그래프 하나: 최근 3분 1초 값(파랑), 평소 범위 회색 띠, 평소 값 점선, 판정 변경 세로선, 손실 눈금."""
+import time
+
+import pyqtgraph as pg
+from PySide6.QtCore import Qt
+from PySide6.QtGui import QColor, QFont
+from PySide6.QtWidgets import QHBoxLayout
+
+from netdiag.ui import theme
+from netdiag.ui.widgets.common import Badge, Card, label
+
+pg.setConfigOptions(antialias=True, background=theme.CARD, foreground=theme.MUTED)
+TICKS = [[(-180, "-3분"), (-120, "-2분"), (-60, "-1분"), (0, "지금")]]
+Y_RANGE = {"rtt": (0, 80), "dns": (0, 60), "signal": (-90, -30)}
+
+
+class MetricGraph(Card):
+    def __init__(self, title, subtitle, kind="rtt", unit="ms", horizon=180, compact=False):
+        super().__init__(margins=(24, 20, 24, 16), spacing=6)
+        self.kind, self.unit, self.horizon = kind, unit, horizon
+        top = QHBoxLayout()
+        top.addWidget(label(title, "h3"))
+        top.addStretch(1)
+        self.badge = Badge()
+        top.addWidget(self.badge)
+        self.lay.addLayout(top)
+        self.subtitle = label(subtitle, "muted")
+        self.lay.addWidget(self.subtitle)
+        vrow = QHBoxLayout()
+        vrow.setSpacing(8)
+        self.value = label("-", "big")
+        self.unit_lb = label(unit, "mono")
+        self.unit_lb.setStyleSheet(f"color: {theme.MUTED}; font-size: 17px; font-weight: 700;")
+        self.sub = label("", "muted")
+        vrow.addWidget(self.value)
+        vrow.addWidget(self.unit_lb, 0, Qt.AlignBottom)
+        vrow.addWidget(self.sub, 0, Qt.AlignBottom)
+        vrow.addStretch(1)
+        if compact:
+            self.value.setStyleSheet("font-size: 24px;")
+        self.lay.addLayout(vrow)
+
+        self.plot = pg.PlotWidget()
+        self.plot.setMinimumHeight(170 if compact else 200)
+        self.plot.setMaximumHeight(200 if compact else 230)
+        self.plot.setMenuEnabled(False)
+        self.plot.setMouseEnabled(False, False)
+        self.plot.hideButtons()
+        pi = self.plot.getPlotItem()
+        pi.showGrid(x=False, y=True, alpha=0.12)
+        for ax in ("left", "bottom"):
+            a = pi.getAxis(ax)
+            a.setPen(pg.mkPen(theme.BORDER))
+            a.setTextPen(pg.mkPen(theme.FAINT))
+            a.setStyle(tickFont=QFont("", 9))
+        pi.getAxis("bottom").setTicks(TICKS)
+        pi.setXRange(-horizon - 4, 4, padding=0)       # 양 끝 눈금(-3분, 지금)이 보이게
+        lo, hi = Y_RANGE.get(kind, (0, 80))
+        pi.setYRange(lo, hi, padding=0)
+
+        self.band = pg.LinearRegionItem(values=(0, 0), orientation="horizontal", movable=False,
+                                        brush=pg.mkBrush(QColor(theme.BAND)), pen=pg.mkPen(None))
+        self.band.setZValue(-10)
+        pi.addItem(self.band)
+        self.median = pg.InfiniteLine(angle=0, pen=pg.mkPen(theme.FAINT, width=1, style=Qt.DashLine))
+        pi.addItem(self.median)
+        self.curve = pi.plot([], [], pen=pg.mkPen(theme.BLUE, width=2))
+        self.loss = pg.ScatterPlotItem(symbol="s", size=4, brush=pg.mkBrush(theme.ORANGE), pen=pg.mkPen(None))
+        pi.addItem(self.loss)
+        self.mark_items = []
+        self.lay.addWidget(self.plot)
+        self._base = None
+
+    def set_header(self, value_text, badge, sub):
+        self.value.setText(value_text)
+        self.badge.set(badge[0], badge[1])
+        self.sub.setText(sub)
+
+    def set_baseline(self, base):
+        """base: 기준 통계 {median, p10, p90} (없으면 띠를 숨김)."""
+        self._base = base or None
+        if base and base.get("p10") is not None and base.get("p90") is not None:
+            self.band.setRegion((base["p10"], base["p90"]))
+            self.band.show()
+        else:
+            self.band.hide()
+        if base and base.get("median") is not None:
+            self.median.setValue(base["median"])
+            self.median.show()
+        else:
+            self.median.hide()
+
+    def update_data(self, xs, ys, loss_x=(), marks=(), now=None):
+        pi = self.plot.getPlotItem()
+        self.curve.setData(xs, ys)
+        lo, hi = Y_RANGE.get(self.kind, (0, 80))
+        if self.kind != "signal":
+            top = max([hi] + [v * 1.25 for v in ys] + [(self._base or {}).get("p90") or 0])
+            hi = top
+        else:
+            lo = min([lo] + [v - 5 for v in ys])
+        pi.setYRange(lo, hi, padding=0)
+        self.loss.setData([x for x in loss_x], [hi * 0.97 if self.kind != "signal" else hi - 2] * len(loss_x))
+        for it in self.mark_items:
+            pi.removeItem(it)
+        self.mark_items = []
+        now = now or time.time()
+        for x, verdict in marks:
+            ln = pg.InfiniteLine(pos=x, angle=90, pen=pg.mkPen(theme.ORANGE, width=2))
+            pi.addItem(ln)
+            self.mark_items.append(ln)
+            right = x > -self.horizon * 0.3          # 오른쪽 끝 근처면 선의 왼쪽에 라벨
+            txt = pg.TextItem(f"{verdict} {time.strftime('%H:%M:%S', time.localtime(now + x))}",
+                              color=theme.ORANGE, anchor=(1, 0) if right else (0, 0))
+            txt.setFont(QFont("", 8))
+            txt.setPos(x - 1 if right else x + 1, hi)
+            pi.addItem(txt)
+            self.mark_items.append(txt)

@@ -1,0 +1,175 @@
+"""메인 창: 상태에 따라 화면 전환, 확인 대화상자, 잠깐 뜨는 알림, 측정 중 닫기 처리."""
+from PySide6.QtWidgets import QMainWindow, QMessageBox, QStackedWidget
+
+from netdiag.ui import text as T
+from netdiag.ui.screens.baseline_run import BaselineRunScreen
+from netdiag.ui.screens.diagnosis import DiagnosisScreen
+from netdiag.ui.screens.first_run import FirstRunScreen
+from netdiag.ui.screens.home import HomeScreen
+from netdiag.ui.widgets.common import Toast
+
+
+class MainWindow(QMainWindow):
+    def __init__(self, controller, sim_scenarios=None):
+        super().__init__()
+        self.ctl = controller
+        self.engine = controller.engine
+        self.setWindowTitle("기준 비교 네트워크 진단기")
+        self.resize(1360, 920)
+        self.net_info, self.wifi = None, None
+        self._closing = False
+        self._baseline_done = False
+
+        dur = controller.baseline_duration()
+        self.first = FirstRunScreen(dur)
+        self.home = HomeScreen(dur)
+        self.base_run = BaselineRunScreen(controller.cfg.get("rssi_source", "signal_pct"))
+        self.diag = DiagnosisScreen(controller.cfg, sim_scenarios)
+        self.stack = QStackedWidget()
+        for w in (self.first, self.home, self.base_run, self.diag):
+            self.stack.addWidget(w)
+        self.setCentralWidget(self.stack)
+        self.toast = Toast(self)
+
+        # 화면 -> 명령
+        self.first.startBaseline.connect(lambda place: self.ctl.start_baseline(place))
+        self.first.diagnoseWithoutBaseline.connect(lambda: self.ctl.start_diagnosis(None))
+        self.first.back.connect(self.show_start)
+        self.home.startDiagnosis.connect(self.ctl.start_diagnosis)
+        self.home.newBaseline.connect(self.show_new_baseline)
+        self.base_run.stopRequested.connect(self._stop_baseline)
+        self.base_run.goDiagnosis.connect(lambda: self.ctl.start_diagnosis(None))
+        self.base_run.goHome.connect(self.show_start)
+        self.base_run.retry.connect(self.show_new_baseline)
+        self.diag.stopRequested.connect(self._stop_diagnosis)
+        self.diag.recheckRequested.connect(self._recheck)
+        self.diag.baselineChangeRequested.connect(self._change_baseline)
+        self.diag.discomfort.connect(self.ctl.mark_discomfort)
+        self.diag.simScenario.connect(self.ctl.set_sim_scenario)
+
+        # controller -> 화면
+        self.ctl.event.connect(self.on_event)
+        self.ctl.toast.connect(self.toast.show_text)
+        self.ctl.busy.connect(self._busy)
+        self.ctl.baselineStarted.connect(self._baseline_started)
+        self.ctl.baselineNeedsConfirm.connect(self._confirm_replace)
+        self.ctl.startFailed.connect(lambda msg: self.toast.show_text(msg, "warn"))
+
+        self.show_start()
+        self.ctl.request_network_info()
+
+    # ------------------------------------------------------------------ 화면 전환
+    def show_start(self):
+        ov = self.engine.baseline_overview()
+        if ov:
+            self._refresh_home(ov)
+            self.stack.setCurrentWidget(self.home)
+        else:
+            self.first.set_mode(first=True, count=0)
+            self.stack.setCurrentWidget(self.first)
+
+    def show_new_baseline(self):
+        self.first.set_mode(first=False, count=len(self.engine.baseline_overview()))
+        self.stack.setCurrentWidget(self.first)
+
+    def _refresh_home(self, ov=None):
+        ov = ov if ov is not None else self.engine.baseline_overview()
+        match = self.engine.match_baseline(self.net_info) if self.net_info else None
+        self.home.refresh(ov, match, self.net_info, self.wifi, self.engine.recent_diagnosis())
+
+    def _busy(self, busy):
+        self.first.set_busy(busy)
+        self.home.set_busy(busy)
+        self.diag.set_busy(busy)
+
+    # ------------------------------------------------------------------ 이벤트
+    def on_event(self, ev):
+        t, d = ev.type, ev.data
+        if t == "network_info":
+            if d.get("info") is not None and not d.get("from_session"):
+                self.net_info, self.wifi = d["info"], d.get("wifi")
+            line = T.network_line(d.get("info"), d.get("wifi")) if d.get("info") else "Wi-Fi 연결을 확인하지 못했어요"
+            self.first.set_network(line)
+            if self.stack.currentWidget() is self.home:
+                self._refresh_home()
+        elif t == "baseline_progress":
+            self.base_run.on_progress(d["elapsed"], d["duration"])
+        elif t == "tick":
+            if self.stack.currentWidget() is self.base_run:
+                self.base_run.on_tick(d.get("items", []))
+            elif self.stack.currentWidget() is self.diag:
+                self.diag.on_event(ev)
+        elif t == "baseline_done":
+            self._baseline_done = True
+            self.base_run.on_done(d["ok"], d["message"])
+        elif t == "diagnosis_started":
+            self.diag.begin(self.engine.session_info(), self.engine.baseline_overview(), self.ctl.restart_before)
+            self.ctl.restart_before = None
+            self.stack.setCurrentWidget(self.diag)
+        elif t in ("window", "verdict_change", "explanation"):
+            self.diag.on_event(ev)
+        elif t == "stopped":
+            self.diag.on_event(ev)
+            if d.get("kind") == "baseline" and not self._baseline_done:
+                self.base_run.on_done(False, "기준 측정이 중단됐어요. 기존 기준은 그대로예요.")
+
+    def _baseline_started(self, r):
+        self._baseline_done = False
+        info = self.engine.session_info()
+        self.base_run.start(r["name"], self.ctl.baseline_duration(), T.network_line(info["net"]) if info else "")
+        self.stack.setCurrentWidget(self.base_run)
+
+    # ------------------------------------------------------------------ 확인 대화상자
+    def _ask(self, title, text, yes="계속", no="취소"):
+        box = QMessageBox(self)
+        box.setWindowTitle(title)
+        box.setText(text)
+        y = box.addButton(yes, QMessageBox.AcceptRole)
+        box.addButton(no, QMessageBox.RejectRole)
+        box.exec()
+        return box.clickedButton() is y
+
+    def _confirm_replace(self, place, name):
+        if self._ask("같은 이름의 기준", f"‘{name}’ 기준이 이미 있어요. 새로 측정하면 측정이 끝난 뒤 이전 기록은 삭제되고 "
+                     f"새 기준으로 바뀌어요. 계속할까요?"):
+            self.ctl.start_baseline(place, confirm_replace=True)
+
+    def _stop_baseline(self):
+        if self._ask("기준 측정 중단", "측정을 중단할까요? 기존 기준은 그대로 남아요.", "중단", "계속 측정"):
+            self.base_run.stopping()
+            self.ctl.stop()
+
+    def _stop_diagnosis(self):
+        self.diag.stopping()
+        self.ctl.stop(then=self.show_start)
+
+    def _recheck(self, before):
+        self.diag.stopping()
+        self.toast.show_text("같은 기준으로 새 진단을 시작해요. 첫 판정까지 약 1분 걸려요.")
+        self.ctl.restart_diagnosis(self.diag.current_name, before)
+
+    def _change_baseline(self, name):
+        if self._ask("비교 기준 바꾸기", f"비교 기준을 ‘{name}’ 로 바꾸면 지금 진단을 끝내고 새 진단을 시작해요. 계속할까요?"):
+            self.diag.stopping()
+            self.ctl.restart_diagnosis(name, None)
+        else:
+            self.diag.revert_combo()
+
+    # ------------------------------------------------------------------ 닫기
+    def closeEvent(self, event):
+        """측정 중이면 확인 → engine.stop() → stopped 이벤트까지 기다린 뒤 닫는다 (세션이 running 으로 남지 않게)."""
+        if self.ctl.starting:
+            self.toast.show_text("시작하는 중이에요. 잠시 후 다시 닫아 주세요.", "warn")
+            event.ignore()
+            return
+        if self.ctl.measuring and not self._closing:
+            event.ignore()
+            if self._ask("측정 중", "측정 중이에요. 종료할까요?", "종료", "계속 측정"):
+                self._closing = True
+                self.toast.show_text("측정을 마무리하고 있어요…")
+                self.ctl.stop(then=self.close)
+            return
+        if self.ctl.measuring:          # 마무리 중
+            event.ignore()
+            return
+        event.accept()

@@ -16,6 +16,11 @@ Engine 은 화면을 직접 건드리지 않는다 (측정 스레드에서 UI �
   clock_jump         절전 복귀 등
   stopped            data: kind, session_id
   error              data: message
+  network_info       request_network_info() 결과. data: info(NetworkInfo 또는 None), wifi(dict 또는 None),
+                     from_session(측정 중이라 세션 정보를 돌려줌), error
+
+읽기 전용 조회 (화면용, 측정·판정 동작은 바꾸지 않음)
+  request_network_info(), baseline_overview(), match_baseline(net), session_info(), recent_diagnosis()
 """
 import dataclasses
 import queue
@@ -30,6 +35,7 @@ from netdiag.config import baseline_name, day_type, normalize_place, time_slot
 from netdiag.explain.llm import Explainer, build_payload
 from netdiag.models import ProbeNote, SlowSample
 from netdiag.pipeline.window import WindowBuilder
+from netdiag.storage.db import sec
 
 Event = namedtuple("Event", "type data")
 
@@ -53,6 +59,7 @@ class Engine:
         self._probes = None
         self._open_label = None
         self.current_verdict = None
+        self.verdict_since = None          # 지금 판정이 확정된 시각 (화면의 '…째 지속')
 
     # ------------------------------------------------------------------ 명령
     def start_baseline(self, place, confirm_replace=False, duration_sec=None):
@@ -95,6 +102,7 @@ class Engine:
             self._ctx = dict(kind="diagnosis", session_id=sid, start=now, net=net, slot=time_slot(now),
                              analyzer=Analyzer(self.cfg, stats, availability), baseline=b)
             self.current_verdict = None
+            self.verdict_since = None
             self._launch(probes, DIAGNOSIS)
             self._emit("diagnosis_started", session_id=sid, baseline=b["name"] if b else None,
                        uses_default=b is None)
@@ -139,6 +147,78 @@ class Engine:
     def list_baselines(self):
         return self.storage.list_baselines()
 
+    # ------------------------------------------------------------------ 읽기 전용 조회 (화면용)
+    def request_network_info(self):
+        """지금 연결된 네트워크를 network_info 이벤트로 보낸다 (바로 돌아옴).
+        측정 중이면 세션의 네트워크 정보를 바로 보내고, 아니면 백그라운드에서 조회한다 (netsh·PowerShell 이 느려서)."""
+        ctx = self._ctx
+        if ctx:
+            self._emit("network_info", info=ctx["net"], wifi=None, from_session=True, error=None)
+            return
+
+        def work():
+            try:
+                probes = self.probe_factory()
+                info = probes.network_info()
+                wifi = _wifi_snapshot(probes)
+            except Exception as e:                  # 조회 실패도 화면에는 알린다
+                self._emit("network_info", info=None, wifi=None, from_session=False, error=repr(e))
+                return
+            self._emit("network_info", info=info, wifi=wifi, from_session=False, error=None)
+
+        threading.Thread(target=work, daemon=True, name="network-info").start()
+
+    def baseline_overview(self):
+        """저장된 기준 목록 + 화면에 보일 요약 (DB 만 읽음)."""
+        out = []
+        for b in self.storage.list_baselines():
+            s = self.storage.baseline_session(b["id"])
+            out.append({
+                "id": b["id"], "name": b["name"], "place": b["place"], "ssid": b["ssid"],
+                "time_slot": b["time_slot"], "day_type": b["day_type"], "ext_target": b["ext_target"],
+                "gw_ping_ok": bool(b["gw_ping_ok"]), "ext_ping_ok": bool(b["ext_ping_ok"]),
+                "measured_at": sec(b["measured_at"]),
+                "duration_sec": (s["ended_at"] - s["started_at"]) / 1000.0 if s and s["ended_at"] else None,
+                "stats": self.storage.get_baseline_stats(b["id"]),
+            })
+        return out
+
+    def match_baseline(self, net, now=None):
+        """지금 네트워크(SSID)에 맞는 기준. -> {"baseline": 기준 또는 None, "exact": 시간대·요일까지 같은지}
+        진단을 시작할 때 자동으로 고르는 규칙과 같다."""
+        now = time.time() if now is None else now
+        cands = [b for b in self.storage.list_baselines() if net and net.ssid and b["ssid"] == net.ssid]
+        for b in cands:
+            if b["time_slot"] == time_slot(now) and b["day_type"] == day_type(now):
+                return {"baseline": b, "exact": True}
+        return {"baseline": cands[0] if cands else None, "exact": False}
+
+    def session_info(self):
+        """진행 중인 세션 요약 (메모리만 읽음). 없으면 None."""
+        ctx = self._ctx
+        if not ctx:
+            return None
+        info = {"kind": ctx["kind"], "session_id": ctx["session_id"], "start": ctx["start"], "net": ctx["net"],
+                "ext_target": getattr(self._probes, "ext_target", None), "state": self.state}
+        if ctx["kind"] == "baseline":
+            info.update(name=ctx["name"], duration=ctx["duration"])
+        else:
+            an, b = ctx["analyzer"], ctx.get("baseline")
+            info.update(baseline_name=b["name"] if b else None, uses_default=an.uses_default,
+                        baseline_stats=an.baseline, availability=an._effective_availability(),
+                        verdict=self.current_verdict, verdict_since=self.verdict_since)
+        return info
+
+    def recent_diagnosis(self):
+        """가장 최근에 끝난 진단 -> {session_id, started_at, place, verdict} 또는 None (DB 만 읽음)."""
+        for s in self.storage.list_sessions("diagnosis"):
+            if s["status"] == "running":
+                continue
+            ev = [e for e in self.storage.list_events(s["id"]) if e["type"] == "verdict_change"]
+            return {"session_id": s["id"], "started_at": sec(s["started_at"]), "place": s["place"],
+                    "verdict": ev[-1]["to_verdict"] if ev else None}
+        return None
+
     # ------------------------------------------------------------------ 내부
     def _require_idle(self):
         if self.state != IDLE:
@@ -148,12 +228,7 @@ class Engine:
         self.events.put(Event(type_, data))
 
     def _auto_baseline(self, net):
-        cands = [b for b in self.storage.list_baselines() if net.ssid and b["ssid"] == net.ssid]
-        now = time.time()
-        for b in cands:
-            if b["time_slot"] == time_slot(now) and b["day_type"] == day_type(now):
-                return b
-        return cands[0] if cands else None
+        return self.match_baseline(net)["baseline"]
 
     def _launch(self, probes, state):
         self._probes = probes
@@ -253,6 +328,7 @@ class Engine:
         self._emit("window", result=res)
         if res.changed and res.verdict != WARMUP:
             self.current_verdict = res.verdict
+            self.verdict_since = now
             eid = self.storage.insert_event(ctx["session_id"], now, "verdict_change",
                                             from_verdict=res.previous, to_verdict=res.verdict,
                                             confidence=res.confidence, snapshot=res.status)
@@ -318,6 +394,16 @@ class Engine:
         if not res.availability.get("gw", True):
             note = " (이 네트워크는 공유기 ping 이 막혀 있어 해당 지표는 판정에서 제외돼요)"
         self._emit("baseline_done", ok=True, message=res.message + note, name=ctx["name"], baseline_id=bid)
+
+
+def _wifi_snapshot(probes):
+    """화면의 '신호 양호' 표시용. 실제 측정 프로브면 기존 get_wifi() 를 한 번 부른다 (probes/ 는 고치지 않음).
+    시뮬레이션 등 다른 프로브는 None."""
+    if type(probes).__module__ != "netdiag.probes.live":
+        return None
+    from netdiag.probes.live import get_wifi
+    w = get_wifi()
+    return {"signal_pct": w.get("signal_pct"), "connected": w.get("connected")}
 
 
 def _drain(q):

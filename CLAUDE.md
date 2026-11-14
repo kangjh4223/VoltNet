@@ -19,6 +19,9 @@
 9. **ping 이 막힌 네트워크**(학교·공용 Wi-Fi)는 기준 측정 때 감지해서 해당 지표를 '모름'으로 처리. 외부 ping 이 막히면 TCP 연결 시간으로 대신 판정.
 10. 배경 트래픽은 **기본 경로 인터페이스 하나만** (VPN·가상 어댑터 제외).
 11. **Engine 이 백엔드의 유일한 창구.** 화면은 `Engine.events` 큐를 꺼내 그리기만 한다. 측정 스레드에서 UI 를 건드리지 않는다.
+    **읽기 전용 조회 메서드는 Engine 에 둔다** (`request_network_info`(백그라운드 조회 → `network_info` 이벤트, 측정 중이면 세션 정보),
+    `baseline_overview`, `match_baseline`, `session_info`, `recent_diagnosis`). 화면이 Storage·프로브를 직접 읽지 않는다.
+    느린 명령(`start_baseline`/`start_diagnosis`)은 화면 쪽(`ui/controller.py`)에서 백그라운드로 부른다.
 12. 다운로드/업로드 속도 측정은 하지 않는다 (회선을 꽉 채워서 계속 켜 둘 수 없음).
 13. 화면은 백엔드가 콘솔에서 다 돌아간 뒤에 붙인다. 데스크톱 앱(PyQt/PySide + pyqtgraph). 웹 서버 구조로 바꾸지 않는다.
 14. **외부 ping 대상(ext_target)은 기준과 진단이 같아야 한다.** 대상마다 RTT 가 달라서(이 집: 8.8.8.8 약 42ms, 1.1.1.1 약 10ms).
@@ -130,6 +133,14 @@ netdiag/
   tools/recompute.py   recompute-baselines: 저장된 기준 측정값으로 기준 통계만 다시 계산 (측정 방식을 고친 뒤)
   tools/experiment.py  실험 모드: plan 파일대로 단계 안내 + 정답 라벨 자동 기록, 단계 시작 후 제외(settle) 정확도,
                        --phase 2 동결 확인(freeze_status)
+  ui/                  데스크톱 화면 (python -m netdiag ui). analysis/ 는 읽기만
+    theme.py / text.py 색·글꼴 / 화면 문구 (개발 용어 없음: '최근 1분', '보통 6ms 이하', '10분 측정 · 11/14 15:20')
+    viewmodel.py       ★ Qt 없는 표시 로직 (테스트): 구간 4칸, 배너, 카드, 조치 전후 비교, 그래프 버퍼
+    controller.py      Engine.events 를 0.2초마다 비워 Qt 신호로, 느린 명령은 백그라운드, 알림(toast)
+    main_window.py     화면 전환, 확인 대화상자, 측정 중 닫기(확인 → stop → stopped 기다린 뒤 닫기)
+    screens/           first_run(①) home(②) baseline_run(기준 측정 중) diagnosis(③)
+    widgets/           카드·배지·아이콘, 판정 배너, 구간 4칸, 그래프(pyqtgraph), 숫자 카드, 설명, 판정 기록
+    capture.py         --capture: 정해진 흐름을 자동으로 돌리며 화면 저장 (docs/screenshots)
   tools/report.py      보고서용 표: 1차/2차 나눠서 실시간·재생(개인/고정) 정확도, 시나리오별, 정상 오탐률, 혼동 행렬 → md + csv
 tests/                 pytest (slow 마커 = 실제 시간 통합 테스트 약 1분)
 config/thresholds.json 판정 기준값, 일반 기준값, LLM 설정
@@ -158,6 +169,11 @@ python -m netdiag recompute-baselines                     # rssi_source 등 측�
 python -m netdiag replay --session 6 --compare --settle --recheck   # --recheck: 재현 여부를 지금 설정으로 다시 확인
 python -m netdiag experiment --plan plans/home_basic.json --phase 2  # 2차: config-v1 과 동결 파일이 같은지 확인, 메모 "2차(config-v1) @ 커밋"
 python -m netdiag report                                  # reports/ 에 report.md, steps.csv, summary.csv, confusion.csv (1차/2차 나눔)
+
+# 화면 (PySide6 + pyqtgraph)
+python -m netdiag ui                       # 실제 측정
+python -m netdiag ui --sim                 # 시뮬레이션 (진단 화면 위쪽에서 상황 바꾸기)
+python -m netdiag --config scratch/fast_config.json ui --sim --baseline-sec 60 --capture docs/screenshots  # 흐름 확인 + 캡처
 
 # 시뮬레이션 (어느 OS 든)
 python -m netdiag baseline --place 테스트 --sim
@@ -261,5 +277,11 @@ LLM: 환경변수 `ANTHROPIC_API_KEY` 가 있으면 사용, 없으면 기본 문
       목적은 개인 기준 vs 고정 기준의 차이를 실측으로 보이는 것 (집·핫스팟은 평소 상태가 일반 기준값과 비슷해서 차이가 안 났음)
   - 2차 세션은 `sessions.note` 에 "2차(config-v1) @ 커밋" 이 남는다. report 는 이 표시로 1차/2차를 나눈다.
     결과를 보고 규칙·기준값·정답 정의를 바꾸지 않는다 (동결 규칙)
-- [ ] 화면 (PySide6 + pyqtgraph): 첫 실행 / 시작 화면 / 기준 측정 중 / 진단 화면
+- [x] 화면 (PySide6 + pyqtgraph): 첫 실행 / 시작 화면 / 기준 측정 중 / 진단 화면 (목업 `docs/mockups/`, 캡처 `docs/screenshots/`)
+  - 구간 4칸: '이상' 칸은 판정 이름으로만 (신호 약함→Wi-Fi 신호 / 혼잡·내 트래픽·연결 끊김→노트북↔공유기 / 회선→공유기↔인터넷 /
+    DNS→DNS). 내 트래픽 포화는 '이상' 대신 **'내 사용량 많음'**. 앞쪽 칸은 정상(모름), 뒤쪽 칸은 지표가 나쁘면 '앞 구간 영향'.
+    복합·불확실은 근거 지표가 있는 칸만 '확인 필요', 정상 + 신호 경고는 Wi-Fi 칸 '약함 (영향 없음)'
+  - [조치 후 다시 확인] = 같은 기준으로 새 진단 + 조치 전후 한 줄. 진단 중 기준 변경 = 확인 후 새 진단
+  - error / network_change / clock_jump / 버튼 확인은 위쪽에 잠깐 뜨는 알림, 시작 준비 중에는 버튼 비활성화 + '준비 중…'
+  - offscreen(화면 없이)에서는 시스템 글꼴 목록을 못 읽어서 맑은 고딕·Consolas 파일을 직접 등록 (`theme.pick_font`)
 - [ ] 보고서용 표: 시나리오별 정확도, 개인 기준 vs 고정 기준

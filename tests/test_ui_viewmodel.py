@@ -1,0 +1,183 @@
+"""화면 표시 로직 (Qt 없이). 구간 4칸은 판정 이름으로 '이상' 칸을 정하고, 문구에 개발 용어가 없어야 한다."""
+import pytest
+
+from netdiag.analysis.analyzer import WindowResult
+from netdiag.analysis.rules import (CONGESTION, DISCONNECTED, DNS, ISP, NORMAL, OWN_TRAFFIC, UNCERTAIN, WARMUP,
+                                    WEAK_SIGNAL, Verdict, diagnose)
+from netdiag.analysis.status import evaluate
+from netdiag.config import load_config
+from netdiag.models import NetworkInfo, PingResult, SlowSample
+from netdiag.ui import text as T
+from netdiag.ui import viewmodel as VM
+
+CFG = load_config()
+BASE = {
+    "gw_rtt_p90": {"median": 3, "p90": 6}, "gw_loss_pct": {"median": 0, "p90": 0},
+    "gw_jitter": {"median": 1, "p90": 2}, "ext_rtt_p90": {"median": 33, "p90": 48},
+    "ext_loss_pct": {"median": 0, "p90": 0}, "rssi_med": {"median": -52, "p90": -52},
+    "dns_med": {"median": 15, "p90": 22}, "tcp_med": {"median": 36, "p90": 45},
+    "rx_rate_med": {"median": 1201, "p90": 1201},
+}
+OK_STATS = {"gw_rtt_p90": 5, "gw_loss_pct": 0, "gw_jitter": 1, "ext_rtt_p90": 40, "ext_loss_pct": 0,
+            "rssi_med": -53, "dns_med": 16, "dns_fail_pct": 0, "tcp_med": 38, "bg_mbps": 0.4, "connected": True,
+            "gw_sent": 60, "ext_sent": 60}
+
+
+def _res(avail=None, **over):
+    stats = {**OK_STATS, **over}
+    status = evaluate(stats, BASE, CFG, avail)
+    raw = diagnose(stats, status, CFG, avail)
+    return WindowResult(1000.0, stats, status, raw, raw.label, raw.confidence, True, None, raw.reasons(status))
+
+
+def _labels(segs):
+    return [(s.key, s.label) for s in segs]
+
+
+# ---------------------------------------------------------------- 구간 4칸
+def test_segments_issue_comes_from_verdict():
+    r = _res(gw_rtt_p90=48, gw_loss_pct=7, gw_jitter=14, ext_rtt_p90=92)       # 혼잡 + 외부도 나빠짐
+    assert r.verdict == CONGESTION
+    assert _labels(VM.segments(r.verdict, r.status)) == [
+        ("wifi", "정상"), ("gw", "이상"), ("ext", "앞 구간 영향"), ("dns", "정상")]
+
+
+def test_own_traffic_segment_says_my_usage_not_broken():
+    """내 트래픽 포화는 고장 난 곳이 없으니 '이상' 대신 '내 사용량 많음'."""
+    r = _res(bg_mbps=17, gw_rtt_p90=25, ext_rtt_p90=120)
+    assert r.verdict == OWN_TRAFFIC
+    segs = VM.segments(r.verdict, r.status)
+    assert _labels(segs) == [("wifi", "정상"), ("gw", "내 사용량 많음"), ("ext", "앞 구간 영향"), ("dns", "정상")]
+    assert segs[1].tone == "busy" and all(s.label != "이상" for s in segs)
+
+
+@pytest.mark.parametrize("verdict, issue", [
+    (WEAK_SIGNAL, "wifi"), (CONGESTION, "gw"), (DISCONNECTED, "gw"), (ISP, "ext"), (DNS, "dns")])
+def test_issue_segment_mapping(verdict, issue):
+    segs = VM.segments(verdict, {m: {"level": "ok"} for m in OK_STATS if m in CFG["metrics"]})
+    marked = [s.key for s in segs if s.label == "이상"]
+    assert marked == [issue]                    # 지표가 모두 정상이어도 판정이 정한 칸만 '이상'
+
+
+def test_segments_before_issue_never_show_problem():
+    status = {m: {"level": "ok"} for m in CFG["metrics"]}
+    status["rssi_med"] = {"level": "bad"}           # 회선 판정인데 신호 지표가 나쁨 -> 앞 칸은 정상으로
+    status["ext_rtt_p90"] = {"level": "bad"}
+    assert _labels(VM.segments(ISP, status))[:2] == [("wifi", "정상"), ("gw", "정상")]
+
+
+def test_segments_normal_unknown_uncertain_warmup():
+    r = _res(rssi_med=-70)                          # 신호만 나쁨 -> 정상 + 신호 경고
+    assert r.verdict == NORMAL
+    assert _labels(VM.segments(r.verdict, r.status, VM.confirmed_detail(r)))[0] == ("wifi", "약함 (영향 없음)")
+    r = _res(avail={"gw": True, "ext": False}, ext_rtt_p90=None, ext_loss_pct=None)
+    segs = VM.segments(r.verdict, r.status)
+    assert ("ext", "정상") in _labels(segs)          # 외부 ping '모름'이면 TCP 로 대신 판단
+    r = _res(avail={"gw": False, "ext": True})
+    assert ("gw", "모름") in _labels(VM.segments(r.verdict, r.status))
+    r = _res(tcp_med=200)                           # 복합·불확실: '이상' 없이 '확인 필요'
+    assert r.verdict == UNCERTAIN
+    assert _labels(VM.segments(r.verdict, r.status, evidence=r.raw.evidence)) == [
+        ("wifi", "정상"), ("gw", "정상"), ("ext", "확인 필요"), ("dns", "정상")]
+    assert all(s.label == "확인 중" for s in VM.segments(WARMUP, {}))
+
+
+# ---------------------------------------------------------------- 배너
+def test_banner_kinds():
+    w = VM.banner(None, elapsed=20, warmup_sec=60)
+    assert w.kind == "warmup" and "40초" in w.sub
+    r = _res(gw_rtt_p90=48, gw_loss_pct=7, gw_jitter=14)
+    b = VM.banner(r, verdict_since=948, now=1000)
+    assert (b.kind, b.title) == ("problem", CONGESTION)
+    assert b.sub == "확신도 높음 · 52초째 지속 · 신호는 평소와 같은데 공유기 구간 지표 3개가 평소 범위를 벗어났어요"
+    assert VM.banner(_res(), 900, 1000).kind == "normal"
+    weak = _res(rssi_med=-70)
+    weak.raw.detail.update(rx_rate=360, rx_rate_base=1201)
+    b = VM.banner(weak, 900, 1000)
+    assert b.kind == "normal_warn" and "1201 → 360Mbps" in b.warn
+    assert VM.banner(_res(bg_mbps=17), 900, 1000).kind == "busy"
+    assert "사용량" in VM.banner(_res(bg_mbps=17, gw_rtt_p90=25), 900, 1000).sub
+
+
+def test_banner_lagging_verdict_hides_confidence_and_detail():
+    raw = Verdict(CONGESTION, "높음", ["gw_rtt_p90"], {})
+    lag = WindowResult(1000, {}, {}, raw, NORMAL, None)          # 원판정은 혼잡인데 아직 확정은 정상
+    b = VM.banner(lag, 900, 1000)
+    assert b.kind == "normal" and "높음" not in b.sub
+    raw2 = Verdict(NORMAL, None, [], {"weak_signal": True})
+    assert VM.confirmed_detail(WindowResult(1000, {}, {}, raw2, CONGESTION, None)) == {}
+
+
+# ---------------------------------------------------------------- 머리말, 카드, 조치 전후
+def test_graph_header_and_cards_use_plain_words():
+    r = _res(gw_rtt_p90=48)
+    value, unit, (lv, lt), sub = VM.graph_header("gw_rtt_p90", r.stats, r.status, BASE)
+    assert (value, unit, lt) == ("48", "ms", "매우 나쁨") and sub == "최근 1분 · 평소 3.0ms (보통 6.0ms 이하)"
+    assert VM.graph_header("rssi_med", r.stats, r.status, BASE)[3] == "최근 1분 · 평소 -52dBm"
+    assert VM.graph_header("gw_rtt_p90", r.stats, r.status, BASE, window_sec=20)[3].startswith("최근 20초")
+    cs = {c["key"]: c for c in VM.cards(_res(gw_loss_pct=6.7).stats, None, BASE, CFG)}
+    assert cs["gw_loss_pct"]["sub"] == "60개 중 4개 손실 · 평소 0.0%"
+    assert cs["bg_mbps"]["sub"] == "최근 1분 · 많음 기준 3Mbps"
+    blocked = {c["key"]: c for c in VM.cards({}, {}, BASE, CFG, {"gw": False, "ext": False})}
+    assert "막혀" in blocked["gw_jitter"]["sub"] and "TCP" in blocked["ext_loss_pct"]["sub"]
+
+
+def test_before_after_line():
+    before = VM.snapshot(_res(gw_rtt_p90=48, gw_loss_pct=7, gw_jitter=14))
+    after = VM.snapshot(_res(gw_rtt_p90=13))
+    assert VM.before_after(before, after) == "조치 전: Wi-Fi 혼잡·간섭 → 조치 후: 정상 (공유기 RTT 48ms → 13ms)"
+    traffic = VM.snapshot(_res(bg_mbps=17, gw_rtt_p90=25, ext_rtt_p90=120))
+    assert "(공유기 RTT 25ms" in VM.before_after(traffic, after)        # 배경 트래픽보다 응답 지표를 보여 줌
+    assert VM.before_after(VM.snapshot(_res()), after) == "조치 전: 정상 → 조치 후: 정상"
+    assert VM.before_after(None, after) is None and VM.snapshot(None) is None
+
+
+def test_baseline_rows_and_match_text():
+    ov = [{"name": "도서관-오후-평일", "ssid": "LIB_WiFi", "duration_sec": 599, "measured_at": 1794580000,
+           "stats": BASE}]
+    [row] = VM.baseline_rows(ov, current_name="도서관-오후-평일")
+    assert row["measured"].startswith("10분 측정 · ") and row["usual"] == "3.0ms / 33ms" and row["current"]
+    info = NetworkInfo(ssid="LIB_WiFi")
+    assert VM.match_text({"baseline": {"name": "도서관-오후-평일"}, "exact": True}, info)[1] == \
+        "지금 네트워크(LIB_WiFi)에 맞는 기준이 있어요: 도서관-오후-평일"
+    assert VM.match_text({"baseline": {"name": "x"}, "exact": False}, info)[0] == "warn"
+    assert VM.match_text({"baseline": None}, info)[0] == "none"
+
+
+def test_no_dev_terms_in_visible_text():
+    texts = []
+    for over in ({}, {"gw_rtt_p90": 48, "gw_loss_pct": 7, "gw_jitter": 14}, {"rssi_med": -70},
+                 {"bg_mbps": 17}, {"bg_mbps": 17, "gw_rtt_p90": 25}, {"tcp_med": 200}, {"ext_rtt_p90": 200},
+                 {"rssi_med": -80}, {"dns_med": 300}):
+        r = _res(**over)
+        b = VM.banner(r, 900, 1000)
+        texts += [b.title, b.sub, b.warn] + [s.label for s in VM.segments(r.verdict, r.status, VM.confirmed_detail(r))]
+        for m in ("gw_rtt_p90", "ext_rtt_p90", "rssi_med", "dns_med"):
+            texts += [str(x) for x in VM.graph_header(m, r.stats, r.status, BASE)[:2]] + [VM.graph_header(m, r.stats, r.status, BASE)[3]]
+        for c in VM.cards(r.stats, r.status, BASE, CFG):
+            texts += [c["title"], c["value"], c["sub"], c["badge"][1]]
+    texts.append(VM.banner(None).sub)
+    joined = "\n".join(t for t in texts if t)
+    for term in T.DEV_TERMS:
+        assert term not in joined, term
+
+
+# ---------------------------------------------------------------- 그래프 버퍼, 문구 형식
+def test_live_series():
+    ls = VM.LiveSeries(horizon=180)
+    ls.feed([PingResult("gw", 1, 100.0, 3.0), PingResult("gw", 2, 101.0, None), PingResult("ext", 1, 100.5, 40.0),
+             SlowSample(ts=100.0, rssi_dbm=-39, signal_pct=60, dns_ms=None, dns_ok=False)])
+    assert ls.s["gw_rtt_p90"].xy(110.0) == ([-10.0], [3.0]) and ls.s["gw_rtt_p90"].loss_x(110.0) == [-9.0]
+    assert ls.s["rssi_med"].xy(110.0)[1] == [-70.0]                 # 신호 % 환산값 (설계 결정 15)
+    assert ls.s["dns_med"].loss_x(110.0) == [-10.0]
+    ls.mark(105.0, CONGESTION)
+    assert ls.marks_x(110.0) == [(-5.0, CONGESTION)]
+    assert ls.s["gw_rtt_p90"].xy(400.0) == ([], [])                  # 3분 지나면 지움
+
+
+def test_text_formats():
+    assert T.duration(52) == "52초" and T.duration(200) == "3분 20초" and T.duration(3700) == "1시간 1분"
+    assert T.clock(200) == "03:20" and T.signal_label(93) == "양호" and T.signal_label(55) == "보통"
+    assert T.network_line(NetworkInfo(ssid="LIB_WiFi", band="2.4 GHz", channel=6), {"signal_pct": 80}) == \
+        "LIB_WiFi · 2.4GHz · 채널 6 · 신호 양호"
+    assert "확인하지 못했어요" in T.network_line(None)

@@ -10,6 +10,7 @@
   python -m netdiag replay --session 3 --compare      # 개인 기준 vs 고정 기준 정확도
   python -m netdiag evaluate --session 3 --settle     # 실시간 판정 정확도 (단계 시작 후 75초 제외)
   python -m netdiag experiment --plan plans/home_basic.json   # 단계별 안내 + 정답 라벨 자동 기록
+  python -m netdiag ui [--sim]                        # 데스크톱 화면
 
 진단 중 입력 명령
   mark [메모]            지금 불편해요 표시
@@ -367,6 +368,17 @@ def cmd_experiment(args):
         print("기록된 정답 구간이 없어요.")
 
 
+def cmd_ui(args):
+    """데스크톱 화면 (PySide6 + pyqtgraph)."""
+    try:
+        from netdiag.ui.app import run
+    except ImportError as e:
+        sys.exit(f"화면을 띄우려면 PySide6 와 pyqtgraph 가 필요해요: pip install PySide6 pyqtgraph ({e})")
+    engine, cfg = _make_engine(args)
+    code = run(engine, cfg, sim=args.sim is not None, baseline_sec=args.baseline_sec, capture=args.capture)
+    sys.exit(code)
+
+
 def cmd_demo(args):
     """Windows 없이 전체 흐름을 몇 초 만에: 가상 기준 10분 + 가상 진단(상황 7가지) -> 정확도."""
     from netdiag.baseline.service import compute_baseline
@@ -486,6 +498,13 @@ def main(argv=None):
     x.set_defaults(func=cmd_experiment)
 
     sub.add_parser("demo", help="가상 데이터로 전체 흐름 확인").set_defaults(func=cmd_demo)
+
+    u = sub.add_parser("ui", help="데스크톱 화면")
+    u.add_argument("--sim", nargs="?", const="normal", default=None, help="시뮬레이션 (화면에서 상황을 바꿀 수 있음)")
+    u.add_argument("--block-gw", action="store_true")
+    u.add_argument("--baseline-sec", type=int, default=None, help="기준 측정 시간(초). 연습·확인용")
+    u.add_argument("--capture", default=None, help="정해진 흐름을 자동으로 돌리며 화면을 이 폴더에 저장하고 끝냄")
+    u.set_defaults(func=cmd_ui)
 
     args = p.parse_args(argv)
     args.func(args)

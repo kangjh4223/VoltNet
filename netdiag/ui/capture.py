@@ -1,0 +1,144 @@
+"""화면 흐름 자동 확인 + 캡처 (python -m netdiag ui --sim --capture docs/screenshots).
+
+첫 실행 → 기준 측정 → 시작 화면 → 진단(판정 중 → 정상 → 혼잡 → 내 사용량 많음) → 조치 후 다시 확인 →
+지금 불편해요 알림 → 닫기 확인까지 실제 Engine 으로 돌리면서 화면을 PNG 로 저장한다.
+'정상 + 신호 경고'는 시뮬레이션 상황에 없어서, 실제 판정 함수로 만든 결과를 화면에 넣어 그린 미리보기다 (파일 이름에 preview).
+"""
+import os
+import time
+
+from PySide6.QtCore import QObject, QTimer
+from PySide6.QtWidgets import QApplication, QMessageBox
+
+from netdiag.analysis.analyzer import WindowResult
+from netdiag.analysis.rules import NORMAL, WARMUP, diagnose
+from netdiag.analysis.status import evaluate
+
+
+class CaptureFlow(QObject):
+    def __init__(self, app, win, ctl, out_dir):
+        super().__init__()
+        self.app, self.win, self.ctl, self.out = app, win, ctl, out_dir
+        os.makedirs(out_dir, exist_ok=True)
+        self.result = 1
+        self.saved = []
+        self.timer = QTimer(self)
+        self.timer.timeout.connect(self._tick)
+        self.pred, self.deadline, self.step = None, None, ""
+
+    # ------------------------------------------------------------------ 진행
+    def start(self):
+        self.gen = self.script()
+        self.timer.start(250)
+
+    def _tick(self):
+        if self.pred is not None:
+            if self.pred():
+                self.pred = None
+            elif time.time() > self.deadline:
+                return self._fail(f"시간 초과: {self.step}")
+            else:
+                return
+        try:
+            self.step, pred, timeout = next(self.gen)
+        except StopIteration:
+            self.timer.stop()
+            return
+        self.pred, self.deadline = pred, time.time() + timeout
+
+    def _fail(self, msg):
+        self.timer.stop()
+        print("캡처 실패:", msg)
+        self.win.grab().save(os.path.join(self.out, "fail.png"))
+        self.result = 1
+        self.win._closing = True
+        self.ctl.stop(then=self.app.quit)
+
+    @staticmethod
+    def sleep(sec, step="잠시 기다림"):
+        t = time.time() + sec
+        return step, (lambda: time.time() >= t), sec + 5
+
+    def shot(self, name, screen=None):
+        w = screen.area.widget() if screen is not None else self.win
+        path = os.path.join(self.out, f"{name}.png")
+        w.grab().save(path)
+        self.saved.append(path)
+        print("저장:", path)
+
+    def verdict(self):
+        r = self.win.diag.result
+        return r.verdict if r else None
+
+    # ------------------------------------------------------------------ 흐름
+    def script(self):
+        w, ctl = self.win, self.ctl
+        yield self.sleep(1.5)
+        yield "네트워크 정보", (lambda: "확인하는 중" not in w.first.net_box.text()), 20
+        self.shot("01_first_run", w.first)
+        w.first.place.setText("도서관")
+        w.first.start_btn.click()
+        self.shot("02_first_run_preparing", w.first)
+        yield "기준 측정 화면", (lambda: w.stack.currentWidget() is w.base_run), 30
+        yield self.sleep(min(25, ctl.baseline_duration() * 0.4))
+        self.shot("03_baseline_running", w.base_run)
+        yield "기준 측정 끝", (lambda: w._baseline_done), ctl.baseline_duration() + 60
+        yield self.sleep(1)
+        self.shot("04_baseline_done", w.base_run)
+        w.base_run.home_btn.click()
+        yield self.sleep(1.5)
+        self.shot("05_home", w.home)
+        w.home.diag_btn.click()
+        yield "진단 화면", (lambda: w.stack.currentWidget() is w.diag), 30
+        yield self.sleep(8)
+        self.shot("06_diagnosis_warmup", w.diag)
+        yield "첫 판정 정상", (lambda: self.verdict() == NORMAL), 150
+        yield self.sleep(6)
+        self.shot("07_diagnosis_normal", w.diag)
+        ctl.set_sim_scenario("congestion")
+        yield "혼잡 판정", (lambda: self.verdict() == "Wi-Fi 혼잡·간섭"), 150
+        yield self.sleep(8)
+        self.shot("08_diagnosis_congestion", w.diag)
+        ctl.set_sim_scenario("own_traffic")
+        yield "내 트래픽 포화 판정", (lambda: self.verdict() == "내 트래픽 포화"), 150
+        yield self.sleep(5)
+        self.shot("09_diagnosis_own_traffic", w.diag)
+        old = (w.diag.info or {}).get("session_id")
+        w.diag.explain.btn_recheck.click()           # 조치 후 다시 확인 (새 진단은 정상 상황으로 시작)
+        yield "조치 전후 비교", (lambda: (w.diag.info or {}).get("session_id") != old
+                                and w.diag.explain.compare.text() != ""), 200
+        yield self.sleep(3)
+        self.shot("10_diagnosis_after_recheck", w.diag)
+        w.diag.explain.btn_mark.click()
+        yield self.sleep(0.5)
+        self.shot("11_toast_marked")
+        self.preview_weak_signal()
+        self.shot("12_preview_normal_weak_signal", w.diag)
+        QTimer.singleShot(0, w.close)
+        yield "닫기 확인", (lambda: isinstance(QApplication.activeModalWidget(), QMessageBox)), 10
+        box = QApplication.activeModalWidget()
+        box.grab().save(os.path.join(self.out, "13_close_confirm.png"))
+        self.saved.append(os.path.join(self.out, "13_close_confirm.png"))
+        self.result = 0
+        for b in box.buttons():
+            if b.text() == "종료":
+                b.click()
+        yield "측정 마무리", (lambda: not ctl.measuring), 30
+
+    def preview_weak_signal(self):
+        """정상 + 신호 약함 경고 상태를 실제 판정 함수로 만들어 화면에 넣는다 (시뮬레이션에 없는 상태)."""
+        d = self.win.diag
+        r = d.result
+        base = (d.info or {}).get("baseline_stats") or {}
+        stats = dict(r.stats)
+        med = (base.get("rssi_med") or {}).get("median") or -55
+        stats["rssi_med"] = min(med - 15, -66)
+        cfg = self.ctl.cfg
+        status = evaluate(stats, base, cfg)
+        raw = diagnose(stats, status, cfg)
+        raw.detail.update(rx_rate=360.0, rx_rate_base=(base.get("rx_rate_med") or {}).get("median") or 1201.0)
+        res = WindowResult(time.time(), stats, status, raw, raw.label, raw.confidence)
+        assert res.verdict == NORMAL and raw.detail.get("weak_signal"), res.verdict
+        d.result = res
+        d._render(res)
+        assert WARMUP != res.verdict

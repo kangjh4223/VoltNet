@@ -1,3 +1,4 @@
 psutil>=5.9    # 선택: 배경 트래픽 측정 (없으면 해당 지표만 빠짐)
 pytest>=7      # 테스트
-# 4단계(화면)에서 추가: PySide6, pyqtgraph
+PySide6>=6.6   # 화면 (python -m netdiag ui). 콘솔만 쓰면 없어도 됨
+pyqtgraph>=0.13
