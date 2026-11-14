@@ -116,3 +116,10 @@ def test_report_files_and_cli(two_phase_db, tmp_path, capsys):
     cli.main(["--db", db, "report", "--out", str(tmp_path / "rep2"), "--session", str(s2)])
     text = capsys.readouterr().out
     assert "2차 (동결 버전)" in text and "1차" not in text.split("저장:")[0]
+
+
+def test_report_says_which_result_to_use(two_phase_db):
+    st, _, _ = two_phase_db
+    md = to_markdown(summarize(collect(st, CFG, 75)), 75)
+    assert "1차는 규칙 변경 전 실시간 판정이 섞여 있어 **재생 결과**를 기준으로" in md
+    assert "2차는 동결 버전(config-v1)으로 돌렸으므로 **실시간 결과**로 본다" in md

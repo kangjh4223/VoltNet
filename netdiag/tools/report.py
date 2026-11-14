@@ -90,7 +90,9 @@ def summarize(rows):
 def to_markdown(summary, settle_sec):
     lines = ["# 실험 결과", "",
              f"- 정확도 = 정답 윈도우 / 평가 윈도우. 단계 시작 후 {settle_sec:.0f}초 제외, 재현 실패 단계는 정확도에서 제외(개수는 따로).",
-             "- 정답은 허용 판정 목록 기준(예: '신호 약함 / 정상+weak_signal'). 재생은 지금 설정(thresholds.json)으로 다시 판정한 결과.", ""]
+             "- 정답은 허용 판정 목록 기준(예: '신호 약함 / 정상+weak_signal'). 재생은 지금 설정(thresholds.json)으로 다시 판정한 결과.",
+             "- **보고 기준**: 1차는 규칙 변경 전 실시간 판정이 섞여 있어 **재생 결과**를 기준으로 보고, "
+             "2차는 동결 버전(config-v1)으로 돌렸으므로 **실시간 결과**로 본다.", ""]
     for phase, d in summary.items():
         lines += [f"## {PHASE_KO[phase]} — 세션 {', '.join(map(str, d['sessions']))}", ""]
         t, fp = d["total"], d["fp"]
