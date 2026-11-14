@@ -16,6 +16,25 @@ INFO_METRICS = ["rx_rate_med"]
 RSSI_SOURCES = ("signal_pct", "netsh_rssi")
 
 
+# 공유기 지터 계산 방식. thresholds.json 의 jitter_method. 연속한 응답 RTT 차이의 절댓값들을
+#   mean   : 평균 (예전 방식. ping 하나가 튀면 크게 오름)
+#   median : 중앙값
+#   trim10 : 큰 쪽 10% 를 빼고 평균
+JITTER_METHODS = ("mean", "median", "trim10")
+
+
+def jitter_method(cfg):
+    m = (cfg or {}).get("jitter_method", "mean")
+    if m not in JITTER_METHODS:
+        raise ValueError(f"jitter_method 는 {JITTER_METHODS} 중 하나여야 해요: {m}")
+    return m
+
+
+def stats_options(cfg):
+    """window_stats 에 넘길 계산 방식. 실시간·기준·재생·재현 확인이 모두 이걸 써야 같은 값이 나온다."""
+    return {"rssi_src": rssi_source(cfg), "jitter": jitter_method(cfg)}
+
+
 def rssi_source(cfg):
     src = (cfg or {}).get("rssi_source", "signal_pct")
     if src not in RSSI_SOURCES:
@@ -46,7 +65,19 @@ def median(values):
     return percentile(values, 50)
 
 
-def _ping_stats(results):
+def jitter_of(rtts, method="mean"):
+    """연속한 응답 RTT 차이의 절댓값들 -> 지터. 응답이 2개 미만이면 None."""
+    d = sorted(abs(a - b) for a, b in zip(rtts, rtts[1:]))
+    if not d:
+        return None
+    if method == "median":
+        return median(d)
+    if method == "trim10":
+        d = d[:max(1, int(len(d) * 0.9))]
+    return sum(d) / len(d)
+
+
+def _ping_stats(results, jitter="mean"):
     """ping 응답 목록 -> (p90, 손실률, 지터, 보낸 개수)."""
     sent = len(results)
     if sent == 0:
@@ -54,8 +85,7 @@ def _ping_stats(results):
     ok = [r.rtt_ms for r in sorted(results, key=lambda r: r.seq) if r.rtt_ms is not None]
     loss = 100.0 * (sent - len(ok)) / sent
     p90 = percentile(ok, 90)
-    jitter = (sum(abs(a - b) for a, b in zip(ok, ok[1:])) / (len(ok) - 1)) if len(ok) > 1 else None
-    return p90, loss, jitter, sent
+    return p90, loss, jitter_of(ok, jitter), sent
 
 
 def _fail_pct(flags):
@@ -65,11 +95,12 @@ def _fail_pct(flags):
     return 100.0 * sum(1 for f in tried if not f) / len(tried)
 
 
-def window_stats(w, rssi_src="signal_pct"):
+def window_stats(w, rssi_src="signal_pct", jitter="mean"):
     """WindowData -> 지표 딕셔너리. 측정값이 없으면 해당 지표는 None.
-    rssi_src: rssi_source(cfg). 실시간·기준·재생·재현 확인이 모두 같은 값을 넘겨야 한다."""
-    gw_p90, gw_loss, gw_jit, gw_sent = _ping_stats(w.gw)
-    ext_p90, ext_loss, ext_jit, ext_sent = _ping_stats(w.ext)
+    계산 방식은 stats_options(cfg) 로 넘긴다. 실시간·기준·재생·재현 확인이 모두 같은 값을 넘겨야 한다.
+    배경 트래픽(bg_mbps)은 윈도우 안 1초 트래픽 값들의 p90 (RTT p90 과 같은 방식이라 다운로드의 시작·끝을 같이 따라간다)."""
+    gw_p90, gw_loss, gw_jit, gw_sent = _ping_stats(w.gw, jitter)
+    ext_p90, ext_loss, ext_jit, ext_sent = _ping_stats(w.ext, jitter)
 
     connected = None
     for s in reversed(w.slow):
@@ -92,7 +123,7 @@ def window_stats(w, rssi_src="signal_pct"):
         "dns_fail_pct": _fail_pct(s.dns_ok for s in w.slow),
         "tcp_med": median(s.tcp_ms for s in w.slow if s.tcp_ok),
         "tcp_fail_pct": _fail_pct(s.tcp_ok for s in w.slow),
-        "bg_mbps": (sum(bg) / len(bg)) if bg else None,
+        "bg_mbps": percentile(bg, 90),
         "connected": connected,
         "gw_sent": gw_sent,
         "ext_sent": ext_sent,

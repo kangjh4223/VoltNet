@@ -3,7 +3,7 @@ from dataclasses import dataclass, field
 
 from netdiag.analysis.hysteresis import Hysteresis
 from netdiag.analysis.rules import WARMUP, Verdict, diagnose
-from netdiag.analysis.stats import rssi_source, window_stats
+from netdiag.analysis.stats import stats_options, window_stats
 from netdiag.analysis.status import evaluate
 
 
@@ -64,7 +64,7 @@ class Analyzer:
     def step(self, window, now):
         if self.start_ts is None:
             self.start_ts = now
-        stats = window_stats(window, rssi_source(self.cfg))
+        stats = window_stats(window, **stats_options(self.cfg))
 
         if now - self.start_ts < self.cfg["warmup_sec"] - 1e-9:
             raw = Verdict(WARMUP)

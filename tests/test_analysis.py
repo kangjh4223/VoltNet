@@ -226,3 +226,46 @@ def test_analyzer_adds_link_rate_to_weak_signal_detail():
     r = an.step(WindowData(0, 60, gw=gw, ext=ext, slow=slow), 60)
     assert r.raw.label == NORMAL
     assert r.raw.detail == {"weak_signal": True, "rx_rate": 324, "rx_rate_base": 1201}
+
+
+# ---------------------------------------------------------------- 트래픽 p90, 지터 계산 방식
+def test_bg_mbps_is_p90_of_one_second_values():
+    from netdiag.models import TrafficSample
+    # 60초 중 앞 50초는 조용, 뒤 10초만 다운로드 20Mbps: 평균이면 3.3, p90 이면 다운로드를 바로 반영
+    tr = [TrafficSample(i, 0.0, 0.0) for i in range(50)] + [TrafficSample(50 + i, 20000.0, 0.0) for i in range(10)]
+    s = window_stats(WindowData(0, 60, traffic=tr))
+    assert s["bg_mbps"] == pytest.approx(20.0)            # 위쪽 10% 안에 들어오면 바로 반영 (끝나는 쪽도 같은 방식)
+    tr5 = [TrafficSample(i, 0.0, 0.0) for i in range(55)] + [TrafficSample(55 + i, 20000.0, 0.0) for i in range(5)]
+    assert window_stats(WindowData(0, 60, traffic=tr5))["bg_mbps"] < 3     # 5초짜리 순간 트래픽은 아직 반영 안 됨
+    quiet = window_stats(WindowData(0, 60, traffic=[TrafficSample(i, 100.0, 50.0) for i in range(60)]))
+    assert quiet["bg_mbps"] == pytest.approx(0.15)
+
+
+def test_jitter_methods_and_outlier():
+    from netdiag.analysis.stats import jitter_of, stats_options
+    rtts = [5.0, 6.0] * 30
+    rtts[30] = 294.0                                       # 공유기 ping 하나가 튐 (세션 8)
+    mean, med, trim = (jitter_of(rtts, m) for m in ("mean", "median", "trim10"))
+    assert mean > 10 and med == 1.0 and trim == pytest.approx(1.0)
+    assert jitter_of([5.0]) is None
+    assert stats_options(CFG) == {"rssi_src": "signal_pct", "jitter": CFG["jitter_method"]}
+    with pytest.raises(ValueError):
+        stats_options({"jitter_method": "max"})
+    w = WindowData(0, 60, gw=[PingResult("gw", i + 1, i, r) for i, r in enumerate(rtts)])
+    assert window_stats(w, jitter="median")["gw_jitter"] == 1.0
+
+
+def test_baseline_excludes_windows_by_traffic_p90():
+    import dataclasses
+    import time as _t
+
+    from netdiag.baseline.service import compute_baseline
+    from netdiag.models import TrafficSample
+    from netdiag.probes.sim import generate
+    items, _ = generate([("normal", 600)], _t.time() - 2000, seed=3)
+    t0 = min(x.ts for x in items)
+    # 5분 동안 10초에 한 번 1초짜리 20Mbps: 평균은 0.7 정도지만 p90 은 높지 않음 / 3분 연속 다운로드는 p90 이 높음
+    bursty = [dataclasses.replace(x, rx_kbps=20000.0) if isinstance(x, TrafficSample) and 200 <= x.ts - t0 < 380
+              else x for x in items]
+    res = compute_baseline(bursty, CFG)
+    assert res.windows_excluded > 0 and res.ok

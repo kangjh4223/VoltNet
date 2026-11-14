@@ -6,6 +6,8 @@
   "warmup_sec": 60,
 
   "rssi_source": "signal_pct",
+  "jitter_method": "mean",
+  "_jitter_method": "공유기 지터 계산: mean(평균) | median(중앙값) | trim10(큰 쪽 10% 빼고 평균). 연속 응답 RTT 차이의 절댓값 기준",
   "_rssi_source": "신호 세기 소스. signal_pct = netsh 신호 % 환산(%/2-100, 실시간), netsh_rssi = netsh 'Rssi' 줄(이 PC 드라이버는 가끔만 갱신). 신호 % 가 없으면 rssi_dbm",
 
   "baseline": {
@@ -27,7 +29,8 @@
     "dns_med":      {"dir": "up",   "mode": "ratio",    "bad": {"ratio": 2.0, "abs": 50},  "very_bad": {"ratio": 4.0, "abs": 150}},
     "dns_fail_pct": {"dir": "up",   "mode": "absolute", "bad": {"value": 20},              "very_bad": {"value": 50}},
     "tcp_med":      {"dir": "up",   "mode": "ratio",    "bad": {"ratio": 2.0, "abs": 50},  "very_bad": {"ratio": 3.0, "abs": 150}},
-    "bg_mbps":      {"dir": "up",   "mode": "absolute", "bad": {"value": 3.0},             "very_bad": {"value": 10.0}}
+    "bg_mbps":      {"dir": "up",   "mode": "absolute", "bad": {"value": 3.0},             "very_bad": {"value": 10.0},
+                     "_comment": "윈도우 안 1초 트래픽(수신+송신) 값들의 p90 Mbps"}
   },
 
   "rules": {

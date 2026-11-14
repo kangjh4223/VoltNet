@@ -29,7 +29,7 @@ from dataclasses import dataclass
 
 from netdiag.analysis import reproduction
 from netdiag.analysis.rules import LABELS
-from netdiag.analysis.stats import rssi_source, window_stats
+from netdiag.analysis.stats import stats_options, window_stats
 from netdiag.engine import DIAGNOSIS as DIAGNOSING
 from netdiag.pipeline.window import iter_windows
 from netdiag.tools.replay import accuracy, label_tuples, session_baseline, validate_accept
@@ -107,8 +107,8 @@ def check_step(storage, session_id, label_id, cfg):
     lab = storage.get_label(label_id)
     start, end = lab["start_ts"], lab["end_ts"]
     items = [x for x in storage.load_items(session_id) if start <= x.ts <= end]
-    src = rssi_source(cfg)
-    windows = [(t, window_stats(w, src))
+    opts = stats_options(cfg)
+    windows = [(t, window_stats(w, **opts))
                for t, w in iter_windows(items, cfg["window_sec"], cfg["step_sec"], start=start, end=end)]
     stats_list = [s for t, s in windows if t >= start + cfg["window_sec"] - 1e-9] or [s for _, s in windows]
     base, avail = session_baseline(storage, storage.get_session(session_id))
