@@ -52,7 +52,7 @@ class MetricGraph(Card):
             a = pi.getAxis(ax)
             a.setPen(pg.mkPen(theme.BORDER))
             a.setTextPen(pg.mkPen(theme.FAINT))
-            a.setStyle(tickFont=QFont("", 9))
+            a.setStyle(tickFont=QFont("", 9), hideOverlappingLabels=False)   # 양 끝 눈금(-3분, 지금)도 항상 표시
         pi.getAxis("bottom").setTicks(TICKS)
         pi.setXRange(-horizon - 4, 4, padding=0)       # 양 끝 눈금(-3분, 지금)이 보이게
         lo, hi = Y_RANGE.get(kind, (0, 80))
