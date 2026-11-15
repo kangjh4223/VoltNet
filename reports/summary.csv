@@ -1,0 +1,12 @@
+﻿phase,scenario,accept,steps,live_correct,live_windows,personal_correct,personal_windows,fixed_correct,fixed_windows
+1,다운로드,정상,1,0,31,31,31,31,31
+1,normal,정상,8,92,106,94,108,95,108
+1,weak_signal,신호 약함 / 정상+weak_signal,1,0,21,21,21,21,21
+1,own_traffic,내 트래픽 포화,1,21,21,21,21,21,21
+1,other_download,Wi-Fi 혼잡·간섭 / 정상 / 회선(통신사) 문제,1,21,21,21,21,21,21
+1,other_upload,Wi-Fi 혼잡·간섭 / 정상 / 회선(통신사) 문제,1,21,21,21,21,21,21
+2,normal,정상,13,163,163,168,168,156,168
+2,weak_signal,신호 약함 / 정상+weak_signal,2,39,41,40,42,40,42
+2,other_download,Wi-Fi 혼잡·간섭 / 정상 / 회선(통신사) 문제,1,20,20,21,21,21,21
+2,other_upload,Wi-Fi 혼잡·간섭 / 정상 / 회선(통신사) 문제,1,21,21,21,21,21,21
+2,own_traffic,내 트래픽 포화,2,41,41,42,42,22,42

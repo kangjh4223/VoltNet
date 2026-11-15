@@ -22,6 +22,7 @@
 import argparse
 import datetime as dt
 import shlex
+import sqlite3
 import sys
 import tempfile
 import threading
@@ -370,6 +371,20 @@ def cmd_experiment(args):
         print("기록된 정답 구간이 없어요.")
 
 
+def cmd_backup(args):
+    """DB 를 날짜가 붙은 사본으로 복사 (USB·클라우드 폴더로)."""
+    from netdiag.tools.backup import backup_db
+    try:
+        dest, info = backup_db(args.db, args.to)
+    except (OSError, sqlite3.Error) as e:
+        sys.exit(f"백업하지 못했어요: {e}")
+    print(f"백업했어요: {dest} ({info['bytes'] / 1e6:.1f}MB, 무결성 검사 {info['integrity']})")
+    print(f"  기준 {info['baselines']}개 · 세션 {info['sessions']}개 · ping {info['ping_results']}개 · "
+          f"판정 {info['window_results']}개 · 정답 라벨 {info['ground_truth']}개")
+    if info["integrity"] != "ok":
+        sys.exit("사본의 무결성 검사가 실패했어요. 다시 시도해 주세요.")
+
+
 def cmd_ui(args):
     """데스크톱 화면 (PySide6 + pyqtgraph)."""
     try:
@@ -500,6 +515,10 @@ def main(argv=None):
     x.set_defaults(func=cmd_experiment)
 
     sub.add_parser("demo", help="가상 데이터로 전체 흐름 확인").set_defaults(func=cmd_demo)
+
+    bk = sub.add_parser("backup", help="DB 를 날짜가 붙은 사본으로 복사 (측정 중이어도 됨)")
+    bk.add_argument("--to", required=True, help="저장할 폴더 (예: USB 나 클라우드 동기화 폴더)")
+    bk.set_defaults(func=cmd_backup)
 
     u = sub.add_parser("ui", help="데스크톱 화면")
     u.add_argument("--sim", nargs="?", const="normal", default=None, help="시뮬레이션 (화면에서 상황을 바꿀 수 있음)")
