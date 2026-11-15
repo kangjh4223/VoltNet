@@ -51,6 +51,7 @@ class Storage:
         ("ground_truth", "accept_json", "TEXT"),
         ("ground_truth", "repro_check", "TEXT"),
         ("window_results", "detail_json", "TEXT"),
+        ("events", "llm_error", "TEXT"),
     ]
 
     def _migrate(self):
@@ -243,11 +244,13 @@ class Storage:
                         json.dumps(snapshot, ensure_ascii=False) if snapshot is not None else None,
                         note)).lastrowid
 
-    def update_event_llm(self, event_id, model, prompt_version, request, response, latency_ms, ok, fallback):
+    def update_event_llm(self, event_id, model, prompt_version, request, response, latency_ms, ok, fallback,
+                         error=None):
+        """error: LLM 실패 이유 (기본 문구를 쓴 이유). 성공이면 None."""
         self._q("""UPDATE events SET llm_model=?, prompt_version=?, llm_request=?, llm_response=?,
-                   llm_latency_ms=?, llm_ok=?, fallback_used=? WHERE id=?""",
+                   llm_latency_ms=?, llm_ok=?, fallback_used=?, llm_error=? WHERE id=?""",
                 (model, prompt_version, json.dumps(request, ensure_ascii=False), response,
-                 latency_ms, _b(ok), _b(fallback), event_id))
+                 latency_ms, _b(ok), _b(fallback), error, event_id))
 
     def list_events(self, session_id):
         return self._all("SELECT * FROM events WHERE session_id=? ORDER BY ts", (session_id,))

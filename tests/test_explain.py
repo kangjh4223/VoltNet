@@ -121,6 +121,79 @@ def test_isp_text_checks_other_devices_first():
     assert "같은 Wi-Fi 를 쓰는 다른 기기(TV, 휴대폰, 다른 컴퓨터)" in t
     assert t.index("다른 기기") < t.index("통신사 회선 문제일 수 있어요")
     assert "그런 기기가 없는데도 계속되면" in t
-    assert "회선(통신사) 문제" in SYSTEM_PROMPT and "다른 기기" in SYSTEM_PROMPT and PROMPT_VERSION == "v1.3"
+    assert "회선(통신사) 문제" in SYSTEM_PROMPT and "다른 기기" in SYSTEM_PROMPT and PROMPT_VERSION == "v1.4"
+    assert "이 노트북 자신이 주고받는 양" in SYSTEM_PROMPT and "내 트래픽 포화" in SYSTEM_PROMPT
     res = _result(ext_rtt_p90=200)                       # 공유기 정상 + 외부 나쁨
     assert res.raw.label == "회선(통신사) 문제" and _fallback(res)["text"] == t
+
+
+# ---------------- LLM 호출 (네트워크 없이 urlopen 을 바꿔서) ----------------
+import io  # noqa: E402
+import json  # noqa: E402
+import urllib.error  # noqa: E402
+
+import netdiag.explain.llm as L  # noqa: E402
+
+LLM_CFG = {"llm": {"provider": "anthropic", "model": "claude-haiku-5-5", "api_key_env": "ND_TEST_KEY"}}
+
+
+class _Resp(io.BytesIO):
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *a):
+        return False
+
+
+def _explainer(monkeypatch, handler):
+    monkeypatch.setenv("ND_TEST_KEY", "test-key")
+    sent = {}
+
+    def fake(req, timeout):
+        sent["body"] = json.loads(req.data.decode("utf-8"))
+        return handler()
+    monkeypatch.setattr(L.urllib.request, "urlopen", fake)
+    return Explainer(LLM_CFG), sent
+
+
+def test_llm_request_has_no_temperature_and_skips_thinking_blocks(monkeypatch):
+    body = {"stop_reason": "end_turn", "content": [{"type": "thinking", "thinking": ""},
+                                                   {"type": "text", "text": "공유기 쪽이 느려요."}]}
+    ex, sent = _explainer(monkeypatch, lambda: _Resp(json.dumps(body).encode()))
+    r = ex.explain(build_payload(_result(gw_rtt_p90=80)))
+    assert r["ok"] and r["text"] == "공유기 쪽이 느려요." and r["error"] is None
+    assert "temperature" not in sent["body"] and sent["body"]["output_config"] == {"effort": "low"}
+
+
+def test_llm_http_error_reason_recorded(monkeypatch):
+    def fail():
+        err = json.dumps({"type": "error", "error": {"type": "invalid_request_error",
+                                                     "message": "temperature is not supported"}}).encode()
+        raise urllib.error.HTTPError("u", 400, "Bad Request", {}, io.BytesIO(err))
+    ex, _ = _explainer(monkeypatch, fail)
+    r = ex.explain(build_payload(_result(gw_rtt_p90=80)))
+    assert r["fallback"] and r["error"] == "HTTP 400 invalid_request_error: temperature is not supported"
+    assert "test-key" not in r["error"]
+
+
+def test_llm_truncated_timeout_and_missing_key(monkeypatch):
+    trunc = {"stop_reason": "max_tokens", "content": [{"type": "text", "text": "공유기"}]}
+    ex, _ = _explainer(monkeypatch, lambda: _Resp(json.dumps(trunc).encode()))
+    assert ex.explain(build_payload(_result()))["error"] == "응답이 max_tokens 에서 잘림"
+
+    def slow():
+        raise TimeoutError()
+    ex, _ = _explainer(monkeypatch, slow)
+    assert ex.explain(build_payload(_result()))["error"].startswith("시간 초과")
+    monkeypatch.delenv("ND_TEST_KEY")
+    r = Explainer(LLM_CFG).explain(build_payload(_result()))
+    assert r["fallback"] and r["error"] == "API 키 없음 (환경변수 ND_TEST_KEY)"
+
+
+def test_event_llm_error_saved():
+    from netdiag.storage.db import Storage
+    st = Storage(":memory:")
+    sid = st.create_session("diagnosis", CFG)
+    eid = st.insert_event(sid, 0, "verdict_change")
+    st.update_event_llm(eid, None, "v1.3", {}, "기본 문구", 5, False, True, error="HTTP 400 x")
+    assert st.list_events(sid)[0]["llm_error"] == "HTTP 400 x"

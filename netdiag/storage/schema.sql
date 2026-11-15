@@ -127,6 +127,7 @@ CREATE TABLE IF NOT EXISTS events (
     llm_latency_ms INTEGER,
     llm_ok         INTEGER,
     fallback_used  INTEGER,
+    llm_error      TEXT,                        -- LLM 실패 이유 (기본 문구를 쓴 이유)
     note           TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_events_session ON events(session_id, ts);

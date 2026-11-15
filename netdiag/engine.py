@@ -353,8 +353,8 @@ class Engine:
         r = self.explainer.explain(payload)
         if event_id is not None:
             self.storage.update_event_llm(event_id, r["model"], r["prompt_version"], payload, r["text"],
-                                          r["latency_ms"], r["ok"], r["fallback"])
-        self._emit("explanation", event_id=event_id, text=r["text"], ok=r["ok"])
+                                          r["latency_ms"], r["ok"], r["fallback"], error=r.get("error"))
+        self._emit("explanation", event_id=event_id, text=r["text"], ok=r["ok"], error=r.get("error"))
 
     def _on_network_change(self, ctx, builder, old, new, now):
         builder.reset()

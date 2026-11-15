@@ -88,7 +88,8 @@ def _print_event(ev):
             print(f"   · {line}")
         print("=" * 70)
     elif t == "explanation":
-        print(f"\n[설명{'' if d['ok'] else ' · 기본 문구'}] {d['text']}\n")
+        why = "" if d["ok"] or not d.get("error") else f" ({d['error']})"
+        print(f"\n[설명{'' if d['ok'] else ' · 기본 문구'}{why}] {d['text']}\n")
     elif t in ("probe_note", "notice"):
         print(f"\n[{_hms()}] ※ {d['message']}")
     elif t in ("network_change", "clock_jump", "error"):
