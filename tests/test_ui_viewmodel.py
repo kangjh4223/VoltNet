@@ -209,3 +209,16 @@ def test_pending_only_for_weak_signal():
     assert VM.banner(lag, 900, 1000).warn == ""                   # 다른 판정은 확정 전 경고를 안 띄움
     assert VM.segments(NORMAL, {"rssi_med": {"level": "ok"}}, pending=CONGESTION)[0].label == "정상"
     assert VM.WEAK_PENDING == "신호가 약해지고 있어요 (확인 중)"
+
+
+def test_signal_label_limits_come_from_thresholds():
+    import copy
+    from netdiag.config import load_config
+    cfg = load_config()
+    T.configure(cfg)
+    assert T.signal_label(70) == "양호" and T.signal_label(69) == "보통" and T.signal_label(49) == "약함"
+    c2 = copy.deepcopy(cfg)
+    c2["metrics"]["rssi_med"]["bad"]["limit"] = -60          # → 80%
+    T.configure(c2)
+    assert T.signal_label(75) == "보통"
+    T.configure(cfg)

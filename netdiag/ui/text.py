@@ -47,11 +47,28 @@ def recent_label(window_sec):
     return "최근 1분" if int(window_sec) == 60 else f"최근 {int(window_sec)}초"
 
 
+_SIGNAL = {"good": 70.0, "weak": 50.0}      # configure(cfg) 가 thresholds.json 값으로 바꿈
+
+
+def configure(cfg):
+    """화면 문구에 쓰는 기준값을 설정에서 읽는다 (화면을 만들 때 한 번).
+
+    신호 양호/보통/약함 경계 = 판정의 신호 경계(rssi_med)를 신호 %로 환산 (설계 결정 15: dBm = 신호%/2 - 100).
+    '나쁨' 경계 bad.limit(-65dBm) → 70%, '매우 나쁨' very_bad.floor(-75dBm) → 50%.
+    """
+    m = (cfg or {}).get("metrics", {}).get("rssi_med", {})
+    limit, floor = m.get("bad", {}).get("limit"), m.get("very_bad", {}).get("floor")
+    if limit is not None:
+        _SIGNAL["good"] = (limit + 100) * 2
+    if floor is not None:
+        _SIGNAL["weak"] = (floor + 100) * 2
+
+
 def signal_label(pct):
-    """신호 % -> 양호/보통/약함 (≈ -65dBm=70%, -75dBm=50%)."""
+    """신호 % -> 양호/보통/약함 (경계는 configure 로 thresholds.json 에서: 기본 70%, 50%)."""
     if pct is None:
         return None
-    return "양호" if pct >= 70 else "보통" if pct >= 50 else "약함"
+    return "양호" if pct >= _SIGNAL["good"] else "보통" if pct >= _SIGNAL["weak"] else "약함"
 
 
 def network_line(info, wifi=None):

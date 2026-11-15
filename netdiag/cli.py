@@ -10,6 +10,10 @@
   python -m netdiag replay --session 3 --compare      # 개인 기준 vs 고정 기준 정확도
   python -m netdiag evaluate --session 3 --settle     # 실시간 판정 정확도 (단계 시작 후 75초 제외)
   python -m netdiag experiment --plan plans/home_basic.json   # 단계별 안내 + 정답 라벨 자동 기록
+  python -m netdiag experiment --plan plans/home_basic.json --phase 2   # 2차 (동결·같은 Wi-Fi 기준 확인)
+  python -m netdiag report                            # 보고서용 표 (reports/)
+  python -m netdiag recompute-baselines               # 측정 계산을 바꾼 뒤 기준 통계 다시 계산
+  python -m netdiag backup --to E:/netdiag_backup     # 날짜 붙은 DB 사본
   python -m netdiag ui [--sim]                        # 데스크톱 화면
 
 진단 중 입력 명령

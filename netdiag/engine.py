@@ -381,8 +381,12 @@ class Engine:
                 self.storage.finish_session(sid, "completed",
                                             availability=ctx["analyzer"].availability or {})
         finally:
-            self.state = IDLE
-            self._ctx = None
+            # _ctx 를 먼저 비우고 IDLE 로 (잠금 안에서). 예전 순서(IDLE → _ctx=None)는 그 사이에 다른 스레드가
+            # 새 측정을 시작하면(_require_idle 통과 → 새 _ctx) 방금 만든 새 _ctx 를 None 으로 지울 수 있었다.
+            with self._lock:
+                if self._ctx is ctx:
+                    self._ctx = None
+                    self.state = IDLE
             self._emit("stopped", kind=ctx["kind"], session_id=sid)
 
     def _finish_baseline(self, ctx):

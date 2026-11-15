@@ -76,3 +76,27 @@ def _until(eng, type_, timeout, pred=None):
         if ev.type == type_ and (pred is None or pred(ev)):
             return ev
     raise AssertionError(f"timeout waiting for {type_}")
+
+
+def test_demo_fast_config_extends_thresholds():
+    import os
+    from netdiag.config import ROOT
+    base = load_config()
+    fast = load_config(os.path.join(ROOT, "config", "demo_fast.json"))
+    assert "_base" not in fast and fast["window_sec"] == 20 and fast["step_sec"] == 2
+    assert fast["baseline"]["duration_sec"] == 90 and fast["llm"]["provider"] == "none"
+    assert fast["metrics"] == base["metrics"] and fast["jitter_method"] == base["jitter_method"]   # 판정 기준은 그대로
+    assert fast["baseline"]["exclude_bg_mbps"] == base["baseline"]["exclude_bg_mbps"]              # 안쪽 dict 도 합침
+
+
+def test_finish_does_not_clear_a_newer_session():
+    """정리 중인 세션이 끝나기 전에 새 세션이 시작됐으면, 끝나는 쪽이 새 _ctx·상태를 지우지 않는다."""
+    from netdiag.engine import DIAGNOSIS
+    st = Storage(":memory:")
+    eng = Engine(st, load_config(), lambda: SimProbeSet())
+    old = {"kind": "diagnosis", "session_id": st.create_session("diagnosis", load_config()),
+           "analyzer": type("A", (), {"availability": {}})()}
+    new = {"kind": "diagnosis", "session_id": 99}
+    eng._ctx, eng.state = new, DIAGNOSIS            # 새 측정이 이미 시작된 상태
+    eng._finish(old, "completed")
+    assert eng._ctx is new and eng.state == DIAGNOSIS

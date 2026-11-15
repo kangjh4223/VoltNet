@@ -98,7 +98,7 @@
 |---|---|---|---|
 | 공유기 ping | 응답마다(약 1초) | `ping -t <gateway>` 를 계속 켜 두고 한 줄씩 읽기 | p90, 손실률, 지터(연속 RTT 차이의 절댓값, **trim10** = 큰 쪽 10% 빼고 평균) |
 | 외부 ping | 응답마다 | `ping -t 8.8.8.8` | p90, 손실률 |
-| Wi-Fi | 5초 | `netsh wlan show interfaces` (Rssi 줄 있으면 사용, 없으면 신호%/2-100) | RSSI 중앙값, 연결 상태 |
+| Wi-Fi | 5초 | `netsh wlan show interfaces`. 판정용 신호 = 신호 % 환산값(신호%/2-100, 설계 결정 15). Rssi 줄은 저장만 | 신호 중앙값(dBm), 연결 상태 |
 | DNS | 5초 | 시스템 DNS 서버에 UDP 질의 직접 전송 (캐시 우회) | 중앙값, 실패율 |
 | TCP | 5초 | google.com:443 연결 시간 (보조) | 중앙값 |
 | 배경 트래픽 | 1초 | psutil pernic, 기본 인터페이스 | 윈도우 안 1초 값(수신+송신)의 **p90** Mbps. 기준 측정의 트래픽 제외 조건도 같은 지표 |
@@ -109,7 +109,9 @@ netdiag/
   config.py            설정 로드, 시간대/요일/기준 이름
   models.py            PingResult, SlowSample, TrafficSample, NetworkInfo, WindowData
   engine.py            ★ Engine: 상태 기계(대기/기준 측정 중/진단 중), 스레드, 이벤트 큐
-  cli.py               콘솔 화면 + 명령 (baseline, diagnose, list, replay, evaluate, demo)
+  cli.py               콘솔 화면 + 명령 (baseline, diagnose, list, replay, evaluate, experiment, report,
+                       recompute-baselines, backup, demo, ui)
+  proc_guard.py        Windows Job Object: 강제 종료돼도 이 프로그램이 만든 ping -t 자식이 같이 끝남 (실제 측정 전에 한 번)
   probes/
     parsers.py         ping 줄 / netsh 출력 파서 (순수 함수, 한·영 Windows)
     live.py            실제 측정 (Windows). PingStream, 느린 프로브, 트래픽
@@ -142,13 +144,15 @@ netdiag/
     widgets/           카드·배지·아이콘, 판정 배너, 구간 4칸, 그래프(pyqtgraph), 숫자 카드, 설명, 판정 기록
     capture.py         --capture: 정해진 흐름을 자동으로 돌리며 화면 저장 (docs/screenshots)
   tools/report.py      보고서용 표: 1차/2차 나눠서 실시간·재생(개인/고정) 정확도, 시나리오별, 정상 오탐률, 혼동 행렬 → md + csv
+                       (2차인데 기준과 다른 Wi-Fi 세션은 제외, Wi-Fi 바뀜·시계 점프 세션 표시)
+  tools/backup.py      backup --to <폴더>: SQLite 백업 API 로 날짜 붙은 DB 사본 (WAL 내용 포함, 무결성 검사)
 tests/                 pytest (slow 마커 = 실제 시간 통합 테스트 약 1분)
 config/thresholds.json 판정 기준값, 일반 기준값, LLM 설정
 plans/*.json           실험 계획 (steps: scenario, expected, sec, instruction, accept, repro). home_basic, hotspot, home_congestion
 ```
 
 ## DB (storage/schema.sql)
-baselines(ext_target) · sessions(kind=baseline|diagnosis, config_json, gw_ping_ok, ext_ping_ok, ext_target, note) · ping_results(응답 하나하나) · slow_samples(5초) · traffic_samples(1초) · baseline_stats · window_results(5초 판정, 비교표 JSON) · events(type=verdict_change|user_mark|network_change|clock_jump + LLM 요청/응답) · ground_truth(실험 정답 라벨, accept_json=허용 판정 목록, repro=상황 재현 여부·repro_note=근거). window_results.detail_json=원판정 상세.
+baselines(ext_target) · sessions(kind=baseline|diagnosis, config_json, gw_ping_ok, ext_ping_ok, ext_target, note) · ping_results(응답 하나하나) · slow_samples(5초) · traffic_samples(1초) · baseline_stats · window_results(5초 판정, 비교표 JSON) · events(type=verdict_change|user_mark|network_change|clock_jump + LLM 요청/응답, llm_error=실패 이유) · ground_truth(실험 정답 라벨, accept_json=허용 판정 목록, repro=상황 재현 여부·repro_note=근거). window_results.detail_json=원판정 상세.
 시간은 DB 에서 epoch 밀리초 정수, 파이썬에서는 초(float). 변환은 `storage/db.py` 의 `ms()`, `sec()` 에서만.
 
 ## 실행
@@ -173,7 +177,9 @@ python -m netdiag report                                  # reports/ 에 report.
 # 화면 (PySide6 + pyqtgraph)
 python -m netdiag ui                       # 실제 측정
 python -m netdiag ui --sim                 # 시뮬레이션 (진단 화면 위쪽에서 상황 바꾸기)
-python -m netdiag --config scratch/fast_config.json ui --sim --baseline-sec 60 --capture docs/screenshots  # 흐름 확인 + 캡처
+python -m netdiag --config config/demo_fast.json ui --sim --baseline-sec 60 --capture docs/screenshots  # 흐름 확인 + 캡처
+                                          # demo_fast.json 은 thresholds.json 을 "_base" 로 이어받고 시간 값만 줄임 (실험용 아님)
+python -m netdiag backup --to E:/netdiag_backup   # DB 사본 (측정 중이어도 됨). USB·클라우드 폴더로 자주
 
 # 시뮬레이션 (어느 OS 든)
 python -m netdiag baseline --place 테스트 --sim
@@ -189,7 +195,10 @@ LLM: 환경변수 `ANTHROPIC_API_KEY` 가 있으면 사용, 없으면 기본 문
 - 새 지표를 추가할 때 함께 고칠 곳: `stats.METRICS`, `window_stats`, `thresholds.json`, `rules.py`(+`METRIC_KO`, `METRIC_UNIT`, 맥락 지표면 `CONTEXT_METRICS`/`CONTEXT_FLAGS`). 설명에만 쓰면 `stats.INFO_METRICS`, `sim.PROFILES`, 테스트.
 - 판정 기준 숫자를 코드에 하드코딩하지 말고 `thresholds.json` 에.
 - 프로브는 실패해도 예외로 죽지 않고 None/실패 값을 낸다.
-- 스레드끼리는 큐로만 주고받는다. DB 쓰기는 Engine 스레드에서만.
+- 스레드끼리는 큐로만 주고받는다 (측정 → Engine, Engine → 화면은 `Engine.events`).
+- DB 는 `Storage` 하나(연결 하나 + lock)로만 쓴다. 잠금이 쓰기를 한 번에 하나씩으로 만든다. 측정값·판정은 Engine 스레드가
+  쓰고, 세션 만들기·정답 라벨·LLM 응답·비정상 종료 정리는 명령을 부른 스레드나 설명 스레드에서도 `Storage` 를 거쳐 쓴다.
+  `Storage` 밖에서 sqlite 에 직접 쓰지 않는다 (backup·확인 스크립트는 읽기 전용으로 연다).
 - 변경 후 `python -m pytest -m "not slow"` 와 `python -m netdiag demo` 가 통과해야 한다.
 
 ## 진행 상황
@@ -215,9 +224,9 @@ LLM: 환경변수 `ANTHROPIC_API_KEY` 가 있으면 사용, 없으면 기본 문
 - [x] 외부 ping 차단 시 1.1.1.1 대체: 처음 15개 연속 실패 + TCP 성공이면 세션당 한 번 교체, 막힌 대상의 손실은 버리고
       `ProbeNote` → `sessions.note` 에 기록 (`live.py` 상단 설명, `tests/test_live_fallback.py`)
   - [x] 기준과 진단의 외부 ping 대상 일치 (설계 결정 14). 기존 DB 는 `Storage._migrate()` 가 ALTER TABLE 로 칸 추가
-- [ ] 실제 진단 관찰 (2026-11-14 새벽, 집, 세션 4)
+- [x] 실제 진단 관찰 (2026-11-14 새벽, 집, 세션 4)
   - [x] 다운로드 약 65Mbps 에도 RTT 그대로(빠른 회선) → '복합·불확실'로 오판 → 배경 트래픽만 높으면 정상으로 수정
-  - [ ] '내 트래픽 포화' 재현: 다운로드로는 회선이 안 참. 다음에 큰 파일 업로드로
+  - [x] '내 트래픽 포화' 재현: 집 회선은 다운로드·업로드로도 안 참(재현 실패로 기록) → 핫스팟 대용량 다운로드로 재현 (세션 8·19·20)
   - [x] 공유기에서 멀어지기: 신호 % 50~60(≈ -70)까지 내려갔지만 RTT 정상 → 정상 + 신호 약함 경고가 맞는 답 (실험 1차)
 - [x] **LLM 설명 실제 호출 확인** (2026-11-15, claude-haiku-5-5): `temperature: 0` 을 보내면 400(기본값이 아닌 sampling 값 거부)
       → 설명이 늘 기본 문구였음. temperature 제거, `effort: low`, `max_tokens` 2000(생각도 이 안에서 씀), `stop_reason`
@@ -271,6 +280,9 @@ LLM: 환경변수 `ANTHROPIC_API_KEY` 가 있으면 사용, 없으면 기본 문
   - [ ] 휴대폰 핫스팟 2~3회 반복 (휴대폰 회선은 통제하지 않은 지연이 잦음)
   - [ ] 학교 도서관: 기준 측정 → `home_basic` 과 같은 실험 (두 번째 장소, 개인 기준 vs 고정 기준)
 - [x] 조정 끝 → 동결, `git tag config-v1` (2026-11-14, 커밋 96d1bfc)
+- [x] **비정상 종료 정리** (2026-11-15): 파이썬을 강제 종료하면 `ping -t` 자식이 남는 것 확인 → Job Object(`proc_guard.py`)로
+      같이 끝나게 함 (강제 종료 실험으로 확인, 이름으로 ping.exe 를 죽이지 않음). 측정 중 꺼져 'running' 으로 남은 세션은
+      Engine 시작 때 'aborted' + 메모 '비정상 종료' (마지막 측정이 2분 넘게 지난 것만, 측정값·라벨은 그대로). 세션 28 정리됨
 - [ ] **실험 2차 (config-v1, `--phase 2` 로만)** → `python -m netdiag report` 로 최종 표
   - 먼저: 집과 핫스팟
     - [x] 집 `home_basic` — 2026-11-14 저녁, 세션 15·16 (커밋 62024dd 동결 확인 통과, 기준 `집-오후-주말`:

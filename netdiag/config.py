@@ -10,9 +10,23 @@ DEFAULT_DB_PATH = os.path.join(ROOT, "data", "netdiag.db")
 
 
 def load_config(path=None):
-    with open(path or DEFAULT_CONFIG_PATH, encoding="utf-8") as f:
+    """설정 파일을 읽는다. "_base" 가 있으면 그 파일(같은 폴더 기준 상대 경로)을 먼저 읽고 이 파일의 값으로 덮어쓴다
+    (dict 는 안쪽까지 합침). 예: config/demo_fast.json 은 thresholds.json 에서 시간 관련 값만 줄인다.
+    세션에는 합쳐진 결과가 sessions.config_json 으로 저장되므로 재현에는 영향 없음."""
+    path = path or DEFAULT_CONFIG_PATH
+    with open(path, encoding="utf-8") as f:
         cfg = json.load(f)
+    base = cfg.pop("_base", None)
+    if base:
+        cfg = _merge(load_config(os.path.join(os.path.dirname(os.path.abspath(path)), base)), cfg)
     return cfg
+
+
+def _merge(base, over):
+    out = dict(base)
+    for k, v in over.items():
+        out[k] = _merge(out[k], v) if isinstance(v, dict) and isinstance(out.get(k), dict) else v
+    return out
 
 
 def clone(cfg):

@@ -1,0 +1,10 @@
+{
+  "_comment": "화면 흐름 확인·캡처용 빠른 설정 (--config config/demo_fast.json ui --sim --baseline-sec 60 --capture ...). thresholds.json 을 이어받고 시간 관련 값만 줄인다. 실험에는 쓰지 않는다.",
+  "_base": "thresholds.json",
+  "window_sec": 20,
+  "step_sec": 2,
+  "hysteresis_n": 3,
+  "warmup_sec": 20,
+  "baseline": {"duration_sec": 90, "min_windows": 10},
+  "llm": {"provider": "none"}
+}

@@ -23,6 +23,7 @@ class MainWindow(QMainWindow):
         dur = controller.baseline_duration()
         self.first = FirstRunScreen(dur)
         self.home = HomeScreen(dur)
+        T.configure(controller.cfg)
         self.base_run = BaselineRunScreen(controller.cfg.get("rssi_source", "signal_pct"))
         self.diag = DiagnosisScreen(controller.cfg, sim_scenarios)
         self.stack = QStackedWidget()
