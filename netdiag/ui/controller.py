@@ -70,7 +70,7 @@ class AppController(QObject):
             self.toast.emit("Wi-Fi 가 바뀌어서 판정을 처음부터 다시 시작해요.", "warn")
         elif t == "clock_jump" and not in_baseline:
             self.toast.emit("절전에서 깨어나서 판정을 처음부터 다시 시작해요.", "warn")
-        elif t == "probe_note":
+        elif t in ("probe_note", "notice"):
             self.toast.emit(d.get("message", ""), "info")
 
     def _bg(self, fn, on_done, on_error):

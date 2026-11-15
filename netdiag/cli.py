@@ -51,6 +51,8 @@ def _probe_factory(args):
     if sys.platform != "win32":
         sys.exit("실제 측정은 Windows 에서만 돼요. 다른 환경에서는 --sim 을 붙여 주세요.")
     from netdiag.probes.live import LiveProbeSet
+    from netdiag.proc_guard import kill_children_on_exit
+    kill_children_on_exit()          # 강제 종료돼도 ping -t 자식이 남지 않게 (이 프로그램이 만든 자식만)
     return LiveProbeSet
 
 
@@ -86,7 +88,7 @@ def _print_event(ev):
         print("=" * 70)
     elif t == "explanation":
         print(f"\n[설명{'' if d['ok'] else ' · 기본 문구'}] {d['text']}\n")
-    elif t == "probe_note":
+    elif t in ("probe_note", "notice"):
         print(f"\n[{_hms()}] ※ {d['message']}")
     elif t in ("network_change", "clock_jump", "error"):
         print(f"\n! {t}: {d}")

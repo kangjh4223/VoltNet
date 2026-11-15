@@ -16,6 +16,7 @@ Engine 은 화면을 직접 건드리지 않는다 (측정 스레드에서 UI �
   clock_jump         절전 복귀 등
   stopped            data: kind, session_id
   error              data: message
+  notice             알림 문구. data: message (예: 시작할 때 지난번 비정상 종료 세션을 정리함)
   network_info       request_network_info() 결과. data: info(NetworkInfo 또는 None), wifi(dict 또는 None),
                      from_session(측정 중이라 세션 정보를 돌려줌), error
 
@@ -60,6 +61,11 @@ class Engine:
         self._open_label = None
         self.current_verdict = None
         self.verdict_since = None          # 지금 판정이 확정된 시각 (화면의 '…째 지속')
+        # 지난번에 측정 중 프로그램이 꺼져 'running' 으로 남은 세션 정리 (측정값·라벨은 그대로)
+        self.recovered = storage.abort_stale_sessions()
+        if self.recovered:
+            ids = ", ".join(str(r[0]) for r in self.recovered)
+            self._emit("notice", message=f"지난번에 측정 중 프로그램이 꺼진 기록을 '중단'으로 정리했어요 (세션 {ids}).")
 
     # ------------------------------------------------------------------ 명령
     def start_baseline(self, place, confirm_replace=False, duration_sec=None):

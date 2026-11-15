@@ -161,6 +161,33 @@ class Storage:
             return self._all("SELECT * FROM sessions WHERE kind=? ORDER BY id DESC", (kind,))
         return self._all("SELECT * FROM sessions ORDER BY id DESC")
 
+    def abort_stale_sessions(self, now=None, idle_sec=120.0):
+        """측정 중에 프로그램이 꺼져서 'running' 으로 남은 세션을 'aborted' 로 정리한다 (시작할 때 부름).
+
+        마지막 측정값(없으면 시작 시각)이 idle_sec 보다 오래된 세션만 정리한다. 측정 중인 세션은 5초마다
+        저장하므로, 다른 창에서 지금 측정 중인 세션을 건드리지 않는다. 측정값·정답 라벨은 지우지 않는다.
+        끝난 시각은 마지막 측정 시각으로 둔다. 정리한 세션 목록 [(id, kind, 마지막 측정 시각 초)] 을 돌려준다.
+        """
+        now = time.time() if now is None else now
+        rows = self._all("""SELECT s.id, s.kind, s.started_at, MAX(
+                                   COALESCE((SELECT MAX(ts) FROM ping_results WHERE session_id = s.id), 0),
+                                   COALESCE((SELECT MAX(ts) FROM slow_samples WHERE session_id = s.id), 0),
+                                   COALESCE((SELECT MAX(ts) FROM traffic_samples WHERE session_id = s.id), 0)) AS last
+                            FROM sessions s WHERE s.status = 'running'""")
+        done = []
+        for r in rows:
+            r["last"] = r["last"] or r["started_at"]
+            last = sec(r["last"])
+            if now - last < idle_sec:
+                continue
+            note = (f"비정상 종료: 측정 중에 프로그램이 꺼짐 (마지막 측정 "
+                    f"{time.strftime('%m/%d %H:%M:%S', time.localtime(last))}). 다음 실행 때 정리")
+            self.append_session_note(r["id"], note)
+            self._q("UPDATE sessions SET status='aborted', ended_at=? WHERE id=? AND status='running'",
+                    (r["last"], r["id"]))
+            done.append((r["id"], r["kind"], last))
+        return done
+
     # ---------- 측정값 ----------
     def insert_items(self, session_id, items):
         pings, slows, traffic = [], [], []
