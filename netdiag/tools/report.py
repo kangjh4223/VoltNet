@@ -12,6 +12,7 @@ import os
 from collections import defaultdict
 
 from netdiag.analysis.reproduction import NOT_REPRODUCED
+from netdiag.analysis.rules import METRIC_KO, METRIC_UNIT
 from netdiag.tools.experiment import live_accuracy_rows, session_phase
 from netdiag.tools.replay import replay_session
 
@@ -52,6 +53,46 @@ def session_check(storage, s):
     return excluded, flags
 
 
+GAP_RATIO = 1.5          # 개인 기준 평소 범위(p90)가 일반 기준값과 이만큼 이상 다르면 요약에 적음 (설명용, 판정과 무관)
+
+
+def baseline_gaps(storage, s, cfg):
+    """세션이 비교한 기준(개인)의 평소 범위(p90)가 일반 기준값(고정)과 크게 다른 지표와, 그래서 달라진 '나쁨' 경계.
+    -> [(지표 이름, 개인 p90, 개인 경계, 고정 p90, 고정 경계, 단위)]. 개인 vs 고정 차이가 왜 났는지 읽는 데 쓴다.
+    배수 방식(ratio) 지표만 본다: 경계 = max(p90 x ratio, p90 + abs) (analysis/status.py 와 같은 식, 설명용).
+    손실률처럼 차이 방식인 지표는 평소값이 0~2% 라 배수 비교가 의미 없어서 뺀다."""
+    if not s.get("baseline_id"):
+        return []
+    mine = storage.get_baseline_stats(s["baseline_id"])
+    out = []
+    for m, d in cfg.get("default_baseline", {}).items():
+        rule = cfg.get("metrics", {}).get(m, {})
+        if m.startswith("_") or m not in mine or rule.get("mode", "ratio") != "ratio":
+            continue
+        p, f = mine[m].get("p90"), d.get("p90")
+        if p is None or not f or p <= 0 or max(p / f, f / p) < GAP_RATIO:
+            continue
+        bad = rule["bad"]
+        edge = (lambda v: round(max(v * bad["ratio"], v + bad["abs"]), 1))
+        out.append((METRIC_KO.get(m, m), round(p, 1), edge(p), f, edge(f), METRIC_UNIT.get(m, "")))
+    return out
+
+
+def personal_vs_fixed(summary):
+    """개인 기준과 고정 기준의 재생 결과가 다른 단계 (실험 조건 위반·재현 실패 단계는 뺌)."""
+    out = []
+    for phase, d in summary.items():
+        for r in d["rows"]:
+            if r["repro"] == NOT_REPRODUCED or r["personal_c"] == r["fixed_c"]:
+                continue
+            out.append({**r, "phase": phase})
+    return out
+
+
+def _top(confusion, n=3):
+    return ", ".join(f"{k} {v}" for k, v in sorted(confusion.items(), key=lambda kv: -kv[1])[:n]) or "-"
+
+
 def collect(storage, cfg, settle_sec=0, sessions=None):
     """-> 단계 행 목록 [{phase, session, plan, scenario, expected, accept, repro, repro_note,
                       live_w, live_c, personal_w, personal_c, fixed_w, fixed_c, personal_confusion,
@@ -64,6 +105,7 @@ def collect(storage, cfg, settle_sec=0, sessions=None):
         if not storage.get_labels(sid):
             continue
         excluded, flags = session_check(storage, s)
+        gaps = baseline_gaps(storage, s, cfg)
         by_mode = {"live": live_accuracy_rows(storage, sid, settle_sec),
                    "personal": replay_session(storage, sid, cfg, "personal", settle_sec)[1],
                    "fixed": replay_session(storage, sid, cfg, "fixed", settle_sec)[1]}
@@ -71,7 +113,8 @@ def collect(storage, cfg, settle_sec=0, sessions=None):
             row = {"phase": session_phase(s.get("note")), "session": sid, "plan": _plan_name(s.get("note")),
                    "scenario": base["scenario"], "expected": base["expected"], "accept": base["accept"],
                    "repro": base["repro"], "repro_note": base["repro_note"],
-                   "personal_confusion": base["confusion"], "excluded": excluded, "flags": flags}
+                   "personal_confusion": base["confusion"], "fixed_confusion": by_mode["fixed"][i]["confusion"],
+                   "excluded": excluded, "flags": flags, "baseline_gap": gaps}
             for m in MODES:
                 r = by_mode[m][i]
                 row[f"{m}_w"], row[f"{m}_c"] = r["windows"], r["correct"]
@@ -123,6 +166,7 @@ def to_markdown(summary, settle_sec):
              "- 정답은 허용 판정 목록 기준(예: '신호 약함 / 정상+weak_signal'). 재생은 지금 설정(thresholds.json)으로 다시 판정한 결과.",
              "- **보고 기준**: 1차는 규칙 변경 전 실시간 판정이 섞여 있어 **재생 결과**를 기준으로 보고, "
              "2차는 동결 버전(config-v1)으로 돌렸으므로 **실시간 결과**로 본다.", ""]
+    lines += _diff_section(summary)
     for phase, d in summary.items():
         lines += [f"## {PHASE_KO[phase]} — 세션 {', '.join(map(str, d['sessions']))}", ""]
         if d.get("excluded"):
@@ -155,6 +199,35 @@ def to_markdown(summary, settle_sec):
             lines += ["", "재현 실패 단계:"] + [f"- 세션 {r['session']} {r['scenario']}: {r['repro_note']}" for r in d["repro_fail"]]
         lines.append("")
     return "\n".join(lines)
+
+
+def _diff_section(summary):
+    """맨 위 요약: 개인 기준 vs 고정 기준 결과가 갈린 곳 (어디서, 무엇이 달랐는지)."""
+    diffs = personal_vs_fixed(summary)
+    lines = ["## 개인 기준 vs 고정 기준: 결과가 갈린 곳", ""]
+    if not diffs:
+        return lines + ["두 방식의 재생 결과가 다른 단계가 없어요.", ""]
+    for phase in sorted({r["phase"] for r in diffs}):
+        t = summary[phase]["total"]
+        lines.append(f"- **{PHASE_KO[phase]}** 전체: 개인 {_acc(*t['personal'])} ({t['personal'][0]}/{t['personal'][1]}) "
+                     f"vs 고정 {_acc(*t['fixed'])} ({t['fixed'][0]}/{t['fixed'][1]})")
+    lines += ["", "| 차수 | 세션 | 실험 | 단계 | 정답 | 개인 기준 | 고정 기준 | 고정 기준이 내린 판정 |",
+              "|---|---:|---|---|---|---:|---:|---|"]
+    for r in diffs:
+        lines.append(f"| {r['phase']}차 | {r['session']} | {r['plan']} | {r['scenario']} | {_accept_txt(r)} | "
+                     f"{_acc(r['personal_c'], r['personal_w'])} ({r['personal_c']}/{r['personal_w']}) | "
+                     f"{_acc(r['fixed_c'], r['fixed_w'])} ({r['fixed_c']}/{r['fixed_w']}) | {_top(r['fixed_confusion'])} |")
+    lines += ["", f"세션별로 평소 범위(기준 p90)가 일반 기준값과 {GAP_RATIO}배 이상 다른 지표와 '나쁨' 경계 "
+                  "(개인 기준 ↔ 고정 기준. 경계 = max(p90 x 배수, p90 + 최소 차이)):"]
+    seen = set()
+    for r in diffs:
+        if r["session"] in seen:
+            continue
+        seen.add(r["session"])
+        g = "; ".join(f"{name} 평소 {p}{u}(나쁨 경계 {pe}{u}) ↔ 일반 {f}{u}(경계 {fe}{u})"
+                      for name, p, pe, f, fe, u in r["baseline_gap"]) or "큰 차이 없음"
+        lines.append(f"- 세션 {r['session']}: {g}")
+    return lines + [""]
 
 
 def write_report(storage, cfg, out_dir, settle_sec=0, sessions=None):

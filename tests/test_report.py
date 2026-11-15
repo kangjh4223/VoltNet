@@ -172,3 +172,42 @@ def test_phase2_refuses_without_matching_baseline(monkeypatch, tmp_path):
         cli.main(["--db", db, "experiment", "--plan", str(plan), "--sim", "--phase", "2",
                   "--baseline", "핫스팟-오후-주말"])
     assert st.list_sessions("diagnosis") == []                           # 세션을 만들지 않음
+
+
+# ---------------------------------------------------------------- 개인 기준 vs 고정 기준 요약 (맨 위)
+def _row(phase, sid, sc, pc, fc, w=9, repro=None, fixed_conf=None, gap=()):
+    return {"phase": phase, "session": sid, "plan": "hotspot", "scenario": sc, "expected": "정상", "accept": ["정상"],
+            "repro": repro, "repro_note": "", "personal_confusion": {"정상": pc}, "fixed_confusion": fixed_conf or {},
+            "live_w": w, "live_c": pc, "personal_w": w, "personal_c": pc, "fixed_w": w, "fixed_c": fc,
+            "excluded": None, "flags": [], "baseline_gap": list(gap)}
+
+
+def test_personal_vs_fixed_summary_at_top():
+    from netdiag.analysis.reproduction import NOT_REPRODUCED
+    from netdiag.tools.report import personal_vs_fixed
+    gap = [("외부 RTT(p90)", 136.8, 205.2, 70, 105.0, "ms")]
+    rows = [_row(2, 19, "normal", 9, 0, fixed_conf={"회선(통신사) 문제": 9}, gap=gap),
+            _row(2, 16, "normal", 9, 9),                                         # 같으면 안 나옴
+            _row(2, 16, "upload", 5, 0, repro=NOT_REPRODUCED)]                   # 재현 실패는 안 나옴
+    summary = summarize(rows)
+    diffs = personal_vs_fixed(summary)
+    assert [(r["session"], r["scenario"]) for r in diffs] == [(19, "normal")]
+    md = to_markdown(summary, 75)
+    top = md.index("## 개인 기준 vs 고정 기준: 결과가 갈린 곳")
+    assert top < md.index("## 2차 (동결 버전)")
+    assert "| 2차 | 19 | hotspot | normal | 정상 | 100% (9/9) | 0% (0/9) | 회선(통신사) 문제 9 |" in md
+    assert "- 세션 19: 외부 RTT(p90) 평소 136.8ms(나쁨 경계 205.2ms) ↔ 일반 70ms(경계 105.0ms)" in md
+    assert "두 방식의 재생 결과가 다른 단계가 없어요." in to_markdown(summarize([_row(2, 16, "normal", 9, 9)]), 75)
+
+
+def test_baseline_gaps_uses_ratio_metrics_and_status_formula(two_phase_db):
+    from netdiag.tools.report import baseline_gaps
+    st, s1, _ = two_phase_db
+    s = st.get_session(s1)
+    bid = s["baseline_id"]
+    st._q("UPDATE baseline_stats SET p90=8 WHERE baseline_id=? AND metric='gw_rtt_p90'", (bid,))
+    st._q("UPDATE baseline_stats SET p90=1.7 WHERE baseline_id=? AND metric='gw_loss_pct'", (bid,))
+    gaps = {g[0]: g for g in baseline_gaps(st, s, CFG)}
+    assert gaps["공유기 RTT(p90)"] == ("공유기 RTT(p90)", 8.0, 18.0, 15, 30.0, "ms")   # max(8x2, 8+10) ↔ max(15x2, 15+10)
+    assert "공유기 손실률" not in gaps                                                  # 차이 방식 지표는 안 봄
+    assert baseline_gaps(st, {**s, "baseline_id": None}, CFG) == []
