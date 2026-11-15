@@ -1,6 +1,6 @@
 """② 시작 화면 (기준이 있을 때): 진단 시작 / 새 기준 측정 / 저장된 기준 표."""
 from PySide6.QtCore import Signal
-from PySide6.QtWidgets import QGridLayout, QHBoxLayout, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QComboBox, QGridLayout, QHBoxLayout, QVBoxLayout, QWidget
 
 from netdiag.ui import text as T
 from netdiag.ui import theme
@@ -46,17 +46,26 @@ class HomeScreen(QWidget):
         self.diag_desc = label("", "muted", wrap=True, rich=True)
         c1.lay.addWidget(self.diag_desc)
         c1.lay.addStretch(1)
+        crow = QHBoxLayout()
+        crow.addWidget(label("비교 기준", "muted"))
+        self.combo = QComboBox()                 # 자동으로 고른 기준이 기본, 바꿀 수 있음
+        self.combo.setMinimumWidth(300)
+        self.combo.activated.connect(self._picked)
+        crow.addWidget(self.combo, 1)
+        c1.lay.addLayout(crow)
+        self.picked = None                       # 사용자가 드롭다운에서 직접 고른 기준 이름
         r1 = QHBoxLayout()
         self.diag_btn = button("진단 시작", "primary")
         self.diag_btn.setMinimumHeight(56)
-        self.diag_btn.clicked.connect(lambda: self.startDiagnosis.emit(None))
+        self.diag_btn.clicked.connect(lambda: self.startDiagnosis.emit(self.combo.currentData()))
         r1.addWidget(self.diag_btn)
         r1.addStretch(1)
         c1.lay.addLayout(r1)
         c2 = Card(margins=(36, 32, 36, 32), spacing=14)
         c2.lay.addWidget(label("새 기준 측정", "h2"))
-        c2.lay.addWidget(label("새로운 장소에 왔거나, 같은 장소의 기준을 새로 만들고 싶을 때 써요. 같은 이름으로 측정하면 "
-                               "측정이 끝난 뒤 이전 기록은 삭제되고 새 기준으로 바뀌어요.", "muted", wrap=True))
+        c2.lay.addWidget(label("새로운 장소에 왔거나, 같은 장소의 기준을 새로 만들고 싶을 때 써요. 이름은 자유롭게 정할 수 "
+                               "있어요. 같은 이름으로 측정하면 측정이 끝난 뒤 이전 기록은 삭제되고 새 기준으로 바뀌어요 "
+                               "(실험에 쓰인 기준은 바뀌지 않아요).", "muted", wrap=True))
         c2.lay.addStretch(1)
         r2 = QHBoxLayout()
         self.base_btn = button(f"기준 측정   {T.clock(duration_sec)}", "secondary")
@@ -107,12 +116,33 @@ class HomeScreen(QWidget):
         else:
             self.diag_desc.setText("인터넷이 느리거나 끊긴다고 느껴질 때 눌러 주세요. 이 네트워크의 기준이 없어서 "
                                    "<b>일반 기준값</b>과 비교해요 (정확도가 낮아요).")
+        self._fill_combo(VM.baseline_choices(overview, self.match_name, info.ssid if info else None))
         self._fill_table(VM.baseline_rows(overview, self.match_name))
         if recent:
             self.recent.setText(f"최근 진단: {T.stamp(recent['started_at'])} · {recent['place'] or '-'} · "
                                 f"{recent['verdict'] or '판정 없음'}")
         else:
             self.recent.setText("")
+
+    def _fill_combo(self, choices):
+        """(표시 문구, 기준 이름 또는 None) 목록. 직접 고른 기준이 아직 있으면 그대로, 아니면 자동 선택."""
+        keep = self.picked if any(n == self.picked for _, n in choices) else None
+        self.combo.blockSignals(True)
+        self.combo.clear()
+        for text, name in choices:
+            self.combo.addItem(text, name)
+        target = keep if keep is not None else self.match_name
+        for i in range(self.combo.count()):
+            if self.combo.itemData(i) == target:
+                self.combo.setCurrentIndex(i)
+        self.combo.blockSignals(False)
+
+    def _picked(self, i):
+        name = self.combo.itemData(i)
+        self.picked = name if name != self.match_name else None
+        self.diag_desc.setText(f"인터넷이 느리거나 끊긴다고 느껴질 때 눌러 주세요. <b>{name}</b> 기준과 실시간으로 비교해서 "
+                               f"어느 구간이 문제인지 알려드려요." if name else
+                               "인터넷이 느리거나 끊긴다고 느껴질 때 눌러 주세요. <b>일반 기준값</b>과 비교해요 (정확도가 낮아요).")
 
     def _fill_table(self, rows):
         while self.grid.count():
@@ -126,7 +156,8 @@ class HomeScreen(QWidget):
         for r, row in enumerate(rows, start=1):
             bg = theme.BLUE_SOFT if row["current"] else theme.CARD
             name = row["name"] + ("   <span style='color:#1F5FD1; font-size:12px; font-weight:700'>현재 위치</span>"
-                                  if row["current"] else "")
+                                  if row["current"] else "") + \
+                (f"   <span style='color:{theme.MUTED}; font-size:12px'>실험에 쓰임</span>" if row.get("locked") else "")
             cells = [label(name, rich=True), label(row["measured"], "mono"), label(row["usual"], "mono"),
                      label(row["wifi"], "muted")]
             for c, w in enumerate(cells):

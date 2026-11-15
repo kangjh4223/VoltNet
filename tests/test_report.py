@@ -56,7 +56,8 @@ def test_phase2_refuses_when_frozen_files_changed(monkeypatch, tmp_path, capsys)
     plan = tmp_path / "p.json"
     plan.write_text('{"steps": [{"scenario": "n", "expected": "정상", "sec": 1}]}', encoding="utf-8")
     with pytest.raises(SystemExit, match="시작하지 않았어요"):
-        cli.main(["--db", str(tmp_path / "t.db"), "experiment", "--plan", str(plan), "--sim", "--phase", "2"])
+        cli.main(["--db", str(tmp_path / "t.db"), "experiment", "--plan", str(plan), "--sim", "--phase", "2",
+                  "--baseline", "집"])
     assert "동결된 버전으로만" in capsys.readouterr().out
 
 
@@ -158,19 +159,21 @@ def test_phase2_condition():
     assert phase2_condition({"name": "x", "ssid": None}, "Home") is None   # 기준의 Wi-Fi 를 모르면 막지 않음
 
 
-def test_phase2_refuses_without_matching_baseline(monkeypatch, tmp_path):
+def test_phase2_requires_baseline_name_and_same_wifi(monkeypatch, tmp_path):
     import netdiag.tools.experiment as ex
     monkeypatch.setattr(ex, "freeze_status", lambda tag: (True, "abc1234", "같아요"))
     plan = tmp_path / "p.json"
     plan.write_text('{"steps": [{"scenario": "n", "expected": "정상", "sec": 1}]}', encoding="utf-8")
     db = str(tmp_path / "t.db")
-    with pytest.raises(SystemExit, match="2차 실험을 시작하지 않았어요: .*기준이 없어요"):
-        cli.main(["--db", db, "experiment", "--plan", str(plan), "--sim", "--phase", "2"])
+    run = ["--db", db, "experiment", "--plan", str(plan), "--sim", "--phase", "2"]
+    with pytest.raises(SystemExit, match="비교 기준을 직접 정해야 해요: --baseline"):
+        cli.main(run)                                                   # 2차는 자동 선택 안 함
+    with pytest.raises(SystemExit, match="‘없는기준’ 이라는 기준이 없어요"):
+        cli.main(run + ["--baseline", "없는기준"])
     st = Storage(db)
     st.save_baseline("핫스팟-오후-주말", "핫스팟", "오후", "주말", "iPhone", None, {}, {"gw": True, "ext": True})
     with pytest.raises(SystemExit, match=r"다른 Wi-Fi\(iPhone\)"):
-        cli.main(["--db", db, "experiment", "--plan", str(plan), "--sim", "--phase", "2",
-                  "--baseline", "핫스팟-오후-주말"])
+        cli.main(run + ["--baseline", "핫스팟-오후-주말"])
     assert st.list_sessions("diagnosis") == []                           # 세션을 만들지 않음
 
 

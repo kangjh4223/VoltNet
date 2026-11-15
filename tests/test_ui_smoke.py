@@ -47,8 +47,44 @@ def test_first_run_then_network_info(app):
     eng, ctl, win = _window(app)
     assert win.stack.currentWidget() is win.first
     assert _pump(app, 3, lambda: "SIM_WiFi" in win.first.net_box.text())
-    win.first.place.setText("도서관")
-    assert "도서관-" in win.first.name_lb.text()
+    from netdiag.config import time_slot
+    slot = time_slot(time.time())
+    assert win.first.name_edit.text() == f"새 장소 {slot}"              # 기준이 없으면 '새 장소 + 시간대' 추천
+    assert win.first.name_edit.selectedText() == win.first.name_edit.text()   # 전체 선택: 바로 타이핑해서 바꿈
+    win.first.name_edit.setText("도서관 저녁")
+    win.first.name_edit.textEdited.emit("도서관 저녁")
+    win._suggest_name()
+    assert win.first.name_edit.text() == "도서관 저녁"                   # 직접 고친 뒤에는 추천으로 덮어쓰지 않음
+    names = []
+    win.first.startBaseline.connect(names.append)
+    win.first.name_edit.setText("  도서관 저녁  ")
+    win.first._start()
+    assert names == ["도서관 저녁"]                                      # 앞뒤 공백만 정리
+    win.close()
+
+
+def test_home_combo_defaults_to_auto_and_can_change(app):
+    from netdiag.models import NetworkInfo
+    eng, ctl, win = _window(app)
+    h = win.home
+    ov = [{"name": "집 오후", "ssid": "Home", "measured_at": time.time(), "time_slot": "오후", "stats": {}},
+          {"name": "집 저녁", "ssid": "Home", "measured_at": time.time() - 9000, "time_slot": "저녁", "stats": {}},
+          {"name": "카페", "ssid": "Cafe", "measured_at": time.time(), "time_slot": "오전", "stats": {}}]
+    match = {"baseline": {"name": "집 오후", "measured_at": time.time() * 1000, "time_slot": "오후"}, "exact": True}
+    h.refresh(ov, match, NetworkInfo(ssid="Home"), None, None)
+    assert h.combo.currentData() == "집 오후" and "자동" in h.combo.currentText()
+    assert [h.combo.itemData(i) for i in range(h.combo.count())] == ["집 오후", "집 저녁", "카페"]
+    assert "다른 Wi-Fi" in h.combo.itemText(2)
+    got = []
+    h.startDiagnosis.connect(got.append)
+    h.combo.setCurrentIndex(1)
+    h._picked(1)
+    h.refresh(ov, match, NetworkInfo(ssid="Home"), None, None)          # 새로 그려도 고른 것 유지
+    assert h.combo.currentData() == "집 저녁"
+    h.diag_btn.click()
+    assert got == ["집 저녁"]
+    h.refresh(ov, {"baseline": None, "exact": False}, NetworkInfo(ssid="Other"), None, None)
+    assert h.combo.itemData(0) is None and "일반 기준값" in h.combo.itemText(0)
     win.close()
 
 

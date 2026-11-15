@@ -2,15 +2,15 @@
 
 사용 예
   python -m netdiag demo                              # Windows 없이 전체 흐름 확인 (가상 데이터, 몇 초)
-  python -m netdiag baseline --place 도서관            # 기준 측정 10분
-  python -m netdiag baseline --place 테스트 --sim --minutes 2
+  python -m netdiag baseline --name "도서관 저녁"      # 기준 측정 10분 (이름은 자유롭게)
+  python -m netdiag baseline --name 테스트 --sim --minutes 2
   python -m netdiag diagnose                          # 진단 (Wi-Fi 에 맞는 기준 자동 선택)
   python -m netdiag diagnose --sim                    # 시뮬레이션 진단
   python -m netdiag list
   python -m netdiag replay --session 3 --compare      # 개인 기준 vs 고정 기준 정확도
   python -m netdiag evaluate --session 3 --settle     # 실시간 판정 정확도 (단계 시작 후 75초 제외)
   python -m netdiag experiment --plan plans/home_basic.json   # 단계별 안내 + 정답 라벨 자동 기록
-  python -m netdiag experiment --plan plans/home_basic.json --phase 2   # 2차 (동결·같은 Wi-Fi 기준 확인)
+  python -m netdiag experiment --plan plans/home_basic.json --phase 2 --baseline "도서관 저녁"   # 2차 (기준 지정 필수)
   python -m netdiag report                            # 보고서용 표 (reports/)
   python -m netdiag recompute-baselines               # 측정 계산을 바꾼 뒤 기준 통계 다시 계산
   python -m netdiag backup --to E:/netdiag_backup     # 날짜 붙은 DB 사본
@@ -109,15 +109,20 @@ def _pump(engine, until="stopped"):
 
 
 def cmd_baseline(args):
+    from netdiag.config import baseline_name
     engine, cfg = _make_engine(args)
-    r = engine.start_baseline(args.place, confirm_replace=args.yes,
-                              duration_sec=int(args.minutes * 60) if args.minutes else None)
-    if r["needs_confirm"]:
-        ans = input(f"'{r['name']}' 기준이 이미 있어요. 새로 측정하면 이전 기록은 삭제돼요. 계속할까요? (y/N) ")
-        if ans.strip().lower() != "y":
-            return
-        r = engine.start_baseline(args.place, confirm_replace=True,
-                                  duration_sec=int(args.minutes * 60) if args.minutes else None)
+    # --name: 사용자가 정한 이름 그대로 (앞뒤 공백만 정리). --place: 예전 방식 '장소-시간대-요일' (호환용)
+    name = args.name if args.name is not None else baseline_name(args.place, time.time())
+    duration = int(args.minutes * 60) if args.minutes else None
+    try:
+        r = engine.start_baseline(name, confirm_replace=args.yes, duration_sec=duration)
+        if r["needs_confirm"]:
+            ans = input(f"'{r['name']}' 기준이 이미 있어요. 새로 측정하면 이전 기록은 삭제돼요. 계속할까요? (y/N) ")
+            if ans.strip().lower() != "y":
+                return
+            r = engine.start_baseline(name, confirm_replace=True, duration_sec=duration)
+    except ValueError as e:
+        sys.exit(str(e))
     print(f"기준 측정 시작: {r['name']} (세션 {r['session_id']})")
     print("측정하는 동안 다운로드나 영상 시청은 잠시 멈춰 주세요. Ctrl+C 로 중단.")
     try:
@@ -129,7 +134,10 @@ def cmd_baseline(args):
 
 def cmd_diagnose(args):
     engine, cfg = _make_engine(args)
-    engine.start_diagnosis(args.baseline)
+    try:
+        engine.start_diagnosis(args.baseline)
+    except ValueError as e:
+        sys.exit(str(e))
 
     def reader():
         from netdiag.probes.sim import EXPECTED
@@ -174,15 +182,18 @@ def cmd_diagnose(args):
 
 def cmd_list(args):
     st = Storage(args.db)
+    from netdiag.config import measured_label
     print("저장된 기준")
     for b in st.list_baselines():
-        when = dt.datetime.fromtimestamp(b["measured_at"] / 1000).strftime("%m/%d %H:%M") if b["measured_at"] else "-"
+        when = measured_label(b["measured_at"] / 1000 if b["measured_at"] else None, b["time_slot"])
         stats = st.get_baseline_stats(b["id"])
         gw = stats.get("gw_rtt_p90", {}).get("median")
         ext = stats.get("ext_rtt_p90", {}).get("median")
-        print(f"  {b['name']:<20} 측정 {when}  평소 공유기 {_v(gw, 'ms')} / 외부 {_v(ext, 'ms')}  "
+        used = st.experiment_sessions(b["id"])
+        print(f"  {b['name']:<20} {when}  평소 공유기 {_v(gw, 'ms')} / 외부 {_v(ext, 'ms')}  "
               f"Wi-Fi {b['ssid'] or '-'}  외부 ping {b['ext_target']}"
-              f"{'' if b['gw_ping_ok'] else '  (공유기 ping 막힘)'}")
+              f"{'' if b['gw_ping_ok'] else '  (공유기 ping 막힘)'}"
+              f"{f'  (실험 세션 {len(used)}개에 쓰임: 교체 안 됨)' if used else ''}")
     print("\n최근 세션")
     for s in st.list_sessions()[:15]:
         print(f"  #{s['id']:<4} {s['kind']:<10} {s['status']:<10} "
@@ -303,6 +314,8 @@ def cmd_experiment(args):
     if args.step_sec:
         steps = [dataclasses.replace(s, sec=args.step_sec) for s in steps]
     notes = [f"실험: {name}"]
+    if args.phase == 2 and not args.baseline:
+        sys.exit("2차 실험은 비교 기준을 직접 정해야 해요: --baseline <기준 이름> (이름은 python -m netdiag list 로 확인)")
     if args.phase == 2:
         same, commit, msg = freeze_status(FREEZE_TAG)
         notes.append(phase_note(2, FREEZE_TAG, commit))
@@ -324,7 +337,9 @@ def cmd_experiment(args):
     baseline = args.baseline
     if args.phase == 2:                 # 다른 Wi-Fi 의 기준·기준 없음은 실험 조건 위반 → 시작하지 않음
         net = engine.probe_factory().network_info()
-        b = engine.storage.get_baseline(args.baseline) if args.baseline else engine.match_baseline(net)["baseline"]
+        b = engine.storage.get_baseline(args.baseline)
+        if b is None:
+            sys.exit(f"2차 실험을 시작하지 않았어요: ‘{args.baseline}’ 이라는 기준이 없어요 (python -m netdiag list 로 확인).")
         why = phase2_condition(b, net.ssid if net else None)
         if why:
             sys.exit(f"2차 실험을 시작하지 않았어요: {why}")
@@ -338,7 +353,10 @@ def cmd_experiment(args):
     if settle:
         print(f"평가할 때 각 단계 시작 후 {fmt_duration(settle)}는 빼요 (판정이 새 상황을 따라오는 시간).")
 
-    sid = engine.start_diagnosis(baseline)
+    try:
+        sid = engine.start_diagnosis(baseline)
+    except ValueError as e:
+        sys.exit(str(e))
     engine.storage.append_session_note(sid, " / ".join(notes))
     shared = {"last": None}
     stopped = threading.Event()
@@ -478,7 +496,9 @@ def main(argv=None):
     sub = p.add_subparsers(dest="cmd", required=True)
 
     b = sub.add_parser("baseline", help="기준 측정")
-    b.add_argument("--place", required=True)
+    bn = b.add_mutually_exclusive_group(required=True)
+    bn.add_argument("--name", help='기준 이름 (자유롭게, 예: "도서관 저녁"). 시간대·요일은 측정 시각으로 자동 기록')
+    bn.add_argument("--place", help="(호환용) 장소만 주면 예전 방식 이름 '장소-시간대-요일'")
     b.add_argument("--minutes", type=float, default=None)
     b.add_argument("--yes", action="store_true", help="같은 이름 기준이 있어도 묻지 않고 교체")
     b.add_argument("--sim", nargs="?", const="normal", default=None, help="시뮬레이션 (시나리오)")
@@ -519,7 +539,7 @@ def main(argv=None):
 
     x = sub.add_parser("experiment", help="계획 파일대로 실험 (단계별 안내 + 정답 라벨 자동 기록)")
     x.add_argument("--plan", required=True, help="예: plans/home_basic.json")
-    x.add_argument("--baseline", default=None, help="비교할 기준 이름 (없으면 자동)")
+    x.add_argument("--baseline", default=None, help="비교할 기준 이름 (없으면 자동, --phase 2 에서는 꼭 지정)")
     x.add_argument("--sim", nargs="?", const="normal", default=None,
                    help="시뮬레이션 (단계의 scenario 로 상황이 자동으로 바뀜)")
     x.add_argument("--block-gw", action="store_true")

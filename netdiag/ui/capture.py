@@ -76,7 +76,7 @@ class CaptureFlow(QObject):
         yield self.sleep(1.5)
         yield "네트워크 정보", (lambda: "확인하는 중" not in w.first.net_box.text()), 20
         self.shot("01_first_run", w.first)
-        w.first.place.setText("도서관")
+        w.first.name_edit.setText("도서관 오후")
         w.first.start_btn.click()
         self.shot("02_first_run_preparing", w.first)
         yield "기준 측정 화면", (lambda: w.stack.currentWidget() is w.base_run), 30

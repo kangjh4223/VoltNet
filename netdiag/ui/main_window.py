@@ -33,7 +33,7 @@ class MainWindow(QMainWindow):
         self.toast = Toast(self)
 
         # 화면 -> 명령
-        self.first.startBaseline.connect(lambda place: self.ctl.start_baseline(place))
+        self.first.startBaseline.connect(lambda name: self.ctl.start_baseline(name))
         self.first.diagnoseWithoutBaseline.connect(lambda: self.ctl.start_diagnosis(None))
         self.first.back.connect(self.show_start)
         self.home.startDiagnosis.connect(self.ctl.start_diagnosis)
@@ -67,11 +67,17 @@ class MainWindow(QMainWindow):
             self.stack.setCurrentWidget(self.home)
         else:
             self.first.set_mode(first=True, count=0)
+            self._suggest_name()
             self.stack.setCurrentWidget(self.first)
 
     def show_new_baseline(self):
         self.first.set_mode(first=False, count=len(self.engine.baseline_overview()))
+        self._suggest_name()
         self.stack.setCurrentWidget(self.first)
+
+    def _suggest_name(self):
+        """기준 이름 입력칸에 추천 이름 ('집 오후': 같은 Wi-Fi 의 기준 장소 + 지금 시간대)."""
+        self.first.set_suggestion(self.engine.suggest_baseline_name(self.net_info)["name"])
 
     def _refresh_home(self, ov=None):
         ov = ov if ov is not None else self.engine.baseline_overview()
@@ -91,6 +97,8 @@ class MainWindow(QMainWindow):
                 self.net_info, self.wifi = d["info"], d.get("wifi")
             line = T.network_line(d.get("info"), d.get("wifi")) if d.get("info") else "Wi-Fi 연결을 확인하지 못했어요"
             self.first.set_network(line)
+            if self.stack.currentWidget() is self.first:
+                self._suggest_name()
             if self.stack.currentWidget() is self.home:
                 self._refresh_home()
         elif t == "baseline_progress":
@@ -130,10 +138,10 @@ class MainWindow(QMainWindow):
         box.exec()
         return box.clickedButton() is y
 
-    def _confirm_replace(self, place, name):
+    def _confirm_replace(self, typed, name):
         if self._ask("같은 이름의 기준", f"‘{name}’ 기준이 이미 있어요. 새로 측정하면 측정이 끝난 뒤 이전 기록은 삭제되고 "
                      f"새 기준으로 바뀌어요. 계속할까요?"):
-            self.ctl.start_baseline(place, confirm_replace=True)
+            self.ctl.start_baseline(typed, confirm_replace=True)
 
     def _stop_baseline(self):
         if self._ask("기준 측정 중단", "측정을 중단할까요? 기존 기준은 그대로 남아요.", "중단", "계속 측정"):

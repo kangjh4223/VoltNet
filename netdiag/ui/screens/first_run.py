@@ -1,10 +1,10 @@
-"""① 첫 실행 / 새 기준 측정: 장소 입력 → 기준 측정 시작."""
+"""① 첫 실행 / 새 기준 측정: 기준 이름 입력(추천 이름이 미리 채워짐) → 기준 측정 시작."""
 import time
 
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import QButtonGroup, QHBoxLayout, QLineEdit, QVBoxLayout, QWidget
 
-from netdiag.config import baseline_name, normalize_place
+from netdiag.config import normalize_name, time_slot
 from netdiag.ui import text as T
 from netdiag.ui import theme
 from netdiag.ui.widgets.common import Card, Header, WifiIcon, button, label, scroll_page
@@ -78,12 +78,14 @@ class FirstRunScreen(QWidget):
         card.lay.addSpacing(8)
         card.lay.addWidget(net)
         card.lay.addSpacing(8)
-        card.lay.addWidget(label("이곳은 어디인가요?", "h3"))
-        self.place = QLineEdit()
-        self.place.setPlaceholderText("예: 도서관, 집, 카페")
-        self.place.textChanged.connect(self._update_name)
-        self.place.returnPressed.connect(self._start)
-        card.lay.addWidget(self.place)
+        card.lay.addWidget(label("기준 이름", "h3"))
+        self.name_edit = QLineEdit()
+        self.name_edit.setPlaceholderText("예: 도서관 저녁, 집")
+        self.name_edit.textEdited.connect(self._edited)      # 사용자가 직접 고친 뒤에는 추천 이름으로 덮어쓰지 않음
+        self.name_edit.textChanged.connect(self._update_name)
+        self.name_edit.returnPressed.connect(self._start)
+        card.lay.addWidget(self.name_edit)
+        self.user_edited = False
         chips = QHBoxLayout()
         chips.setSpacing(10)
         self.chip_group = QButtonGroup(self)
@@ -91,7 +93,7 @@ class FirstRunScreen(QWidget):
         for q in QUICK:
             b = button(q, "chip")
             b.setCheckable(True)
-            b.clicked.connect(lambda _=False, q=q: self.place.setText(q))
+            b.clicked.connect(lambda _=False, q=q: self._chip(q))
             self.chip_group.addButton(b)
             chips.addWidget(b)
         chips.addStretch(1)
@@ -125,7 +127,9 @@ class FirstRunScreen(QWidget):
         self._update_name()
 
     def set_mode(self, first, count=0):
-        """first: 기준이 하나도 없을 때(처음), 아니면 시작 화면에서 [새 기준 측정]으로 들어옴."""
+        """first: 기준이 하나도 없을 때(처음), 아니면 시작 화면에서 [새 기준 측정]으로 들어옴.
+        들어올 때마다 추천 이름을 다시 채울 수 있게 '직접 고침' 표시를 지운다."""
+        self.user_edited = False
         self.back_btn.setVisible(not first)
         self.skip.setVisible(first)
         self.header.subtitle.setText("처음 오셨네요" if first else "새 기준 측정")
@@ -140,20 +144,32 @@ class FirstRunScreen(QWidget):
         self.skip.setEnabled(not busy)
         self.start_btn.setText("준비 중…" if busy else f"기준 측정 시작   {T.clock(self.duration_sec)}")
 
+    def set_suggestion(self, name):
+        """추천 이름('집 오후')을 입력칸에 미리 채운다. 사용자가 이미 고쳤으면 그대로 둔다.
+        전체 선택해 두어서 그대로 쓰거나, 바로 타이핑해서 바꿀 수 있다."""
+        if self.user_edited or not name:
+            return
+        self.name_edit.setText(name)
+        self.name_edit.selectAll()
+
+    def _edited(self, _text):
+        self.user_edited = True
+
+    def _chip(self, place):
+        self.user_edited = True
+        self.name_edit.setText(f"{place} {time_slot(time.time())}")
+
     def _update_name(self):
-        place = normalize_place(self.place.text())
-        if place:
-            self.name_lb.setText(f"시간대와 요일은 자동으로 붙어요 → 저장될 이름: <b style='color:{theme.TEXT}'>"
-                                 f"{baseline_name(place, time.time())}</b>")
-        else:
-            self.name_lb.setText("시간대와 요일은 자동으로 붙어요 (예: 도서관-오후-평일)")
+        name = normalize_name(self.name_edit.text())
+        self.name_lb.setText(f"이름은 자유롭게 정해도 돼요. 측정한 날짜와 시간대는 따로 기록돼요 "
+                             f"(목록에 ‘{time.strftime('%m/%d')} {time_slot(time.time())} 측정’처럼 보여요).")
         for b in self.chip_group.buttons():
-            b.setChecked(b.text() == place)
+            b.setChecked(name.startswith(b.text() + " ") or name == b.text())
 
     def _start(self):
-        place = normalize_place(self.place.text())
-        if not place:
-            self.place.setFocus()
-            self.name_lb.setText(f"<span style='color:{theme.ORANGE}'>장소 이름을 입력해 주세요.</span>")
+        name = normalize_name(self.name_edit.text())
+        if not name:
+            self.name_edit.setFocus()
+            self.name_lb.setText(f"<span style='color:{theme.ORANGE}'>기준 이름을 입력해 주세요.</span>")
             return
-        self.startBaseline.emit(place)
+        self.startBaseline.emit(name)

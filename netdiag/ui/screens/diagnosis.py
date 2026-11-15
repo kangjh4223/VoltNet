@@ -5,6 +5,7 @@ from PySide6.QtCore import QTimer, Signal
 from PySide6.QtWidgets import QComboBox, QGridLayout, QHBoxLayout, QVBoxLayout, QWidget
 
 from netdiag.analysis.rules import NORMAL, WARMUP
+from netdiag.config import measured_label
 from netdiag.explain.fallback import fallback_text
 from netdiag.ui import text as T
 from netdiag.ui import theme
@@ -109,8 +110,7 @@ class DiagnosisScreen(QWidget):
         if not self.current_name:
             self.combo.addItem(DEFAULT_ITEM)
         for b in overview:
-            mins = round((b.get("duration_sec") or 600) / 60)
-            self.combo.addItem(f"{b['name']} ({mins}분 측정)", b["name"])
+            self.combo.addItem(f"{b['name']} ({measured_label(b.get('measured_at'), b.get('time_slot'))})", b["name"])
         idx = names.index(self.current_name) if self.current_name in names else -1
         self.combo.setCurrentIndex(idx if self.current_name else 0)
         self.combo.blockSignals(False)

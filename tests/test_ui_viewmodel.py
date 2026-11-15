@@ -1,4 +1,6 @@
 """화면 표시 로직 (Qt 없이). 구간 4칸은 판정 이름으로 '이상' 칸을 정하고, 문구에 개발 용어가 없어야 한다."""
+import time
+
 import pytest
 
 from netdiag.analysis.analyzer import WindowResult
@@ -133,10 +135,12 @@ def test_before_after_line():
 
 
 def test_baseline_rows_and_match_text():
-    ov = [{"name": "도서관-오후-평일", "ssid": "LIB_WiFi", "duration_sec": 599, "measured_at": 1794580000,
-           "stats": BASE}]
+    ts = time.mktime((2026, 11, 15, 14, 0, 0, 0, 0, -1))
+    ov = [{"name": "도서관-오후-평일", "ssid": "LIB_WiFi", "duration_sec": 599, "measured_at": ts, "time_slot": "오후",
+           "stats": BASE, "experiment_sessions": [15]}]
     [row] = VM.baseline_rows(ov, current_name="도서관-오후-평일")
-    assert row["measured"].startswith("10분 측정 · ") and row["usual"] == "3.0ms / 33ms" and row["current"]
+    assert row["measured"] == "11/15 오후 측정 · 10분" and row["usual"] == "3.0ms / 33ms" and row["current"]
+    assert row["locked"] is True
     info = NetworkInfo(ssid="LIB_WiFi")
     assert VM.match_text({"baseline": {"name": "도서관-오후-평일"}, "exact": True}, info)[1] == \
         "지금 네트워크(LIB_WiFi)에 맞는 기준이 있어요: 도서관-오후-평일"

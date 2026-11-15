@@ -95,7 +95,7 @@ class AppController(QObject):
     def request_network_info(self):
         self.engine.request_network_info()
 
-    def start_baseline(self, place, confirm_replace=False):
+    def start_baseline(self, name, confirm_replace=False):
         if self.starting:
             return
         self._set_busy(True)
@@ -103,10 +103,10 @@ class AppController(QObject):
         def done(r):
             self._set_busy(False)
             if r["needs_confirm"]:
-                self.baselineNeedsConfirm.emit(place, r["name"])
+                self.baselineNeedsConfirm.emit(name, r["name"])
             else:
                 self.baselineStarted.emit(r)
-        self._bg(lambda: self.engine.start_baseline(place, confirm_replace=confirm_replace,
+        self._bg(lambda: self.engine.start_baseline(name, confirm_replace=confirm_replace,
                                                     duration_sec=self.baseline_sec), done, self._failed)
 
     def start_diagnosis(self, baseline_name=None):

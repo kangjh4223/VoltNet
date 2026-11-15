@@ -88,6 +88,14 @@ class Storage:
             LEFT JOIN sessions s ON s.baseline_id = b.id AND s.kind = 'baseline' AND s.status = 'completed'
             ORDER BY b.updated_at DESC""")
 
+    def experiment_sessions(self, baseline_id):
+        """이 기준과 비교한 실험 세션 id (정답 라벨이 있거나 experiment 메모가 있는 진단 세션).
+        이런 기준은 같은 이름 재측정으로 교체하지 않는다 (교체하면 이전 측정이 지워져 실험을 재현할 수 없음)."""
+        rows = self._all("""SELECT s.id FROM sessions s WHERE s.kind='diagnosis' AND s.baseline_id=?
+                            AND (EXISTS (SELECT 1 FROM ground_truth g WHERE g.session_id = s.id)
+                                 OR s.note LIKE '%실험: %') ORDER BY s.id""", (baseline_id,))
+        return [r["id"] for r in rows]
+
     def get_baseline_stats(self, baseline_id):
         rows = self._all("SELECT * FROM baseline_stats WHERE baseline_id = ?", (baseline_id,))
         return {r["metric"]: {k: r[k] for k in ("n", "median", "p10", "p90", "max")} for r in rows}
@@ -103,9 +111,10 @@ class Storage:
             row = c.execute("SELECT id FROM baselines WHERE name = ?", (name,)).fetchone()
             if row:
                 bid = row["id"]
-                c.execute("""UPDATE baselines SET ssid=?, gw_ping_ok=?, ext_ping_ok=?, ext_target=?, updated_at=?
-                             WHERE id=?""",
-                          (ssid, _b(availability.get("gw", True)), _b(availability.get("ext", True)),
+                # 시간대·요일·장소도 새 측정 것으로 (자동 선택이 기록된 측정 시간대를 보므로)
+                c.execute("""UPDATE baselines SET place=?, time_slot=?, day_type=?, ssid=?, gw_ping_ok=?, ext_ping_ok=?,
+                             ext_target=?, updated_at=? WHERE id=?""",
+                          (place, slot, day, ssid, _b(availability.get("gw", True)), _b(availability.get("ext", True)),
                            ext_target, now, bid))
                 # 이전 기준 측정 세션 삭제 (ping/slow/traffic은 CASCADE로 같이 삭제됨)
                 c.execute("DELETE FROM sessions WHERE baseline_id=? AND kind='baseline' AND id<>?",

@@ -9,7 +9,15 @@
 
 ## 확정된 설계 결정 (임의로 바꾸지 말 것. 바꾸려면 먼저 사용자에게 물어보기)
 1. **판정은 규칙 기반, LLM은 설명만.** LLM 출력으로 판정을 바꾸지 않는다. LLM이 실패하면 `explain/fallback.py` 기본 문구.
-2. **기준 측정 10분**, 장소 이름 + 자동 시간대(새벽/오전/오후/저녁) + 요일(평일/주말) → `도서관-오후-평일`.
+2. **기준 측정 10분, 기준 이름은 사용자가 자유롭게** (예: `도서관 저녁`, `집`). 앞뒤 공백만 정리. (2026-11-15 변경, 사용자 결정)
+   - 입력칸에 추천 이름을 미리 채움: 같은 Wi-Fi 기준의 장소 + 지금 시간대 → `집 오후` (모르면 `새 장소 오후`).
+   - 시간대(새벽/오전/오후/저녁)·요일(평일/주말)은 고르는 칸 없이 **측정 시각으로 자동 기록만** (`baselines.time_slot/day_type`).
+     목록에는 `11/15 오후 측정`. 예전 이름(`집-오후-주말` 등)은 그대로. CLI `baseline --name`, `--place` 는 예전 방식(호환용).
+   - 진단 때 자동 선택: **같은 Wi-Fi 기준만** 후보 → 기록된 측정 시간대가 지금과 같은 것(없으면 가까운 것) → 그래도 여럿이면
+     최근 측정 (`Engine.match_baseline`). 시작 화면·진단 화면 드롭다운으로 바꿀 수 있음.
+   - **실험에 쓰인 기준**(정답 라벨이 있거나 experiment 메모가 있는 진단 세션이 비교한 기준)은 같은 이름 재측정으로 교체하지 않는다
+     (교체하면 이전 측정이 지워져 실험을 재현할 수 없음). 다른 이름으로 측정. `Storage.experiment_sessions`.
+   - 2차 실험은 `experiment --phase 2 --baseline <이름>` 으로 기준을 직접 지정해야 한다 (자동 선택 안 함, 조건이 흔들리지 않게).
 3. **같은 이름으로 다시 측정하면 교체**: 새 측정이 안정성 검사를 통과한 뒤에만 이전 기준 세션을 **삭제**한다. 기준 합치기(누적)는 하지 않는다. 실패·중단이면 기존 기준 유지.
 4. **진단 데이터는 절대 기준에 섞지 않는다.**
 5. **슬라이딩 윈도우 60초, 5초마다 판정**, 같은 판정이 **3번 연속**(히스테리시스)이어야 확정. 첫 60초는 '판정 중'.
@@ -163,7 +171,7 @@ python -m pytest -m "not slow"     # 빠른 테스트
 python -m pytest                   # 통합 테스트 포함 (약 1분)
 
 # Windows 실제 측정
-python -m netdiag baseline --place 도서관
+python -m netdiag baseline --name "도서관 저녁"          # 이름은 자유롭게 (--place 도서관 은 예전 방식 이름)
 python -m netdiag diagnose
 python -m netdiag list
 python -m netdiag replay --session 3 --compare
@@ -171,7 +179,8 @@ python -m netdiag evaluate --session 3 --settle          # --settle: 정답 구�
 python -m netdiag experiment --plan plans/home_basic.json # 단계별 안내, Enter 로 단계 시작, 라벨 자동, 끝나면 정확도
 python -m netdiag recompute-baselines                     # rssi_source 등 측정 계산을 바꾼 뒤 기준 통계 다시 계산
 python -m netdiag replay --session 6 --compare --settle --recheck   # --recheck: 재현 여부를 지금 설정으로 다시 확인
-python -m netdiag experiment --plan plans/home_basic.json --phase 2  # 2차: config-v1 과 동결 파일이 같은지 확인, 메모 "2차(config-v1) @ 커밋"
+python -m netdiag experiment --plan plans/home_basic.json --phase 2 --baseline "도서관 저녁"  # 2차: 기준 지정 필수,
+                                                          # config-v1 동결 확인 + 같은 Wi-Fi 기준 확인, 메모 "2차(config-v1) @ 커밋"
 python -m netdiag report                                  # reports/ 에 report.md, steps.csv, summary.csv, confusion.csv (1차/2차 나눔)
 
 # 화면 (PySide6 + pyqtgraph)
@@ -182,7 +191,7 @@ python -m netdiag --config config/demo_fast.json ui --sim --baseline-sec 60 --ca
 python -m netdiag backup --to E:/netdiag_backup   # DB 사본 (측정 중이어도 됨). USB·클라우드 폴더로 자주
 
 # 시뮬레이션 (어느 OS 든)
-python -m netdiag baseline --place 테스트 --sim
+python -m netdiag baseline --name 테스트 --sim
 python -m netdiag diagnose --sim   # 진단 중 'sim congestion' 입력하면 상황 변경 + 정답 라벨 자동
 python -m netdiag experiment --plan plans/home_basic.json --sim --step-sec 60   # 실험 순서 연습
 ```
@@ -202,6 +211,11 @@ LLM: 환경변수 `ANTHROPIC_API_KEY` 가 있으면 사용, 없으면 기본 문
 - 변경 후 `python -m pytest -m "not slow"` 와 `python -m netdiag demo` 가 통과해야 한다.
 
 ## 진행 상황
+- **나중에 할 일 (맨 마지막)**: 사용자용 기준 삭제 기능 (화면·CLI). 실험에 쓰인 기준은 삭제도 막을 것 (교체 보호와 같은 이유)
+- [x] **기준 이름 단순화** (2026-11-15, 설계 결정 2): 시간대·요일 선택(10c5650)은 취소하고 되돌림 → 자유 이름 + 추천 이름,
+      시간대·요일은 자동 기록, 같은 Wi-Fi·가까운 시간대·최근 순 자동 선택(시작 화면 드롭다운), 실험에 쓰인 기준 교체 막기
+      (지금 5개: 집-새벽/오전/오후-주말, 핫스팟-오후/저녁-주말), 2차는 `--baseline` 필수. 같은 이름 재측정 때 기록된 시간대·장소도 갱신.
+      없는 기준 이름으로 진단하면 일반 기준값으로 조용히 가지 않고 오류. 판정·측정(동결 대상)은 그대로
 - [x] 뼈대: 분석/판정/기준/저장/엔진/콘솔/재생/시뮬레이션, 테스트 14개 통과
 - [x] **Windows 1일차 검증** (`probes/live.py` 상단 TODO) — 2026-11-13, 개발 노트북(Win11, Intel AX201)
   - [x] `ping -t` 파이프: 한 줄씩 바로 나옴. 응답 간격 평균 1.01초(0.98~1.04). 손실(타임아웃)이면 2초 간격
@@ -322,7 +336,8 @@ LLM: 환경변수 `ANTHROPIC_API_KEY` 가 있으면 사용, 없으면 기본 문
       - 핫스팟 2차 합계(세션 19·20): 실시간 99/99, 재생 개인 기준 102/102, 재생 고정 기준 70/102 = 69%
       - 2차 합계(세션 13·15·16·17·19·20) 실시간 284/286 = 99%
   - 나중에: 학교 도서관
-    - [ ] 같은 방문에서 기준 측정(`baseline --place 도서관`, 10분)과 `home_basic` 실험을 이어서 1회
+    - [ ] 같은 방문에서 기준 측정(`baseline --name "도서관 저녁"`, 10분)과
+          `experiment --plan plans/home_basic.json --phase 2 --baseline "도서관 저녁"` 을 이어서 1회
     - 도서관이 어려우면 **카페나 강의실처럼 평소 상태가 일반 기준값과 많이 다른 곳**으로 대체 가능.
       목적은 개인 기준 vs 고정 기준의 차이를 실측으로 보이는 것 (집·핫스팟은 평소 상태가 일반 기준값과 비슷해서 차이가 안 났음)
   - 2차 세션은 `sessions.note` 에 "2차(config-v1) @ 커밋" 이 남는다. report 는 이 표시로 1차/2차를 나눈다.

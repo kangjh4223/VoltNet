@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from netdiag.analysis.rules import (CONGESTION, DISCONNECTED, DNS, ISP, NORMAL, OWN_TRAFFIC, UNCERTAIN, WARMUP,
                                     WEAK_SIGNAL)
 from netdiag.analysis.stats import rssi_value
+from netdiag.config import measured_label
 from netdiag.models import PingResult, SlowSample
 from netdiag.ui import text as T
 
@@ -258,10 +259,26 @@ def baseline_rows(overview, current_name=None):
         gw = (b["stats"].get("gw_rtt_p90") or {}).get("median")
         ext = (b["stats"].get("ext_rtt_p90") or {}).get("median")
         rows.append({"name": b["name"], "current": b["name"] == current_name,
-                     "measured": f"{mins}분 측정 · {T.stamp(b.get('measured_at'))}",
+                     "measured": f"{measured_label(b.get('measured_at'), b.get('time_slot'))} · {mins}분",
+                     "locked": bool(b.get("experiment_sessions")),
                      "usual": f"{T.with_unit(gw, 'ms')} / {T.with_unit(ext, 'ms')}",
                      "wifi": b.get("ssid") or "-"})
     return rows
+
+
+def baseline_choices(overview, auto_name=None, ssid=None):
+    """시작 화면 '비교 기준' 드롭다운: [(표시 문구, 기준 이름 또는 None)].
+    같은 Wi-Fi 기준 먼저 (자동으로 고른 것에 '자동' 표시), 다른 Wi-Fi 기준은 뒤에 '다른 Wi-Fi' 표시.
+    같은 Wi-Fi 기준이 없으면 맨 앞에 '일반 기준값' (None = 기준 없이 진단)."""
+    same = [b for b in overview if ssid and b.get("ssid") == ssid]
+    other = [b for b in overview if b not in same]
+    out = [] if same else [("일반 기준값 (이 Wi-Fi 의 기준 없음)", None)]
+    for b in same:
+        tag = " · 자동" if b["name"] == auto_name else ""
+        out.append((f"{b['name']} ({measured_label(b.get('measured_at'), b.get('time_slot'))}{tag})", b["name"]))
+    for b in other:
+        out.append((f"{b['name']} (다른 Wi-Fi)", b["name"]))
+    return out
 
 
 def match_text(match, info):
@@ -270,7 +287,9 @@ def match_text(match, info):
     if b and match.get("exact"):
         return "ok", f"지금 네트워크({ssid})에 맞는 기준이 있어요: {b['name']}"
     if b:
-        return "warn", f"같은 Wi-Fi({ssid}) 기준이 있지만 시간대가 달라요: {b['name']} (진단은 이 기준으로 비교해요)"
+        when = measured_label(b.get("measured_at") / 1000 if b.get("measured_at") else None, b.get("time_slot"))
+        return "warn", (f"같은 Wi-Fi({ssid}) 기준이 있지만 측정한 시간대가 지금과 달라요: {b['name']} ({when}). "
+                        "진단은 이 기준으로 비교해요")
     return "none", f"지금 네트워크({ssid})에 맞는 기준이 없어요. 새 기준을 측정하거나 일반 기준값으로 진단할 수 있어요."
 
 

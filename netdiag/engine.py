@@ -21,7 +21,8 @@ Engine 은 화면을 직접 건드리지 않는다 (측정 스레드에서 UI �
                      from_session(측정 중이라 세션 정보를 돌려줌), error
 
 읽기 전용 조회 (화면용, 측정·판정 동작은 바꾸지 않음)
-  request_network_info(), baseline_overview(), match_baseline(net), session_info(), recent_diagnosis()
+  request_network_info(), baseline_overview(), match_baseline(net), suggest_baseline_name(net), session_info(),
+  recent_diagnosis()
 """
 import dataclasses
 import queue
@@ -32,7 +33,7 @@ from collections import namedtuple
 from netdiag.analysis.analyzer import Analyzer
 from netdiag.analysis.rules import WARMUP
 from netdiag.baseline.service import compute_baseline
-from netdiag.config import baseline_name, day_type, normalize_place, time_slot
+from netdiag.config import day_type, normalize_name, place_from_name, slot_distance, suggest_name, time_slot
 from netdiag.explain.llm import Explainer, build_payload
 from netdiag.models import ProbeNote, SlowSample
 from netdiag.pipeline.window import WindowBuilder
@@ -68,18 +69,26 @@ class Engine:
             self._emit("notice", message=f"지난번에 측정 중 프로그램이 꺼진 기록을 '중단'으로 정리했어요 (세션 {ids}).")
 
     # ------------------------------------------------------------------ 명령
-    def start_baseline(self, place, confirm_replace=False, duration_sec=None):
-        """같은 이름의 기준이 있으면 confirm_replace=True 일 때만 진행 (성공하면 이전 기록 삭제)."""
+    def start_baseline(self, name, confirm_replace=False, duration_sec=None):
+        """기준 측정 시작. name 은 사용자가 정한 기준 이름 (앞뒤 공백만 정리, 설계 결정 2).
+        시간대·요일은 측정 시각으로 자동 기록만 한다 (baselines.time_slot/day_type, 자동 선택에 씀).
+        같은 이름의 기준이 있으면 confirm_replace=True 일 때만 진행 (성공하면 이전 기록 삭제).
+        실험에 쓰인 기준은 교체하지 않는다 (ValueError)."""
         with self._lock:
             self._require_idle()
-            place = normalize_place(place)
-            if not place:
-                raise ValueError("장소 이름을 입력해 주세요.")
+            name = normalize_name(name)
+            if not name:
+                raise ValueError("기준 이름을 입력해 주세요.")
+            place = place_from_name(name)
             now = time.time()
-            name = baseline_name(place, now)
             existing = self.storage.get_baseline(name)
-            if existing and not confirm_replace:
-                return {"needs_confirm": True, "name": name}
+            if existing:
+                used = self.storage.experiment_sessions(existing["id"])
+                if used:
+                    raise ValueError(f"‘{name}’ 기준은 실험(세션 {', '.join(map(str, used))})에 쓰여서 교체할 수 없어요. "
+                                     "다른 이름으로 측정해 주세요.")
+                if not confirm_replace:
+                    return {"needs_confirm": True, "name": name}
             probes = self.probe_factory()
             net = probes.network_info()
             sid = self.storage.create_session("baseline", self.cfg, place=place, net=dataclasses.asdict(net),
@@ -97,6 +106,8 @@ class Engine:
             probes = self.probe_factory()
             net = probes.network_info()
             b = self.storage.get_baseline(baseline_name_) if baseline_name_ else self._auto_baseline(net)
+            if baseline_name_ and b is None:
+                raise ValueError(f"‘{baseline_name_}’ 이라는 기준이 없어요. 저장된 기준 이름을 확인해 주세요.")
             stats = self.storage.get_baseline_stats(b["id"]) if b else None
             availability = {"gw": bool(b["gw_ping_ok"]), "ext": bool(b["ext_ping_ok"])} if b else None
             if b and hasattr(probes, "set_ext_target"):
@@ -186,18 +197,31 @@ class Engine:
                 "measured_at": sec(b["measured_at"]),
                 "duration_sec": (s["ended_at"] - s["started_at"]) / 1000.0 if s and s["ended_at"] else None,
                 "stats": self.storage.get_baseline_stats(b["id"]),
+                "experiment_sessions": self.storage.experiment_sessions(b["id"]),   # 있으면 교체 불가
             })
         return out
 
     def match_baseline(self, net, now=None):
-        """지금 네트워크(SSID)에 맞는 기준. -> {"baseline": 기준 또는 None, "exact": 시간대·요일까지 같은지}
-        진단을 시작할 때 자동으로 고르는 규칙과 같다."""
+        """지금 네트워크(SSID)에 맞는 기준. -> {"baseline": 기준 또는 None, "exact": 기록된 측정 시간대가 지금과 같은지}
+        진단을 시작할 때 자동으로 고르는 규칙과 같다 (설계 결정 2):
+          같은 Wi-Fi 의 기준만 후보 → 기록된 측정 시간대가 지금과 같은 것(없으면 가까운 것) → 그래도 여럿이면 최근 측정."""
         now = time.time() if now is None else now
         cands = [b for b in self.storage.list_baselines() if net and net.ssid and b["ssid"] == net.ssid]
-        for b in cands:
-            if b["time_slot"] == time_slot(now) and b["day_type"] == day_type(now):
-                return {"baseline": b, "exact": True}
-        return {"baseline": cands[0] if cands else None, "exact": False}
+        if not cands:
+            return {"baseline": None, "exact": False}
+        slot = time_slot(now)
+        best = min(cands, key=lambda b: (slot_distance(b["time_slot"], slot), -(b["measured_at"] or b["updated_at"])))
+        return {"baseline": best, "exact": best["time_slot"] == slot}
+
+    def suggest_baseline_name(self, net, now=None):
+        """새 기준 이름 추천 (화면 입력칸에 미리 채움): 같은 Wi-Fi 의 최근 기준 장소 + 지금 시간대 → '집 오후'.
+        같은 Wi-Fi 기준이 없으면 '새 장소 오후'. -> {"name": 추천 이름, "known": 장소를 아는지}"""
+        now = time.time() if now is None else now
+        cands = [b for b in self.storage.list_baselines() if net and net.ssid and b["ssid"] == net.ssid]
+        if not cands:
+            return {"name": suggest_name(None, now), "known": False}
+        recent = max(cands, key=lambda b: b["measured_at"] or b["updated_at"])
+        return {"name": suggest_name(place_from_name(recent["name"]), now), "known": True}
 
     def session_info(self):
         """진행 중인 세션 요약 (메모리만 읽음). 없으면 None."""

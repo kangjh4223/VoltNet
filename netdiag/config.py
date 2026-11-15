@@ -3,6 +3,7 @@ import copy
 import datetime as dt
 import json
 import os
+import re
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DEFAULT_CONFIG_PATH = os.path.join(ROOT, "config", "thresholds.json")
@@ -48,4 +49,48 @@ def normalize_place(place):
 
 
 def baseline_name(place, ts):
+    """예전 방식 이름 '도서관-오후-평일' (CLI baseline --place 호환용). 새 기준은 사용자가 이름을 자유롭게 정한다."""
     return f"{normalize_place(place)}-{time_slot(ts)}-{day_type(ts)}"
+
+
+SLOTS = ("새벽", "오전", "오후", "저녁")
+DAYS = ("평일", "주말")
+_OLD_NAME = re.compile(r"^(.+)-(새벽|오전|오후|저녁)-(평일|주말)$")
+
+
+def normalize_name(name):
+    """기준 이름: 앞뒤 공백만 정리 (설계 결정 2). 가운데 공백·글자는 사용자가 쓴 그대로."""
+    return (name or "").strip()
+
+
+def place_from_name(name):
+    """기준 이름에서 장소 부분: '도서관 저녁' → '도서관', '집-오후-주말'(예전 이름) → '집', '집' → '집'.
+    추천 이름을 만들 때와 baselines.place 에 쓴다 (판정에는 안 씀)."""
+    name = normalize_name(name)
+    m = _OLD_NAME.match(name)
+    if m:
+        return m.group(1)
+    parts = name.split()
+    while len(parts) > 1 and parts[-1] in SLOTS + DAYS:
+        parts.pop()
+    return " ".join(parts) or name
+
+
+def suggest_name(place, ts):
+    """추천 기준 이름 '집 오후' (장소 + 지금 시간대). 장소를 모르면 '새 장소 오후'."""
+    return f"{place or '새 장소'} {time_slot(ts)}"
+
+
+def measured_label(ts, slot=None):
+    """기준 목록 표시: '11/15 오후 측정' (측정 시각의 날짜 + 기록된 측정 시간대)."""
+    if not ts:
+        return "측정 시각 모름"
+    return f"{dt.datetime.fromtimestamp(ts):%m/%d} {slot or time_slot(ts)} 측정"
+
+
+def slot_distance(a, b):
+    """시간대 사이 거리 (새벽-오전-오후-저녁-새벽 으로 도는 원): 같으면 0, 옆이면 1, 반대면 2. 모르면 3."""
+    if a not in SLOTS or b not in SLOTS:
+        return 3
+    d = abs(SLOTS.index(a) - SLOTS.index(b))
+    return min(d, len(SLOTS) - d)
