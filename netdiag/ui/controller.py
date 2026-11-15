@@ -18,7 +18,7 @@ class AppController(QObject):
     toast = Signal(str, str)            # 문구, 종류(info | warn)
     busy = Signal(bool)                 # 시작 준비 중 (버튼 비활성화 + '준비 중…')
     baselineStarted = Signal(object)    # start_baseline 결과 dict
-    baselineNeedsConfirm = Signal(str, object)   # 장소, start_baseline 결과 (kind: custom=시간대·요일 확인, replace=교체)
+    baselineNeedsConfirm = Signal(str, str)   # 장소, 기준 이름 (같은 이름 교체 확인)
     diagnosisStarted = Signal(int)
     startFailed = Signal(str)
 
@@ -95,8 +95,7 @@ class AppController(QObject):
     def request_network_info(self):
         self.engine.request_network_info()
 
-    def start_baseline(self, place, confirm_replace=False, slot=None, day=None, confirm_custom=False):
-        """slot/day: 사용자가 고른 시간대·요일 (None = 지금 시각으로 자동)."""
+    def start_baseline(self, place, confirm_replace=False):
         if self.starting:
             return
         self._set_busy(True)
@@ -104,12 +103,11 @@ class AppController(QObject):
         def done(r):
             self._set_busy(False)
             if r["needs_confirm"]:
-                self.baselineNeedsConfirm.emit(place, r)
+                self.baselineNeedsConfirm.emit(place, r["name"])
             else:
                 self.baselineStarted.emit(r)
         self._bg(lambda: self.engine.start_baseline(place, confirm_replace=confirm_replace,
-                                                    duration_sec=self.baseline_sec, slot=slot, day=day,
-                                                    confirm_custom=confirm_custom), done, self._failed)
+                                                    duration_sec=self.baseline_sec), done, self._failed)
 
     def start_diagnosis(self, baseline_name=None):
         if self.starting:

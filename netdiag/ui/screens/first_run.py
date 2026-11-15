@@ -4,7 +4,7 @@ import time
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import QButtonGroup, QHBoxLayout, QLineEdit, QVBoxLayout, QWidget
 
-from netdiag.config import DAYS, SLOTS, baseline_name, day_type, normalize_place, time_slot
+from netdiag.config import baseline_name, normalize_place
 from netdiag.ui import text as T
 from netdiag.ui import theme
 from netdiag.ui.widgets.common import Card, Header, WifiIcon, button, label, scroll_page
@@ -13,7 +13,7 @@ QUICK = ("집", "도서관", "카페", "강의실")
 
 
 class FirstRunScreen(QWidget):
-    startBaseline = Signal(str, str, str)      # 장소, 시간대, 요일 ('' = 지금 시각으로 자동)
+    startBaseline = Signal(str)
     diagnoseWithoutBaseline = Signal()
     back = Signal()
 
@@ -96,26 +96,6 @@ class FirstRunScreen(QWidget):
             chips.addWidget(b)
         chips.addStretch(1)
         card.lay.addLayout(chips)
-        # 시간대·요일: 기본은 지금 시각(자동). 바꾸면 시작 전에 한 번 확인 (설계 결정 2)
-        card.lay.addSpacing(6)
-        self.slot_group, self.day_group = QButtonGroup(self), QButtonGroup(self)
-        self._picked = {"slot": False, "day": False}           # 사용자가 직접 골랐는지 (아니면 자동을 따라감)
-        for title, group, values, key in (("시간대", self.slot_group, SLOTS, "slot"),
-                                          ("요일", self.day_group, DAYS, "day")):
-            row_w = QHBoxLayout()
-            row_w.setSpacing(10)
-            t = label(title, "muted")
-            t.setMinimumWidth(56)
-            row_w.addWidget(t)
-            group.setExclusive(True)
-            for v in values:
-                b = button(v, "chip")
-                b.setCheckable(True)
-                b.clicked.connect(lambda _=False, key=key: self._pick(key))
-                group.addButton(b)
-                row_w.addWidget(b)
-            row_w.addStretch(1)
-            card.lay.addLayout(row_w)
         self.name_lb = label("", "muted", rich=True)
         card.lay.addWidget(self.name_lb)
         card.lay.addSpacing(10)
@@ -145,10 +125,7 @@ class FirstRunScreen(QWidget):
         self._update_name()
 
     def set_mode(self, first, count=0):
-        """first: 기준이 하나도 없을 때(처음), 아니면 시작 화면에서 [새 기준 측정]으로 들어옴.
-        들어올 때마다 시간대·요일은 지금 시각(자동)으로 되돌린다."""
-        self._picked = {"slot": False, "day": False}
-        self._update_name()
+        """first: 기준이 하나도 없을 때(처음), 아니면 시작 화면에서 [새 기준 측정]으로 들어옴."""
         self.back_btn.setVisible(not first)
         self.skip.setVisible(first)
         self.header.subtitle.setText("처음 오셨네요" if first else "새 기준 측정")
@@ -163,36 +140,13 @@ class FirstRunScreen(QWidget):
         self.skip.setEnabled(not busy)
         self.start_btn.setText("준비 중…" if busy else f"기준 측정 시작   {T.clock(self.duration_sec)}")
 
-    def _pick(self, key):
-        self._picked[key] = True
-        self._update_name()
-
-    def selection(self, now=None):
-        """-> (시간대, 요일, 직접 고른 시간대 또는 '', 직접 고른 요일 또는 '')."""
-        now = time.time() if now is None else now
-        out = []
-        for key, group, auto in (("slot", self.slot_group, time_slot(now)), ("day", self.day_group, day_type(now))):
-            if not self._picked[key]:                          # 자동: 지금 시각을 따라감 (시간대가 넘어가도)
-                for b in group.buttons():
-                    b.setChecked(b.text() == auto)
-            out.append(group.checkedButton().text() if group.checkedButton() else auto)
-        slot, day = out
-        return slot, day, slot if self._picked["slot"] else "", day if self._picked["day"] else ""
-
     def _update_name(self):
-        if not hasattr(self, "slot_group"):
-            return
         place = normalize_place(self.place.text())
-        now = time.time()
-        slot, day, _, _ = self.selection(now)
-        auto = (slot, day) == (time_slot(now), day_type(now))
-        how = "지금 시각으로 골라져 있어요" if auto else \
-            f"<span style='color:{theme.ORANGE}'>지금({time_slot(now)}·{day_type(now)})과 달라요</span>"
         if place:
-            self.name_lb.setText(f"시간대·요일은 {how} → 저장될 이름: <b style='color:{theme.TEXT}'>"
-                                 f"{baseline_name(place, now, slot, day)}</b>")
+            self.name_lb.setText(f"시간대와 요일은 자동으로 붙어요 → 저장될 이름: <b style='color:{theme.TEXT}'>"
+                                 f"{baseline_name(place, time.time())}</b>")
         else:
-            self.name_lb.setText(f"시간대·요일은 {how} (예: 도서관-{slot}-{day})")
+            self.name_lb.setText("시간대와 요일은 자동으로 붙어요 (예: 도서관-오후-평일)")
         for b in self.chip_group.buttons():
             b.setChecked(b.text() == place)
 
@@ -202,5 +156,4 @@ class FirstRunScreen(QWidget):
             self.place.setFocus()
             self.name_lb.setText(f"<span style='color:{theme.ORANGE}'>장소 이름을 입력해 주세요.</span>")
             return
-        _, _, slot, day = self.selection()
-        self.startBaseline.emit(place, slot, day)
+        self.startBaseline.emit(place)

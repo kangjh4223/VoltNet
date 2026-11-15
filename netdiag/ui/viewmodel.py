@@ -257,10 +257,8 @@ def baseline_rows(overview, current_name=None):
         mins = round((b.get("duration_sec") or 600) / 60)
         gw = (b["stats"].get("gw_rtt_p90") or {}).get("median")
         ext = (b["stats"].get("ext_rtt_p90") or {}).get("median")
-        auto = b.get("measured_slot_day")         # 시간대·요일을 자동 값과 다르게 고른 기준
-        picked = f" · 실제 측정 {auto[0]}·{auto[1]}" if auto else ""
         rows.append({"name": b["name"], "current": b["name"] == current_name,
-                     "measured": f"{mins}분 측정 · {T.stamp(b.get('measured_at'))}{picked}",
+                     "measured": f"{mins}분 측정 · {T.stamp(b.get('measured_at'))}",
                      "usual": f"{T.with_unit(gw, 'ms')} / {T.with_unit(ext, 'ms')}",
                      "wifi": b.get("ssid") or "-"})
     return rows

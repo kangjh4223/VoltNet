@@ -32,7 +32,7 @@ import tempfile
 import threading
 import time
 
-from netdiag.config import DAYS, DEFAULT_DB_PATH, SLOTS, load_config, measured_slot_day
+from netdiag.config import DEFAULT_DB_PATH, load_config
 from netdiag.engine import Engine
 from netdiag.storage.db import Storage
 
@@ -108,32 +108,16 @@ def _pump(engine, until="stopped"):
             return ev
 
 
-def _yes(question):
-    try:
-        return input(f"{question} (y/N) ").strip().lower() == "y"
-    except EOFError:
-        return False
-
-
 def cmd_baseline(args):
     engine, cfg = _make_engine(args)
-    opts = dict(duration_sec=int(args.minutes * 60) if args.minutes else None, slot=args.slot, day=args.day,
-                confirm_replace=args.yes, confirm_custom=args.yes)
-    try:
-        r = engine.start_baseline(args.place, **opts)
-        while r["needs_confirm"]:
-            if r["kind"] == "custom":
-                print(r["message"])
-                if not args.yes and not _yes(f"'{r['name']}' 으로 저장할까요?"):
-                    return
-                opts["confirm_custom"] = True
-            else:
-                if not _yes(f"'{r['name']}' 기준이 이미 있어요. 새로 측정하면 이전 기록은 삭제돼요. 계속할까요?"):
-                    return
-                opts["confirm_replace"] = True
-            r = engine.start_baseline(args.place, **opts)
-    except ValueError as e:
-        sys.exit(str(e))
+    r = engine.start_baseline(args.place, confirm_replace=args.yes,
+                              duration_sec=int(args.minutes * 60) if args.minutes else None)
+    if r["needs_confirm"]:
+        ans = input(f"'{r['name']}' 기준이 이미 있어요. 새로 측정하면 이전 기록은 삭제돼요. 계속할까요? (y/N) ")
+        if ans.strip().lower() != "y":
+            return
+        r = engine.start_baseline(args.place, confirm_replace=True,
+                                  duration_sec=int(args.minutes * 60) if args.minutes else None)
     print(f"기준 측정 시작: {r['name']} (세션 {r['session_id']})")
     print("측정하는 동안 다운로드나 영상 시청은 잠시 멈춰 주세요. Ctrl+C 로 중단.")
     try:
@@ -196,12 +180,9 @@ def cmd_list(args):
         stats = st.get_baseline_stats(b["id"])
         gw = stats.get("gw_rtt_p90", {}).get("median")
         ext = stats.get("ext_rtt_p90", {}).get("median")
-        s = st.baseline_session(b["id"])
-        auto = measured_slot_day(b["time_slot"], b["day_type"], s["started_at"] / 1000 if s else None)
         print(f"  {b['name']:<20} 측정 {when}  평소 공유기 {_v(gw, 'ms')} / 외부 {_v(ext, 'ms')}  "
               f"Wi-Fi {b['ssid'] or '-'}  외부 ping {b['ext_target']}"
-              f"{'' if b['gw_ping_ok'] else '  (공유기 ping 막힘)'}"
-              f"{f'  (시간대·요일 직접 고름: 실제 측정은 {auto[0]}·{auto[1]})' if auto else ''}")
+              f"{'' if b['gw_ping_ok'] else '  (공유기 ping 막힘)'}")
     print("\n최근 세션")
     for s in st.list_sessions()[:15]:
         print(f"  #{s['id']:<4} {s['kind']:<10} {s['status']:<10} "
@@ -499,10 +480,7 @@ def main(argv=None):
     b = sub.add_parser("baseline", help="기준 측정")
     b.add_argument("--place", required=True)
     b.add_argument("--minutes", type=float, default=None)
-    b.add_argument("--slot", choices=SLOTS, default=None, help="기준 이름의 시간대 (없으면 지금 시각으로 자동)")
-    b.add_argument("--day", choices=DAYS, default=None, help="기준 이름의 요일 (없으면 오늘로 자동. 공휴일이면 주말)")
-    b.add_argument("--yes", action="store_true",
-                   help="묻지 않고 진행 (같은 이름 기준 교체, 지금 시각과 다른 시간대·요일)")
+    b.add_argument("--yes", action="store_true", help="같은 이름 기준이 있어도 묻지 않고 교체")
     b.add_argument("--sim", nargs="?", const="normal", default=None, help="시뮬레이션 (시나리오)")
     b.add_argument("--block-gw", action="store_true", help="(시뮬레이션) 공유기 ping 막힌 네트워크")
     b.set_defaults(func=cmd_baseline)
