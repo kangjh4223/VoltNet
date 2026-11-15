@@ -47,5 +47,45 @@ def normalize_place(place):
     return " ".join((place or "").split())
 
 
-def baseline_name(place, ts):
-    return f"{normalize_place(place)}-{time_slot(ts)}-{day_type(ts)}"
+SLOTS = ("새벽", "오전", "오후", "저녁")
+DAYS = ("평일", "주말")
+
+
+def baseline_name(place, ts, slot=None, day=None):
+    """'도서관-오후-평일'. slot/day 를 안 주면 ts 시각으로 자동 (설계 결정 2)."""
+    return f"{normalize_place(place)}-{slot or time_slot(ts)}-{day or day_type(ts)}"
+
+
+def check_slot_day(slot, day):
+    """사용자가 고른 시간대·요일 확인. 잘못된 값이면 ValueError."""
+    if slot is not None and slot not in SLOTS:
+        raise ValueError(f"시간대는 {', '.join(SLOTS)} 중에서 골라 주세요.")
+    if day is not None and day not in DAYS:
+        raise ValueError(f"요일은 {', '.join(DAYS)} 중에서 골라 주세요.")
+
+
+def custom_slot_day_message(slot, day, ts):
+    """고른 시간대·요일이 지금 시각(ts)의 자동 값과 다르면 시작 전에 물어볼 문구, 같으면 None."""
+    auto_s, auto_d = time_slot(ts), day_type(ts)
+    slot, day = slot or auto_s, day or auto_d
+    if (slot, day) == (auto_s, auto_d):
+        return None
+    if day == auto_d:
+        q = f"지금은 {auto_s}인데 {slot}으로 저장할까요?"
+    elif slot == auto_s:
+        q = f"오늘은 {auto_d}인데 {day}로 저장할까요?"
+    else:
+        q = f"지금은 {auto_d} {auto_s}인데 {day} {slot}으로 저장할까요?"
+    msg = q + " 기준은 측정하는 시간의 네트워크 상태로 저장돼요."
+    if day == "주말" and auto_d == "평일":
+        msg += " 공휴일이면 주말로 저장해도 돼요."
+    return msg
+
+
+def measured_slot_day(slot, day, started_ts):
+    """기준의 시간대·요일이 실제 측정 시각의 자동 값과 다르면 (자동 시간대, 자동 요일), 같거나 모르면 None.
+    '자동 값과 다르게 저장된 기준'을 찾을 때 쓴다 (측정 시각 = 기준 측정 세션의 started_at)."""
+    if not started_ts:
+        return None
+    auto = (time_slot(started_ts), day_type(started_ts))
+    return None if (slot, day) == auto else auto

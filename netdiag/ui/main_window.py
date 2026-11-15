@@ -33,7 +33,8 @@ class MainWindow(QMainWindow):
         self.toast = Toast(self)
 
         # 화면 -> 명령
-        self.first.startBaseline.connect(lambda place: self.ctl.start_baseline(place))
+        self.first.startBaseline.connect(lambda place, slot, day: self.ctl.start_baseline(
+            place, slot=slot or None, day=day or None))
         self.first.diagnoseWithoutBaseline.connect(lambda: self.ctl.start_diagnosis(None))
         self.first.back.connect(self.show_start)
         self.home.startDiagnosis.connect(self.ctl.start_diagnosis)
@@ -53,7 +54,7 @@ class MainWindow(QMainWindow):
         self.ctl.toast.connect(self.toast.show_text)
         self.ctl.busy.connect(self._busy)
         self.ctl.baselineStarted.connect(self._baseline_started)
-        self.ctl.baselineNeedsConfirm.connect(self._confirm_replace)
+        self.ctl.baselineNeedsConfirm.connect(self._confirm_baseline)
         self.ctl.startFailed.connect(lambda msg: self.toast.show_text(msg, "warn"))
 
         self.show_start()
@@ -130,10 +131,16 @@ class MainWindow(QMainWindow):
         box.exec()
         return box.clickedButton() is y
 
-    def _confirm_replace(self, place, name):
-        if self._ask("같은 이름의 기준", f"‘{name}’ 기준이 이미 있어요. 새로 측정하면 측정이 끝난 뒤 이전 기록은 삭제되고 "
+    def _confirm_baseline(self, place, r):
+        """시작 전 확인: 고른 시간대·요일이 지금과 다름(custom) → 같은 이름 교체(replace) 순서로 물어본다."""
+        opts = dict(slot=r["slot"], day=r["day"], confirm_custom=True)
+        if r.get("kind") == "custom":
+            if self._ask("시간대·요일 확인", f"{r['message']}\n\n저장될 이름: {r['name']}", "이대로 측정", "다시 고르기"):
+                self.ctl.start_baseline(place, **opts)
+            return
+        if self._ask("같은 이름의 기준", f"‘{r['name']}’ 기준이 이미 있어요. 새로 측정하면 측정이 끝난 뒤 이전 기록은 삭제되고 "
                      f"새 기준으로 바뀌어요. 계속할까요?"):
-            self.ctl.start_baseline(place, confirm_replace=True)
+            self.ctl.start_baseline(place, confirm_replace=True, **opts)
 
     def _stop_baseline(self):
         if self._ask("기준 측정 중단", "측정을 중단할까요? 기존 기준은 그대로 남아요.", "중단", "계속 측정"):

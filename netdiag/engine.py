@@ -32,7 +32,8 @@ from collections import namedtuple
 from netdiag.analysis.analyzer import Analyzer
 from netdiag.analysis.rules import WARMUP
 from netdiag.baseline.service import compute_baseline
-from netdiag.config import baseline_name, day_type, normalize_place, time_slot
+from netdiag.config import (baseline_name, check_slot_day, custom_slot_day_message, day_type, measured_slot_day,
+                            normalize_place, time_slot)
 from netdiag.explain.llm import Explainer, build_payload
 from netdiag.models import ProbeNote, SlowSample
 from netdiag.pipeline.window import WindowBuilder
@@ -68,27 +69,43 @@ class Engine:
             self._emit("notice", message=f"지난번에 측정 중 프로그램이 꺼진 기록을 '중단'으로 정리했어요 (세션 {ids}).")
 
     # ------------------------------------------------------------------ 명령
-    def start_baseline(self, place, confirm_replace=False, duration_sec=None):
-        """같은 이름의 기준이 있으면 confirm_replace=True 일 때만 진행 (성공하면 이전 기록 삭제)."""
+    def start_baseline(self, place, confirm_replace=False, duration_sec=None, slot=None, day=None,
+                       confirm_custom=False):
+        """기준 측정 시작. 확인이 필요하면 시작하지 않고 {"needs_confirm": True, "kind": ...} 를 돌려준다.
+
+        slot/day: 기준 이름의 시간대·요일. 안 주면 지금 시각으로 자동 (설계 결정 2).
+          자동 값과 다르면 confirm_custom=True 일 때만 진행 (kind="custom", message=물어볼 문구).
+        같은 이름의 기준이 있으면 confirm_replace=True 일 때만 진행 (kind="replace", 성공하면 이전 기록 삭제).
+        """
         with self._lock:
             self._require_idle()
             place = normalize_place(place)
             if not place:
                 raise ValueError("장소 이름을 입력해 주세요.")
+            check_slot_day(slot, day)
             now = time.time()
-            name = baseline_name(place, now)
+            slot, day = slot or time_slot(now), day or day_type(now)
+            name = baseline_name(place, now, slot, day)
+            ask = {"needs_confirm": True, "name": name, "slot": slot, "day": day}
+            custom = custom_slot_day_message(slot, day, now)
+            if custom and not confirm_custom:
+                return {**ask, "kind": "custom", "message": custom}
             existing = self.storage.get_baseline(name)
             if existing and not confirm_replace:
-                return {"needs_confirm": True, "name": name}
+                return {**ask, "kind": "replace"}
             probes = self.probe_factory()
             net = probes.network_info()
             sid = self.storage.create_session("baseline", self.cfg, place=place, net=dataclasses.asdict(net),
                                               ext_target=getattr(probes, "ext_target", None))
+            if custom:
+                self.storage.append_session_note(sid, f"기준 이름의 시간대·요일을 직접 고름: {slot}·{day} "
+                                                      f"(측정 시각의 자동 값 {time_slot(now)}·{day_type(now)})")
             self._ctx = dict(kind="baseline", session_id=sid, name=name, place=place, start=now,
-                             slot=time_slot(now), day=day_type(now), net=net,
+                             slot=slot, day=day, net=net,
                              duration=duration_sec or self.cfg["baseline"]["duration_sec"])
             self._launch(probes, BASELINE)
-            return {"needs_confirm": False, "name": name, "session_id": sid, "replacing": bool(existing)}
+            return {"needs_confirm": False, "name": name, "session_id": sid, "replacing": bool(existing),
+                    "slot": slot, "day": day, "custom": bool(custom)}
 
     def start_diagnosis(self, baseline_name_=None):
         """baseline_name_ 이 없으면 지금 Wi-Fi(SSID)와 시간대에 맞는 기준을 자동으로 고른다."""
@@ -179,6 +196,7 @@ class Engine:
         out = []
         for b in self.storage.list_baselines():
             s = self.storage.baseline_session(b["id"])
+            auto = measured_slot_day(b["time_slot"], b["day_type"], sec(s["started_at"]) if s else None)
             out.append({
                 "id": b["id"], "name": b["name"], "place": b["place"], "ssid": b["ssid"],
                 "time_slot": b["time_slot"], "day_type": b["day_type"], "ext_target": b["ext_target"],
@@ -186,6 +204,8 @@ class Engine:
                 "measured_at": sec(b["measured_at"]),
                 "duration_sec": (s["ended_at"] - s["started_at"]) / 1000.0 if s and s["ended_at"] else None,
                 "stats": self.storage.get_baseline_stats(b["id"]),
+                # 사용자가 시간대·요일을 자동 값과 다르게 골랐으면 실제 측정 시각의 자동 값 (같으면 None)
+                "measured_slot_day": auto,
             })
         return out
 
