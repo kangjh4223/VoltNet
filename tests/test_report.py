@@ -123,3 +123,52 @@ def test_report_says_which_result_to_use(two_phase_db):
     md = to_markdown(summarize(collect(st, CFG, 75)), 75)
     assert "1차는 규칙 변경 전 실시간 판정이 섞여 있어 **재생 결과**를 기준으로" in md
     assert "2차는 동결 버전(config-v1)으로 돌렸으므로 **실시간 결과**로 본다" in md
+
+
+# ---------------------------------------------------------------- 실험 조건 (다른 Wi-Fi 기준, 초기화 표시)
+def test_phase2_session_on_other_wifi_is_excluded_and_resets_flagged(two_phase_db, tmp_path):
+    st, s1, s2 = two_phase_db
+    s3 = _session(st, "실험: a / 2차(config-v1) @ 96d1bfc", [("normal", 180)], seed=3)
+    st._q("UPDATE sessions SET ssid='SIM_WiFi' WHERE id IN (?, ?)", (s1, s2))
+    st._q("UPDATE sessions SET ssid='Other_5G' WHERE id=?", (s3,))       # 기준은 SIM_WiFi 에서 잼
+    st._q("UPDATE sessions SET ssid='Other_5G' WHERE id=?", (s1,))       # 1차는 제외 대상 아님
+    st.insert_event(s2, time.time(), "clock_jump")
+    st.insert_event(s2, time.time(), "network_change", note="a -> b")
+    summary = summarize(collect(st, CFG, settle_sec=75))
+    d2 = summary[2]
+    assert d2["sessions"] == [s2] and list(d2["excluded"]) == [s3]
+    assert "다른 Wi-Fi 기준 사용 = 실험 조건 위반" in d2["excluded"][s3]
+    assert d2["flags"] == {s2: ["시계 점프(절전 복귀 등) 1번", "Wi-Fi 바뀜 1번"]}
+    assert s1 in summary[1]["sessions"] and not summary[1]["excluded"]
+    md = to_markdown(summary, 75)
+    assert f"- 세션 {s3}: 다른 Wi-Fi 기준 사용" in md and "Other_5G" not in md and "SIM_WiFi" not in md
+    assert f"- 세션 {s2}: 시계 점프(절전 복귀 등) 1번, Wi-Fi 바뀜 1번" in md
+    _, files = write_report(st, CFG, str(tmp_path / "r"), 75)
+    steps = (tmp_path / "r" / "steps.csv").read_text(encoding="utf-8-sig")
+    assert steps.splitlines()[0].endswith(",excluded,flags") and "실험 조건 위반" in steps
+
+
+def test_phase2_condition():
+    from netdiag.tools.experiment import phase2_condition
+    b = {"name": "집-오후-주말", "ssid": "Home"}
+    assert phase2_condition(b, "Home") is None
+    assert "다른 Wi-Fi(Home)" in phase2_condition(b, "Phone")
+    assert "기준이 없어요" in phase2_condition(None, "Phone")
+    assert "연결되어 있지 않아요" in phase2_condition(b, None)
+    assert phase2_condition({"name": "x", "ssid": None}, "Home") is None   # 기준의 Wi-Fi 를 모르면 막지 않음
+
+
+def test_phase2_refuses_without_matching_baseline(monkeypatch, tmp_path):
+    import netdiag.tools.experiment as ex
+    monkeypatch.setattr(ex, "freeze_status", lambda tag: (True, "abc1234", "같아요"))
+    plan = tmp_path / "p.json"
+    plan.write_text('{"steps": [{"scenario": "n", "expected": "정상", "sec": 1}]}', encoding="utf-8")
+    db = str(tmp_path / "t.db")
+    with pytest.raises(SystemExit, match="2차 실험을 시작하지 않았어요: .*기준이 없어요"):
+        cli.main(["--db", db, "experiment", "--plan", str(plan), "--sim", "--phase", "2"])
+    st = Storage(db)
+    st.save_baseline("핫스팟-오후-주말", "핫스팟", "오후", "주말", "iPhone", None, {}, {"gw": True, "ext": True})
+    with pytest.raises(SystemExit, match=r"다른 Wi-Fi\(iPhone\)"):
+        cli.main(["--db", db, "experiment", "--plan", str(plan), "--sim", "--phase", "2",
+                  "--baseline", "핫스팟-오후-주말"])
+    assert st.list_sessions("diagnosis") == []                           # 세션을 만들지 않음

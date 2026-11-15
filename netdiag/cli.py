@@ -289,7 +289,8 @@ def cmd_experiment(args):
 
     from netdiag.analysis.reproduction import NO_DATA, NOT_REPRODUCED, REPRODUCED
     from netdiag.tools.experiment import (FREEZE_TAG, ExperimentRunner, auto_settle, check_step, fmt_duration,
-                                          freeze_status, live_accuracy_rows, load_plan, phase_note)
+                                          freeze_status, live_accuracy_rows, load_plan, phase2_condition,
+                                          phase_note)
     from netdiag.tools.replay import print_accuracy
     try:
         name, desc, steps = load_plan(args.plan)
@@ -316,6 +317,15 @@ def cmd_experiment(args):
         notes.append(phase_note(1))
     engine, cfg = _make_engine(args)
     settle = 0 if args.no_settle else auto_settle(cfg)
+    baseline = args.baseline
+    if args.phase == 2:                 # 다른 Wi-Fi 의 기준·기준 없음은 실험 조건 위반 → 시작하지 않음
+        net = engine.probe_factory().network_info()
+        b = engine.storage.get_baseline(args.baseline) if args.baseline else engine.match_baseline(net)["baseline"]
+        why = phase2_condition(b, net.ssid if net else None)
+        if why:
+            sys.exit(f"2차 실험을 시작하지 않았어요: {why}")
+        baseline = b["name"]            # 확인한 기준으로 시작 (start_diagnosis 가 다시 고르지 않게)
+        print(f"비교 기준: {baseline} (지금 Wi-Fi 와 같은 Wi-Fi 에서 잰 기준)")
 
     print(f"실험: {name}" + (f" — {desc}" if desc else ""))
     print(f"단계 {len(steps)}개, 측정 시간 합계 {fmt_duration(sum(s.sec for s in steps))} "
@@ -324,7 +334,7 @@ def cmd_experiment(args):
     if settle:
         print(f"평가할 때 각 단계 시작 후 {fmt_duration(settle)}는 빼요 (판정이 새 상황을 따라오는 시간).")
 
-    sid = engine.start_diagnosis(args.baseline)
+    sid = engine.start_diagnosis(baseline)
     engine.storage.append_session_note(sid, " / ".join(notes))
     shared = {"last": None}
     stopped = threading.Event()

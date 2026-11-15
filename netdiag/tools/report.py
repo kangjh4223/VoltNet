@@ -27,9 +27,35 @@ def _plan_name(note):
     return "-"
 
 
+MISMATCH = "다른 Wi-Fi 기준 사용 = 실험 조건 위반"
+RESET_KO = {"network_change": "Wi-Fi 바뀜", "clock_jump": "시계 점프(절전 복귀 등)"}
+
+
+def session_check(storage, s):
+    """-> (제외 이유 또는 None, 표시 목록)
+
+    제외: 2차 세션인데 진단한 Wi-Fi 와 기준을 잰 Wi-Fi 가 다름 (experiment --phase 2 는 이제 시작 전에 막는다).
+          보고서에는 Wi-Fi 이름을 쓰지 않는다 (깃에 올라감).
+    표시: Wi-Fi 바뀜·시계 점프로 실시간 판정이 처음부터 다시 시작된 적이 있음. 재생은 이 초기화를 따라 하지 않아서
+          (측정값을 이어서 윈도우를 만듦) 그 근처에서 실시간과 재생 판정이 다를 수 있다 (정확도에서 빼지는 않음).
+    """
+    excluded = None
+    if session_phase(s.get("note")) == 2 and s.get("baseline_id") and s.get("ssid"):
+        b = storage.get_baseline_by_id(s["baseline_id"])
+        if b and b.get("ssid") and b["ssid"] != s["ssid"]:
+            excluded = f"{MISMATCH} (기준 '{b['name']}' 은 다른 Wi-Fi 에서 잰 기준)"
+    counts = defaultdict(int)
+    for e in storage.list_events(s["id"]):
+        if e["type"] in RESET_KO:
+            counts[e["type"]] += 1
+    flags = [f"{RESET_KO[t]} {n}번" for t, n in sorted(counts.items())]
+    return excluded, flags
+
+
 def collect(storage, cfg, settle_sec=0, sessions=None):
     """-> 단계 행 목록 [{phase, session, plan, scenario, expected, accept, repro, repro_note,
-                      live_w, live_c, personal_w, personal_c, fixed_w, fixed_c, personal_confusion}]"""
+                      live_w, live_c, personal_w, personal_c, fixed_w, fixed_c, personal_confusion,
+                      excluded(제외 이유 또는 None), flags(실시간 초기화 표시)}]"""
     rows = []
     for s in sorted(storage.list_sessions("diagnosis"), key=lambda x: x["id"]):
         sid = s["id"]
@@ -37,6 +63,7 @@ def collect(storage, cfg, settle_sec=0, sessions=None):
             continue
         if not storage.get_labels(sid):
             continue
+        excluded, flags = session_check(storage, s)
         by_mode = {"live": live_accuracy_rows(storage, sid, settle_sec),
                    "personal": replay_session(storage, sid, cfg, "personal", settle_sec)[1],
                    "fixed": replay_session(storage, sid, cfg, "fixed", settle_sec)[1]}
@@ -44,7 +71,7 @@ def collect(storage, cfg, settle_sec=0, sessions=None):
             row = {"phase": session_phase(s.get("note")), "session": sid, "plan": _plan_name(s.get("note")),
                    "scenario": base["scenario"], "expected": base["expected"], "accept": base["accept"],
                    "repro": base["repro"], "repro_note": base["repro_note"],
-                   "personal_confusion": base["confusion"]}
+                   "personal_confusion": base["confusion"], "excluded": excluded, "flags": flags}
             for m in MODES:
                 r = by_mode[m][i]
                 row[f"{m}_w"], row[f"{m}_c"] = r["windows"], r["correct"]
@@ -64,7 +91,8 @@ def summarize(rows):
     """단계 행 -> 1차/2차별 요약 dict."""
     out = {}
     for phase in sorted({r["phase"] for r in rows}):
-        pr = [r for r in rows if r["phase"] == phase]
+        all_rows = [r for r in rows if r["phase"] == phase]
+        pr = [r for r in all_rows if not r.get("excluded")]        # 실험 조건 위반 세션은 통째로 뺀다
         used = [r for r in pr if r["repro"] != NOT_REPRODUCED]
         groups = defaultdict(lambda: {m: [0, 0] for m in MODES} | {"steps": 0, "sessions": set()})
         for r in used:
@@ -83,7 +111,9 @@ def summarize(rows):
                 confusion[_accept_txt(r)][k] += v
         out[phase] = {"rows": pr, "groups": dict(groups), "total": total, "fp": fp, "confusion": confusion,
                       "repro_fail": [r for r in pr if r["repro"] == NOT_REPRODUCED],
-                      "sessions": sorted({r["session"] for r in pr})}
+                      "sessions": sorted({r["session"] for r in pr}),
+                      "excluded": {r["session"]: r["excluded"] for r in all_rows if r.get("excluded")},
+                      "flags": {r["session"]: r["flags"] for r in pr if r.get("flags")}}
     return out
 
 
@@ -95,6 +125,13 @@ def to_markdown(summary, settle_sec):
              "2차는 동결 버전(config-v1)으로 돌렸으므로 **실시간 결과**로 본다.", ""]
     for phase, d in summary.items():
         lines += [f"## {PHASE_KO[phase]} — 세션 {', '.join(map(str, d['sessions']))}", ""]
+        if d.get("excluded"):
+            lines += ["**제외한 세션** (정확도·표에 넣지 않음):"]
+            lines += [f"- 세션 {sid}: {why}" for sid, why in sorted(d["excluded"].items())] + [""]
+        if d.get("flags"):
+            lines += ["**실시간 판정이 처음부터 다시 시작된 세션** (재생은 이 초기화를 따라 하지 않아 그 근처에서 "
+                      "실시간과 재생이 다를 수 있음. 정확도에서는 빼지 않음):"]
+            lines += [f"- 세션 {sid}: {', '.join(f)}" for sid, f in sorted(d["flags"].items())] + [""]
         t, fp = d["total"], d["fp"]
         lines += ["| | " + " | ".join(MODE_KO[m] for m in MODES) + " |", "|---|" + "---:|" * len(MODES),
                   "| 전체 정확도 | " + " | ".join(f"{_acc(*t[m])} ({t[m][0]}/{t[m][1]})" for m in MODES) + " |",
@@ -140,9 +177,10 @@ def write_report(storage, cfg, out_dir, settle_sec=0, sessions=None):
         files.append(p)
 
     write_csv("steps.csv", ["phase", "session", "plan", "scenario", "accept", "repro"]
-              + [f"{m}_{x}" for m in MODES for x in ("correct", "windows")],
+              + [f"{m}_{x}" for m in MODES for x in ("correct", "windows")] + ["excluded", "flags"],
               [[r["phase"], r["session"], r["plan"], r["scenario"], _accept_txt(r), r["repro"] or ""]
-               + [r[f"{m}_{x}"] for m in MODES for x in ("c", "w")] for r in rows])
+               + [r[f"{m}_{x}"] for m in MODES for x in ("c", "w")]
+               + [r.get("excluded") or "", "; ".join(r.get("flags") or [])] for r in rows])
     write_csv("summary.csv", ["phase", "scenario", "accept", "steps"] + [f"{m}_{x}" for m in MODES for x in ("correct", "windows")],
               [[p, sc, acc, g["steps"]] + [g[m][i] for m in MODES for i in (0, 1)]
                for p, d in summary.items() for (sc, acc), g in d["groups"].items()])

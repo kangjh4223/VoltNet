@@ -126,6 +126,23 @@ def freeze_status(tag=FREEZE_TAG, run=subprocess.run):
         return None, None, "git 을 실행할 수 없어서 동결 여부를 확인할 수 없어요."
 
 
+def phase2_condition(baseline, ssid):
+    """2차 실험을 시작해도 되는지. -> None(된다) 또는 막는 이유.
+
+    2차 결과는 '그 Wi-Fi 의 평소 상태(기준)'와 비교한 판정이어야 한다. 다른 Wi-Fi 에서 잰 기준이나
+    일반 기준값으로 돌린 세션은 실험 조건 위반이라 보고서에서 빠지므로, 시작 전에 막는다 (세션 26·27 같은 경우).
+    """
+    if not ssid:
+        return "Wi-Fi 에 연결되어 있지 않아요. Wi-Fi 에 연결한 뒤 다시 시작해 주세요."
+    if baseline is None:
+        return (f"지금 Wi-Fi({ssid})에서 잰 기준이 없어요. 2차 실험은 기준과 비교해야 해서, "
+                "먼저 baseline --place <장소> 로 10분 기준을 재 주세요.")
+    if baseline.get("ssid") and baseline["ssid"] != ssid:
+        return (f"기준 '{baseline['name']}' 은 다른 Wi-Fi({baseline['ssid']})에서 잰 기준이에요. 지금 Wi-Fi 는 {ssid} 예요. "
+                "같은 Wi-Fi 의 기준으로만 2차 실험을 할 수 있어요 (--baseline 을 빼면 지금 Wi-Fi 의 기준을 자동으로 골라요).")
+    return None
+
+
 def auto_settle(cfg):
     """상황이 바뀐 뒤 판정이 따라오기까지 걸리는 시간: 윈도우 + 히스테리시스."""
     return cfg["window_sec"] + cfg["step_sec"] * cfg["hysteresis_n"]

@@ -1,36 +1,36 @@
-﻿phase,session,plan,scenario,accept,repro,live_correct,live_windows,personal_correct,personal_windows,fixed_correct,fixed_windows
-1,4,-,다운로드,정상,,0,31,31,31,31,31
-1,6,home_basic,normal,정상,확인 안 함,20,20,21,21,21,21
-1,6,home_basic,weak_signal,신호 약함 / 정상+weak_signal,재현됨,0,21,21,21,21,21
-1,6,home_basic,normal,정상,확인 안 함,9,9,9,9,9,9
-1,6,home_basic,own_traffic,내 트래픽 포화,재현 실패,0,21,0,21,0,21
-1,6,home_basic,normal,정상,확인 안 함,9,9,9,9,9,9
-1,8,hotspot,normal,정상,확인 안 함,7,21,7,21,8,21
-1,8,hotspot,own_traffic,내 트래픽 포화,재현됨,21,21,21,21,21,21
-1,8,hotspot,normal,정상,확인 안 함,8,8,9,9,9,9
-1,12,home_congestion,normal,정상,확인 안 함,21,21,21,21,21,21
-1,12,home_congestion,other_download,Wi-Fi 혼잡·간섭 / 정상 / 회선(통신사) 문제,재현됨,21,21,21,21,21,21
-1,12,home_congestion,normal,정상,확인 안 함,9,9,9,9,9,9
-1,12,home_congestion,other_upload,Wi-Fi 혼잡·간섭 / 정상 / 회선(통신사) 문제,재현됨,21,21,21,21,21,21
-1,12,home_congestion,normal,정상,확인 안 함,9,9,9,9,9,9
-2,13,home_basic,normal,정상,확인 안 함,0,0,0,0,0,0
-2,15,home_basic,normal,정상,확인 안 함,21,21,21,21,21,21
-2,15,home_basic,weak_signal,신호 약함 / 정상+weak_signal,재현됨,21,21,21,21,21,21
-2,15,home_basic,normal,정상,확인 안 함,9,9,9,9,9,9
-2,15,home_basic,own_traffic,내 트래픽 포화,재현 실패,0,3,0,3,0,3
-2,16,home_basic,normal,정상,확인 안 함,20,20,21,21,21,21
-2,16,home_basic,weak_signal,신호 약함 / 정상+weak_signal,재현됨,18,20,19,21,19,21
-2,16,home_basic,normal,정상,확인 안 함,9,9,9,9,9,9
-2,16,home_basic,own_traffic,내 트래픽 포화,재현 실패,0,21,0,21,0,21
-2,16,home_basic,normal,정상,확인 안 함,8,8,9,9,9,9
-2,17,home_congestion,normal,정상,확인 안 함,21,21,21,21,21,21
-2,17,home_congestion,other_download,Wi-Fi 혼잡·간섭 / 정상 / 회선(통신사) 문제,재현됨,20,20,21,21,21,21
-2,17,home_congestion,normal,정상,확인 안 함,9,9,9,9,9,9
-2,17,home_congestion,other_upload,Wi-Fi 혼잡·간섭 / 정상 / 회선(통신사) 문제,재현됨,21,21,21,21,21,21
-2,17,home_congestion,normal,정상,확인 안 함,8,8,9,9,9,9
-2,19,hotspot,normal,정상,확인 안 함,21,21,21,21,21,21
-2,19,hotspot,own_traffic,내 트래픽 포화,재현됨,21,21,21,21,21,21
-2,19,hotspot,normal,정상,확인 안 함,8,8,9,9,0,9
-2,20,hotspot,normal,정상,확인 안 함,21,21,21,21,21,21
-2,20,hotspot,own_traffic,내 트래픽 포화,재현됨,20,20,21,21,1,21
-2,20,hotspot,normal,정상,확인 안 함,8,8,9,9,6,9
+﻿phase,session,plan,scenario,accept,repro,live_correct,live_windows,personal_correct,personal_windows,fixed_correct,fixed_windows,excluded,flags
+1,4,-,다운로드,정상,,0,31,31,31,31,31,,
+1,6,home_basic,normal,정상,확인 안 함,20,20,21,21,21,21,,
+1,6,home_basic,weak_signal,신호 약함 / 정상+weak_signal,재현됨,0,21,21,21,21,21,,
+1,6,home_basic,normal,정상,확인 안 함,9,9,9,9,9,9,,
+1,6,home_basic,own_traffic,내 트래픽 포화,재현 실패,0,21,0,21,0,21,,
+1,6,home_basic,normal,정상,확인 안 함,9,9,9,9,9,9,,
+1,8,hotspot,normal,정상,확인 안 함,7,21,7,21,8,21,,
+1,8,hotspot,own_traffic,내 트래픽 포화,재현됨,21,21,21,21,21,21,,
+1,8,hotspot,normal,정상,확인 안 함,8,8,9,9,9,9,,
+1,12,home_congestion,normal,정상,확인 안 함,21,21,21,21,21,21,,
+1,12,home_congestion,other_download,Wi-Fi 혼잡·간섭 / 정상 / 회선(통신사) 문제,재현됨,21,21,21,21,21,21,,
+1,12,home_congestion,normal,정상,확인 안 함,9,9,9,9,9,9,,
+1,12,home_congestion,other_upload,Wi-Fi 혼잡·간섭 / 정상 / 회선(통신사) 문제,재현됨,21,21,21,21,21,21,,
+1,12,home_congestion,normal,정상,확인 안 함,9,9,9,9,9,9,,
+2,13,home_basic,normal,정상,확인 안 함,0,0,0,0,0,0,,
+2,15,home_basic,normal,정상,확인 안 함,21,21,21,21,21,21,,
+2,15,home_basic,weak_signal,신호 약함 / 정상+weak_signal,재현됨,21,21,21,21,21,21,,
+2,15,home_basic,normal,정상,확인 안 함,9,9,9,9,9,9,,
+2,15,home_basic,own_traffic,내 트래픽 포화,재현 실패,0,3,0,3,0,3,,
+2,16,home_basic,normal,정상,확인 안 함,20,20,21,21,21,21,,
+2,16,home_basic,weak_signal,신호 약함 / 정상+weak_signal,재현됨,18,20,19,21,19,21,,
+2,16,home_basic,normal,정상,확인 안 함,9,9,9,9,9,9,,
+2,16,home_basic,own_traffic,내 트래픽 포화,재현 실패,0,21,0,21,0,21,,
+2,16,home_basic,normal,정상,확인 안 함,8,8,9,9,9,9,,
+2,17,home_congestion,normal,정상,확인 안 함,21,21,21,21,21,21,,
+2,17,home_congestion,other_download,Wi-Fi 혼잡·간섭 / 정상 / 회선(통신사) 문제,재현됨,20,20,21,21,21,21,,
+2,17,home_congestion,normal,정상,확인 안 함,9,9,9,9,9,9,,
+2,17,home_congestion,other_upload,Wi-Fi 혼잡·간섭 / 정상 / 회선(통신사) 문제,재현됨,21,21,21,21,21,21,,
+2,17,home_congestion,normal,정상,확인 안 함,8,8,9,9,9,9,,
+2,19,hotspot,normal,정상,확인 안 함,21,21,21,21,21,21,,
+2,19,hotspot,own_traffic,내 트래픽 포화,재현됨,21,21,21,21,21,21,,
+2,19,hotspot,normal,정상,확인 안 함,8,8,9,9,0,9,,
+2,20,hotspot,normal,정상,확인 안 함,21,21,21,21,21,21,,
+2,20,hotspot,own_traffic,내 트래픽 포화,재현됨,20,20,21,21,1,21,,
+2,20,hotspot,normal,정상,확인 안 함,8,8,9,9,6,9,,
