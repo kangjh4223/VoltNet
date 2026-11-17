@@ -1,0 +1,228 @@
+"""Windows Native Wifi API (wlanapi.dll) 를 ctypes 로 부른다. Windows 전용.
+
+netsh 대신 쓰는 이유:
+  - WlanScan 으로 새로 스캔시킬 수 있다 (netsh 는 Windows 가 갖고 있던 스캔 결과만 보여줌)
+  - BSS 목록에 비콘 IE 원본이 들어 있어서 채널 사용률·기기 수·규격·채널 폭을 연결 없이 읽을 수 있다
+  - 출력 언어(한/영)와 무관
+
+Windows 11 24H2 부터는 스캔 결과를 읽으려면 위치 권한이 필요할 수 있다 (ERROR_ACCESS_DENIED = 5).
+"""
+import ctypes
+import time
+from ctypes import wintypes
+
+ERROR_SUCCESS = 0
+ERROR_ACCESS_DENIED = 5
+
+WLAN_AVAILABLE_NETWORK_CONNECTED = 0x1
+WLAN_AVAILABLE_NETWORK_HAS_PROFILE = 0x2
+
+INTERFACE_STATES = {0: "not_ready", 1: "connected", 2: "ad_hoc_formed", 3: "disconnecting",
+                    4: "disconnected", 5: "associating", 6: "discovering", 7: "authenticating"}
+PHY_TYPES = {1: "fhss", 2: "dsss", 3: "irbaseband", 4: "a", 5: "b", 6: "g", 7: "n", 8: "ac",
+             9: "ad", 10: "ax", 11: "be"}
+AUTH_ALGOS = {1: "open", 2: "shared", 3: "wpa", 4: "wpa_psk", 5: "wpa_none", 6: "rsna", 7: "rsna_psk",
+              8: "wpa3", 9: "wpa3_sae", 10: "owe", 11: "wpa3_ent"}
+
+
+class WlanError(Exception):
+    def __init__(self, func, code):
+        super().__init__(f"{func} 실패 (코드 {code})")
+        self.func, self.code = func, code
+
+
+class GUID(ctypes.Structure):
+    _fields_ = [("Data1", wintypes.DWORD), ("Data2", wintypes.WORD), ("Data3", wintypes.WORD),
+                ("Data4", ctypes.c_ubyte * 8)]
+
+    def __str__(self):
+        d4 = bytes(self.Data4)
+        return f"{self.Data1:08x}-{self.Data2:04x}-{self.Data3:04x}-{d4[:2].hex()}-{d4[2:].hex()}"
+
+
+class WLAN_INTERFACE_INFO(ctypes.Structure):
+    _fields_ = [("InterfaceGuid", GUID), ("strInterfaceDescription", ctypes.c_wchar * 256),
+                ("isState", wintypes.DWORD)]
+
+
+class WLAN_INTERFACE_INFO_LIST(ctypes.Structure):
+    _fields_ = [("dwNumberOfItems", wintypes.DWORD), ("dwIndex", wintypes.DWORD),
+                ("InterfaceInfo", WLAN_INTERFACE_INFO * 1)]
+
+
+class DOT11_SSID(ctypes.Structure):
+    _fields_ = [("uSSIDLength", wintypes.ULONG), ("ucSSID", ctypes.c_ubyte * 32)]
+
+    def text(self):
+        return bytes(self.ucSSID[:self.uSSIDLength]).decode("utf-8", errors="replace")
+
+
+class WLAN_RATE_SET(ctypes.Structure):
+    _fields_ = [("uRateSetLength", wintypes.ULONG), ("usRateSet", wintypes.USHORT * 126)]
+
+
+class WLAN_BSS_ENTRY(ctypes.Structure):
+    _fields_ = [("dot11Ssid", DOT11_SSID), ("uPhyId", wintypes.ULONG), ("dot11Bssid", ctypes.c_ubyte * 6),
+                ("dot11BssType", ctypes.c_int), ("dot11BssPhyType", ctypes.c_int), ("lRssi", wintypes.LONG),
+                ("uLinkQuality", wintypes.ULONG), ("bInRegDomain", ctypes.c_ubyte),
+                ("usBeaconPeriod", wintypes.USHORT), ("ullTimestamp", ctypes.c_ulonglong),
+                ("ullHostTimestamp", ctypes.c_ulonglong), ("usCapabilityInformation", wintypes.USHORT),
+                ("ulChCenterFrequency", wintypes.ULONG), ("wlanRateSet", WLAN_RATE_SET),
+                ("ulIeOffset", wintypes.ULONG), ("ulIeSize", wintypes.ULONG)]
+
+
+class WLAN_BSS_LIST(ctypes.Structure):
+    _fields_ = [("dwTotalSize", wintypes.DWORD), ("dwNumberOfItems", wintypes.DWORD),
+                ("wlanBssEntries", WLAN_BSS_ENTRY * 1)]
+
+
+class WLAN_AVAILABLE_NETWORK(ctypes.Structure):
+    _fields_ = [("strProfileName", ctypes.c_wchar * 256), ("dot11Ssid", DOT11_SSID),
+                ("dot11BssType", ctypes.c_int), ("uNumberOfBssids", wintypes.ULONG),
+                ("bNetworkConnectable", wintypes.BOOL), ("wlanNotConnectableReason", wintypes.DWORD),
+                ("uNumberOfPhyTypes", wintypes.ULONG), ("dot11PhyTypes", ctypes.c_int * 8),
+                ("bMorePhyTypes", wintypes.BOOL), ("wlanSignalQuality", wintypes.ULONG),
+                ("bSecurityEnabled", wintypes.BOOL), ("dot11DefaultAuthAlgorithm", ctypes.c_int),
+                ("dot11DefaultCipherAlgorithm", ctypes.c_int), ("dwFlags", wintypes.DWORD),
+                ("dwReserved", wintypes.DWORD)]
+
+
+class WLAN_AVAILABLE_NETWORK_LIST(ctypes.Structure):
+    _fields_ = [("dwNumberOfItems", wintypes.DWORD), ("dwIndex", wintypes.DWORD),
+                ("Network", WLAN_AVAILABLE_NETWORK * 1)]
+
+
+def _array_at(head_struct, field, item_type, count):
+    """가변 길이 배열(구조체 끝의 [1] 배열)을 count 개로 읽는다."""
+    addr = ctypes.addressof(head_struct) + getattr(type(head_struct), field).offset
+    return (item_type * count).from_address(addr)
+
+
+def freq_to_band_channel(khz):
+    mhz = khz / 1000
+    if 2400 <= mhz < 2500:
+        return "2.4", 14 if round(mhz) == 2484 else int(round((mhz - 2407) / 5))
+    if 5150 <= mhz < 5925:
+        return "5", int(round((mhz - 5000) / 5))
+    if 5925 <= mhz <= 7125:
+        return "6", int(round((mhz - 5950) / 5))
+    return None, None
+
+
+class Wlan:
+    """wlanapi 핸들 하나. with 문으로 쓴다."""
+
+    def __init__(self):
+        self.dll = ctypes.WinDLL("wlanapi.dll")
+        self.handle = wintypes.HANDLE()
+        ver = wintypes.DWORD()
+        rc = self.dll.WlanOpenHandle(2, None, ctypes.byref(ver), ctypes.byref(self.handle))
+        if rc != ERROR_SUCCESS:
+            raise WlanError("WlanOpenHandle", rc)
+
+    def close(self):
+        if self.handle:
+            self.dll.WlanCloseHandle(self.handle, None)
+            self.handle = wintypes.HANDLE()
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        self.close()
+
+    def _free(self, p):
+        self.dll.WlanFreeMemory(p)
+
+    def interfaces(self):
+        """[{guid(GUID), guid_str, description, state}]"""
+        p = ctypes.POINTER(WLAN_INTERFACE_INFO_LIST)()
+        rc = self.dll.WlanEnumInterfaces(self.handle, None, ctypes.byref(p))
+        if rc != ERROR_SUCCESS:
+            raise WlanError("WlanEnumInterfaces", rc)
+        try:
+            head = p.contents
+            out = []
+            for it in _array_at(head, "InterfaceInfo", WLAN_INTERFACE_INFO, head.dwNumberOfItems):
+                g = GUID.from_buffer_copy(it.InterfaceGuid)
+                out.append({"guid": g, "guid_str": str(g), "description": it.strInterfaceDescription,
+                            "state": INTERFACE_STATES.get(it.isState, str(it.isState))})
+            return out
+        finally:
+            self._free(p)
+
+    def scan(self, guid, wait_sec=4.0):
+        """새 스캔을 요청하고 wait_sec 기다린다. 요청이 거절돼도 (예: 이미 스캔 중) 예외 없이 False."""
+        rc = self.dll.WlanScan(self.handle, ctypes.byref(guid), None, None, None)
+        if rc == ERROR_SUCCESS and wait_sec:
+            time.sleep(wait_sec)
+        return rc == ERROR_SUCCESS
+
+    def bss_list(self, guid):
+        """[{ssid, bssid, rssi_dbm, link_quality, phy, freq_mhz, band, channel, ies(bytes)}]"""
+        p = ctypes.POINTER(WLAN_BSS_LIST)()
+        # dot11_BSS_type_any = 3, bSecurityEnabled 는 SSID 를 줄 때만 쓰임
+        rc = self.dll.WlanGetNetworkBssList(self.handle, ctypes.byref(guid), None, 3, False, None,
+                                            ctypes.byref(p))
+        if rc != ERROR_SUCCESS:
+            raise WlanError("WlanGetNetworkBssList", rc)
+        try:
+            head = p.contents
+            out = []
+            for e in _array_at(head, "wlanBssEntries", WLAN_BSS_ENTRY, head.dwNumberOfItems):
+                ies = ctypes.string_at(ctypes.addressof(e) + e.ulIeOffset, e.ulIeSize) if e.ulIeSize else b""
+                band, ch = freq_to_band_channel(e.ulChCenterFrequency)
+                out.append({
+                    "ssid": e.dot11Ssid.text(),
+                    "bssid": ":".join(f"{b:02x}" for b in e.dot11Bssid),
+                    "rssi_dbm": int(e.lRssi),
+                    "link_quality": int(e.uLinkQuality),
+                    "phy": PHY_TYPES.get(e.dot11BssPhyType, str(e.dot11BssPhyType)),
+                    "freq_mhz": e.ulChCenterFrequency / 1000,
+                    "band": band, "channel": ch, "ies": ies,
+                })
+            return out
+        finally:
+            self._free(p)
+
+    def available_networks(self, guid):
+        """[{ssid, profile, connectable, signal_pct, security, auth, connected, has_profile}]
+        프로필이 있는 SSID 는 프로필마다 한 줄, 없는 SSID 는 profile 이 ''."""
+        p = ctypes.POINTER(WLAN_AVAILABLE_NETWORK_LIST)()
+        rc = self.dll.WlanGetAvailableNetworkList(self.handle, ctypes.byref(guid), 0, None, ctypes.byref(p))
+        if rc != ERROR_SUCCESS:
+            raise WlanError("WlanGetAvailableNetworkList", rc)
+        try:
+            head = p.contents
+            out = []
+            for n in _array_at(head, "Network", WLAN_AVAILABLE_NETWORK, head.dwNumberOfItems):
+                out.append({
+                    "ssid": n.dot11Ssid.text(),
+                    "profile": n.strProfileName,
+                    "connectable": bool(n.bNetworkConnectable),
+                    "signal_pct": int(n.wlanSignalQuality),
+                    "security": bool(n.bSecurityEnabled),
+                    "auth": AUTH_ALGOS.get(n.dot11DefaultAuthAlgorithm, str(n.dot11DefaultAuthAlgorithm)),
+                    "connected": bool(n.dwFlags & WLAN_AVAILABLE_NETWORK_CONNECTED),
+                    "has_profile": bool(n.dwFlags & WLAN_AVAILABLE_NETWORK_HAS_PROFILE),
+                })
+            return out
+        finally:
+            self._free(p)
+
+
+def pick_interface(ifaces, want=None):
+    """want(설명 일부나 GUID 일부)와 맞는 인터페이스. 없으면 연결된 것, 그것도 없으면 첫 번째.
+    외장 어댑터를 붙이면 --interface 로 고른다."""
+    if not ifaces:
+        return None
+    if want:
+        w = want.lower()
+        for it in ifaces:
+            if w in it["description"].lower() or w in it["guid_str"]:
+                return it
+        return None
+    for it in ifaces:
+        if it["state"] == "connected":
+            return it
+    return ifaces[0]

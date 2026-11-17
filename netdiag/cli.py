@@ -593,6 +593,9 @@ def main(argv=None):
     u.add_argument("--capture", default=None, help="정해진 흐름을 자동으로 돌리며 화면을 이 폴더에 저장하고 끝냄")
     u.set_defaults(func=cmd_ui)
 
+    from netdiag.experimental.cli import add_parsers as add_experimental_parsers
+    add_experimental_parsers(sub)
+
     args = p.parse_args(argv)
     args.func(args)
 

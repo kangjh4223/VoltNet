@@ -1,0 +1,83 @@
+"""실험 기능 wifi-scan 의 순수 함수 (IE 파서, 후보 순위)."""
+from netdiag.experimental.ies import parse_ies
+from netdiag.experimental.scan import build_candidates
+
+CFG = {"min_rssi_dbm": -70, "client_streams": 2,
+       "prescore": {"rssi_best": -50, "rssi_worst": -80, "w_signal": 50, "rate_ref_mbps": 1200, "w_rate": 20,
+                    "w_util": 30, "w_stations": 0.5, "max_stations": 30, "w_cochannel": 3, "max_cochannel": 5}}
+
+
+def ie(eid, data):
+    return bytes([eid, len(data)]) + bytes(data)
+
+
+def vht_cap(streams):
+    m = 0xFFFF
+    for k in range(streams):
+        m &= ~(0x3 << (2 * k))           # 0 = MCS 0-7 지원
+    return ie(191, [0, 0, 0, 0] + list(m.to_bytes(2, "little")) + [0] * 6)
+
+
+def he_cap(streams):
+    m = 0xFFFF
+    for k in range(streams):
+        m &= ~(0x3 << (2 * k))
+    return ie(255, [35] + [0] * 6 + [0] * 11 + list(m.to_bytes(2, "little")) + [0, 0])
+
+
+def test_parse_bss_load_and_ac_80():
+    blob = (ie(0, b"cafe") + ie(11, [7, 0, 128, 0, 0]) + ie(45, [0] * 3 + [0xFF, 0xFF, 0, 0] + [0] * 19)
+            + ie(61, [36, 0x05] + [0] * 20) + vht_cap(2) + ie(192, [1, 42, 0, 0, 0]))
+    p = parse_ies(blob, "5")
+    assert p["ssid"] == "cafe"
+    assert p["station_count"] == 7 and p["channel_util_pct"] == 50.2
+    assert (p["standard"], p["width_mhz"], p["streams"]) == ("ac", 80, 2)
+    assert p["max_rate_mbps"] == 866.6
+
+
+def test_parse_ax_160_and_truncated_ie():
+    blob = he_cap(4) + ie(192, [1, 50, 58, 0, 0]) + bytes([11, 5, 1])   # 마지막 IE 는 잘림
+    p = parse_ies(blob, "5")
+    assert (p["standard"], p["width_mhz"], p["streams"]) == ("ax", 160, 4)
+    assert p["station_count"] is None
+    assert p["max_rate_mbps"] == 2402.0                                  # 노트북 2 스트림으로 제한
+
+
+def test_24ghz_width_capped_and_legacy():
+    assert parse_ies(ie(61, [6, 0x05]) + ie(192, [1, 0, 0]), "2.4")["width_mhz"] == 40
+    assert parse_ies(b"", "2.4")["standard"] == "legacy"
+
+
+def bss(ssid, bssid, rssi, band="5", ch=36, ies=b""):
+    return {"ssid": ssid, "bssid": bssid, "rssi_dbm": rssi, "band": band, "channel": ch, "ies": ies}
+
+
+def net(ssid, profile=True, connected=False, security=True):
+    return {"ssid": ssid, "profile": ssid if profile else "", "connectable": True, "signal_pct": 80,
+            "security": security, "auth": "rsna_psk", "connected": connected, "has_profile": profile}
+
+
+def test_candidates_filter_and_order():
+    bl = [bss("home", "aa:00:00:00:00:01", -50, ch=36),
+          bss("good", "aa:00:00:00:00:02", -55, ch=149), bss("good", "aa:00:00:00:00:03", -65, ch=149),
+          bss("busy", "bb:00:00:00:00:09", -55, ch=36, ies=ie(11, [30, 0, 230, 0, 0])),
+          bss("far", "cc:00:00:00:00:01", -75), bss("nopw", "dd:00:00:00:00:01", -40),
+          bss("open", "ee:00:00:00:00:01", -40)]
+    nets = [net("home", connected=True), net("good"), net("busy"), net("far"), net("nopw", profile=False),
+            net("open", profile=False, security=False)]
+    rows = build_candidates(bl, nets, CFG)
+    by = {r["ssid"]: r for r in rows}
+    assert rows[0]["ssid"] == "home"
+    assert [r["ssid"] for r in rows if r["eligible"] and not r["connected"]] == ["good", "busy"]
+    assert by["good"]["best"]["rssi_dbm"] == -55 and len(by["good"]["bssids"]) == 2
+    assert by["busy"]["best"]["cochannel"] == 1                         # home 과 같은 채널
+    assert by["good"]["best"]["cochannel"] == 1                         # 같은 SSID 라도 다른 공유기(메시)는 간섭
+    assert by["far"]["reason"].startswith("신호 약함")
+    assert by["nopw"]["reason"] == "저장된 비밀번호 없음"
+    assert by["open"]["reason"].startswith("열린 Wi-Fi")
+
+
+def test_same_radio_multi_ssid_not_counted_as_cochannel():
+    bl = [bss("a", "02:11:22:33:44:55", -50), bss("a-guest", "06:11:22:33:44:55", -50)]
+    rows = build_candidates(bl, [net("a"), net("a-guest")], CFG)
+    assert all(r["best"]["cochannel"] == 0 for r in rows)

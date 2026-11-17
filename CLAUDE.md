@@ -172,6 +172,10 @@ netdiag/
   tools/sensitivity.py sensitivity: 기준값을 하나씩 바꾼 설정 사본으로 재생 → 정확도·정상 오탐 변화 (동결 설정은 그대로,
                        평가 구간·재현 여부는 v1 그대로) → reports/sensitivity.md·csv
   tools/backup.py      backup --to <폴더>: SQLite 백업 API 로 날짜 붙은 DB 사본 (WAL 내용 포함, 무결성 검사)
+  experimental/        (실험 브랜치, CLI 전용·화면 X) 주변 Wi-Fi 짧게 재서 갈아타기. 동결 대상은 읽기만
+    wlanapi.py         wlanapi.dll ctypes (WlanScan, BSS 목록+IE, 사용 가능 네트워크·프로필). --interface 로 외장 어댑터
+    ies.py / scan.py   비콘 IE 파서(BSS Load·규격·폭·스트림) / 연결 전 점수·후보 (프로필 있음 + 신호 ≥ min_rssi)
+    설정: config/wifi_switch.json (thresholds.json 과 무관)
 tests/                 pytest (slow 마커 = 실제 시간 통합 테스트 약 1분)
 config/thresholds.json 판정 기준값, 일반 기준값, LLM 설정
 plans/*.json           실험 계획 (steps: scenario, expected, sec, instruction, accept, repro). home_basic, hotspot, home_congestion
@@ -209,6 +213,7 @@ python -m netdiag ui --sim                 # 시뮬레이션 (진단 화면 위�
 python -m netdiag --config config/demo_fast.json ui --sim --baseline-sec 60 --capture docs/screenshots  # 흐름 확인 + 캡처
                                           # demo_fast.json 은 thresholds.json 을 "_base" 로 이어받고 시간 값만 줄임 (실험용 아님)
 python -m netdiag backup --to E:/netdiag_backup   # DB 사본 (측정 중이어도 됨). USB·클라우드 폴더로 자주
+python -m netdiag wifi-scan -v [--save]            # (실험) 주변 Wi-Fi 연결 전 평가·후보 순위
 
 # 시뮬레이션 (어느 OS 든)
 python -m netdiag baseline --name 테스트 --sim

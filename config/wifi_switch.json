@@ -1,0 +1,19 @@
+{
+  "_comment": "실험 기능(wifi-scan/wifi-switch) 설정. 진단 판정 기준(thresholds.json, 동결)과는 무관",
+  "scan_wait_sec": 4,
+  "min_rssi_dbm": -70,
+  "client_streams": 2,
+  "prescore": {
+    "_comment": "연결 전 점수(0~100 근처). 신호 50 + 최대 속도 20 - 채널 사용률 최대 30 - 기기 수 최대 15 - 같은 채널 공유기 최대 15",
+    "rssi_best": -50,
+    "rssi_worst": -80,
+    "w_signal": 50,
+    "rate_ref_mbps": 1200,
+    "w_rate": 20,
+    "w_util": 30,
+    "w_stations": 0.5,
+    "max_stations": 30,
+    "w_cochannel": 3,
+    "max_cochannel": 5
+  }
+}
