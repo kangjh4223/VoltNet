@@ -1,22 +1,26 @@
-"""보고서용 표 (python -m netdiag report). 1차(조정용)와 2차(동결 버전)를 나눠서 만든다.
+"""보고서용 표 (python -m netdiag report). 1차(조정용)와 동결 실험(2차 = config-v1, 3차 = config-v2)을 나눠서 만든다.
 
 - 단계별 표: 세션·단계마다 실시간 판정 / 재생(개인 기준) / 재생(고정 기준) 정확도, 재현 여부
 - 시나리오별 요약: 같은 시나리오·정답끼리 합친 정확도 (재현 실패 단계는 빼고, 개수는 따로)
 - 정상 구간 오탐률, 혼동 행렬(기대 판정 x 실제 판정, 재생·개인 기준)
-- 1차/2차 구분: sessions.note 의 '2차(' 표시 (experiment --phase 2). 그 밖의 라벨 있는 진단 세션은 1차.
+- 차수 구분: sessions.note 의 'N차(태그)' 표시 (experiment --phase N). 그 밖의 라벨 있는 진단 세션은 1차.
+- 재생 설정: 1차는 지금 설정(조정용 데이터를 지금 규칙으로), 동결 실험은 그 세션이 실제로 쓴 설정
+  (sessions.config_json). 기준값을 새 버전으로 고쳐도 이전 차수의 재생 결과가 바뀌지 않게 한다.
 결과는 마크다운(report.md)과 CSV(steps.csv, summary.csv, confusion.csv)로 저장한다.
 정확도 계산은 replay.accuracy 그대로 쓴다 (허용 판정, 재현 실패 제외, settle).
 """
 import csv
+import json
 import os
 from collections import defaultdict
 
 from netdiag.analysis.reproduction import NOT_REPRODUCED
 from netdiag.analysis.rules import METRIC_KO, METRIC_UNIT
+from netdiag.config import _merge
 from netdiag.tools.experiment import live_accuracy_rows, session_phase
 from netdiag.tools.replay import replay_session
 
-PHASE_KO = {1: "1차 (조정용)", 2: "2차 (동결 버전)"}
+PHASE_KO = {1: "1차 (조정용)", 2: "2차 (동결 config-v1)", 3: "3차 (동결 config-v2)"}
 MODES = ("live", "personal", "fixed")
 MODE_KO = {"live": "실시간", "personal": "재생·개인 기준", "fixed": "재생·고정 기준"}
 
@@ -35,13 +39,13 @@ RESET_KO = {"network_change": "Wi-Fi 바뀜", "clock_jump": "시계 점프(절�
 def session_check(storage, s):
     """-> (제외 이유 또는 None, 표시 목록)
 
-    제외: 2차 세션인데 진단한 Wi-Fi 와 기준을 잰 Wi-Fi 가 다름 (experiment --phase 2 는 이제 시작 전에 막는다).
+    제외: 동결 실험(2차·3차) 세션인데 진단한 Wi-Fi 와 기준을 잰 Wi-Fi 가 다름 (experiment --phase 2 는 이제 시작 전에 막는다).
           보고서에는 Wi-Fi 이름을 쓰지 않는다 (깃에 올라감).
     표시: Wi-Fi 바뀜·시계 점프로 실시간 판정이 처음부터 다시 시작된 적이 있음. 재생은 이 초기화를 따라 하지 않아서
           (측정값을 이어서 윈도우를 만듦) 그 근처에서 실시간과 재생 판정이 다를 수 있다 (정확도에서 빼지는 않음).
     """
     excluded = None
-    if session_phase(s.get("note")) == 2 and s.get("baseline_id") and s.get("ssid"):
+    if session_phase(s.get("note")) >= 2 and s.get("baseline_id") and s.get("ssid"):
         b = storage.get_baseline_by_id(s["baseline_id"])
         if b and b.get("ssid") and b["ssid"] != s["ssid"]:
             excluded = f"{MISMATCH} (기준 '{b['name']}' 은 다른 Wi-Fi 에서 잰 기준)"
@@ -93,6 +97,17 @@ def _top(confusion, n=3):
     return ", ".join(f"{k} {v}" for k, v in sorted(confusion.items(), key=lambda kv: -kv[1])[:n]) or "-"
 
 
+def replay_config(s, cfg):
+    """재생에 쓸 설정. 동결 실험 세션은 그 세션이 실제로 쓴 설정(sessions.config_json, 없는 칸은 지금 설정),
+    1차(조정용)는 지금 설정."""
+    if session_phase(s.get("note")) >= 2 and s.get("config_json"):
+        try:
+            return _merge(cfg, json.loads(s["config_json"]))
+        except ValueError:
+            pass
+    return cfg
+
+
 def collect(storage, cfg, settle_sec=0, sessions=None):
     """-> 단계 행 목록 [{phase, session, plan, scenario, expected, accept, repro, repro_note,
                       live_w, live_c, personal_w, personal_c, fixed_w, fixed_c, personal_confusion,
@@ -105,10 +120,11 @@ def collect(storage, cfg, settle_sec=0, sessions=None):
         if not storage.get_labels(sid):
             continue
         excluded, flags = session_check(storage, s)
-        gaps = baseline_gaps(storage, s, cfg)
+        rcfg = replay_config(s, cfg)
+        gaps = baseline_gaps(storage, s, rcfg)
         by_mode = {"live": live_accuracy_rows(storage, sid, settle_sec),
-                   "personal": replay_session(storage, sid, cfg, "personal", settle_sec)[1],
-                   "fixed": replay_session(storage, sid, cfg, "fixed", settle_sec)[1]}
+                   "personal": replay_session(storage, sid, rcfg, "personal", settle_sec)[1],
+                   "fixed": replay_session(storage, sid, rcfg, "fixed", settle_sec)[1]}
         for i, base in enumerate(by_mode["personal"]):
             row = {"phase": session_phase(s.get("note")), "session": sid, "plan": _plan_name(s.get("note")),
                    "scenario": base["scenario"], "expected": base["expected"], "accept": base["accept"],
@@ -163,9 +179,11 @@ def summarize(rows):
 def to_markdown(summary, settle_sec):
     lines = ["# 실험 결과", "",
              f"- 정확도 = 정답 윈도우 / 평가 윈도우. 단계 시작 후 {settle_sec:.0f}초 제외, 재현 실패 단계는 정확도에서 제외(개수는 따로).",
-             "- 정답은 허용 판정 목록 기준(예: '신호 약함 / 정상+weak_signal'). 재생은 지금 설정(thresholds.json)으로 다시 판정한 결과.",
+             "- 정답은 허용 판정 목록 기준(예: '신호 약함 / 정상+weak_signal'). 재생은 1차는 지금 설정(thresholds.json), "
+             "2차·3차는 그 세션이 실제로 쓴 동결 설정으로 다시 판정한 결과.",
              "- **보고 기준**: 1차는 규칙 변경 전 실시간 판정이 섞여 있어 **재생 결과**를 기준으로 보고, "
-             "2차는 동결 버전(config-v1)으로 돌렸으므로 **실시간 결과**로 본다.", ""]
+             "2차(config-v1)·3차(config-v2)는 동결 버전으로 돌렸으므로 **실시간 결과**로 본다. "
+             "3차는 2차 뒤 기준값 하나(외부 손실률)를 고친 버전의 확인 실험이고, 2차 결과는 고치지 않고 그대로 둔다.", ""]
     lines += _diff_section(summary)
     for phase, d in summary.items():
         lines += [f"## {PHASE_KO[phase]} — 세션 {', '.join(map(str, d['sessions']))}", ""]

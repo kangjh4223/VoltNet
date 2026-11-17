@@ -18,7 +18,7 @@ from collections import Counter
 
 from netdiag.analysis.reproduction import NOT_REPRODUCED
 from netdiag.analysis.rules import METRIC_KO, WARMUP
-from netdiag.tools.experiment import auto_settle, session_phase
+from netdiag.tools.experiment import FREEZE_TAG, auto_settle, session_phase
 from netdiag.tools.replay import replay, replay_session, session_baseline
 from netdiag.tools.report import PHASE_KO, session_check
 
@@ -64,8 +64,8 @@ def lost_pings(abs_pct, sent=PINGS_PER_WINDOW):
 
 
 def variants(cfg):
-    """-> [(그룹, 변형 이름, cfg)]. 첫 항목은 동결 설정(v1) 그대로."""
-    out = [("동결 설정", "config-v1 그대로", copy.deepcopy(cfg))]
+    """-> [(그룹, 변형 이름, cfg)]. 첫 항목은 지금 동결 설정 그대로."""
+    out = [("동결 설정", f"{FREEZE_TAG} 그대로", copy.deepcopy(cfg))]
     m = cfg["metrics"]
 
     def rule(metric, key, values, fmt, level="bad"):
@@ -184,7 +184,7 @@ def to_markdown(rows, used, settle, watch=()):
              f"- 평가 세션: " + ", ".join(f"{sid}({p}차)" for sid, p in used) + " (실험 조건 위반 세션 제외, report 와 같음)",
              f"- 평가 방식: report 와 같음 (재생, 허용 판정, 재현 실패 단계 제외, 단계 시작 후 {settle:.0f}초 제외). "
              "평가 구간은 모든 변형에서 같다: 제외 시간은 동결 설정 기준, 재현 여부는 DB 에 저장된 값 그대로.",
-             "- **동결 설정(config-v1)은 바꾸지 않았다.** 바꾼 설정은 이 분석 안에서만 쓰였고, 이 결과로 기준값을 다시 고르지 않는다 "
+             f"- **동결 설정({FREEZE_TAG})은 바꾸지 않았다.** 바꾼 설정은 이 분석 안에서만 쓰였고, 이 결과로 기준값을 다시 고르지 않는다 "
              "(2차 데이터로 고르면 순환 평가가 된다). 목적은 '기준값을 조금 바꿔도 결과가 유지되는가'를 보는 것.",
              "- 정상 오탐 = 정상 단계에서 정상이 아닌 판정이 나온 윈도우 비율. 이상 단계 = 정상이 아닌 상황을 만든 단계의 정확도. "
              "괄호 안은 동결 설정 대비 차이(%p).", ""]

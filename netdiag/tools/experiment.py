@@ -24,6 +24,7 @@ window_stats, 같은 rssi_source) 상황이 재현됐는지 정하고 ground_tru
 """
 import json
 import os
+import re
 import subprocess
 import time
 from collections import namedtuple
@@ -88,22 +89,26 @@ def load_plan(path):
     return name, data.get("description", ""), steps
 
 
-# 동결 대상 (CLAUDE.md 동결 규칙). 2차 실험은 이 파일들이 동결 태그와 같아야 한다.
-FREEZE_TAG = "config-v1"
+# 동결 대상 (CLAUDE.md 동결 규칙). 동결 실험(2차·3차 …)은 이 파일들이 그 차수의 동결 태그와 같아야 한다.
+# 차수 -> 동결 태그. 기준값을 고치면 새 태그를 달고 다음 차수로 새 실험을 한다 (이전 차수 결과는 그대로 보고).
+FREEZE_TAGS = {2: "config-v1", 3: "config-v2"}
+CURRENT_PHASE = 2                        # 지금 코드가 해당하는 동결 차수
+FREEZE_TAG = FREEZE_TAGS[CURRENT_PHASE]
 FROZEN_PATHS = ("netdiag/analysis", "config/thresholds.json", "netdiag/probes", "netdiag/baseline",
                 "netdiag/tools/replay.py")
 
 
-def phase_note(phase, tag=FREEZE_TAG, commit=None):
-    """sessions.note 에 남길 실험 단계 표시. report.py 가 이 문자열로 1차/2차를 나눈다."""
-    if phase == 2:
-        return f"2차({tag})" + (f" @ {commit}" if commit else "")
+def phase_note(phase, tag=None, commit=None):
+    """sessions.note 에 남길 실험 차수 표시 ('2차(config-v1) @ 커밋'). report.py 가 이 문자열로 차수를 나눈다."""
+    if phase >= 2:
+        return f"{phase}차({tag or FREEZE_TAGS[phase]})" + (f" @ {commit}" if commit else "")
     return "1차(조정용)"
 
 
 def session_phase(note):
-    """sessions.note -> 1 | 2. '2차(' 가 있으면 2차, 아니면 1차(조정용)."""
-    return 2 if note and "2차(" in note else 1
+    """sessions.note -> 차수. '2차(config-v1)' 같은 동결 실험 표시가 있으면 그 숫자, 없으면 1(조정용)."""
+    m = re.search(r"([2-9])차\(", note or "")
+    return int(m.group(1)) if m else 1
 
 
 def freeze_status(tag=FREEZE_TAG, run=subprocess.run):
@@ -127,19 +132,19 @@ def freeze_status(tag=FREEZE_TAG, run=subprocess.run):
 
 
 def phase2_condition(baseline, ssid):
-    """2차 실험을 시작해도 되는지. -> None(된다) 또는 막는 이유.
+    """동결 실험(2차·3차)을 시작해도 되는지. -> None(된다) 또는 막는 이유.
 
-    2차 결과는 '그 Wi-Fi 의 평소 상태(기준)'와 비교한 판정이어야 한다. 다른 Wi-Fi 에서 잰 기준이나
+    동결 실험 결과는 '그 Wi-Fi 의 평소 상태(기준)'와 비교한 판정이어야 한다. 다른 Wi-Fi 에서 잰 기준이나
     일반 기준값으로 돌린 세션은 실험 조건 위반이라 보고서에서 빠지므로, 시작 전에 막는다 (세션 26·27 같은 경우).
     """
     if not ssid:
         return "Wi-Fi 에 연결되어 있지 않아요. Wi-Fi 에 연결한 뒤 다시 시작해 주세요."
     if baseline is None:
-        return (f"지금 Wi-Fi({ssid})에서 잰 기준이 없어요. 2차 실험은 기준과 비교해야 해서, "
-                "먼저 baseline --place <장소> 로 10분 기준을 재 주세요.")
+        return (f"지금 Wi-Fi({ssid})에서 잰 기준이 없어요. 동결 실험은 기준과 비교해야 해서, "
+                "먼저 baseline --name <이름> 으로 10분 기준을 재 주세요.")
     if baseline.get("ssid") and baseline["ssid"] != ssid:
         return (f"기준 '{baseline['name']}' 은 다른 Wi-Fi({baseline['ssid']})에서 잰 기준이에요. 지금 Wi-Fi 는 {ssid} 예요. "
-                "같은 Wi-Fi 의 기준으로만 2차 실험을 할 수 있어요 (--baseline 을 빼면 지금 Wi-Fi 의 기준을 자동으로 골라요).")
+                "같은 Wi-Fi 의 기준으로만 동결 실험을 할 수 있어요 (기준 목록: python -m netdiag list).")
     return None
 
 

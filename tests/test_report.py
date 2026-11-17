@@ -1,4 +1,4 @@
-"""2차 실험 표시(--phase), 동결 확인, 보고서 표 (1차/2차 나누기)."""
+"""동결 실험 표시(--phase 2·3), 동결 확인, 보고서 표 (1차/2차/3차 나누기)."""
 import subprocess
 import time
 
@@ -58,7 +58,7 @@ def test_phase2_refuses_when_frozen_files_changed(monkeypatch, tmp_path, capsys)
     with pytest.raises(SystemExit, match="시작하지 않았어요"):
         cli.main(["--db", str(tmp_path / "t.db"), "experiment", "--plan", str(plan), "--sim", "--phase", "2",
                   "--baseline", "집"])
-    assert "동결된 버전으로만" in capsys.readouterr().out
+    assert "동결된 버전(config-v1)으로만" in capsys.readouterr().out
 
 
 # ---------------------------------------------------------------- 보고서
@@ -102,7 +102,7 @@ def test_report_splits_phases(two_phase_db):
         assert w > 0 and c == d["total"]["live"][0]            # 같은 코드로 기록했으니 실시간 = 재생
         assert d["fp"]["personal"][1] > 0                       # 정상 구간 윈도우가 있음
     md = to_markdown(summary, 75)
-    assert "## 1차 (조정용)" in md and "## 2차 (동결 버전)" in md and "혼동 행렬" in md
+    assert "## 1차 (조정용)" in md and "## 2차 (동결 config-v1)" in md and "혼동 행렬" in md
     assert md.index("## 1차") < md.index("## 2차")
 
 
@@ -116,14 +116,14 @@ def test_report_files_and_cli(two_phase_db, tmp_path, capsys):
     db = st.conn.execute("PRAGMA database_list").fetchone()[2]
     cli.main(["--db", db, "report", "--out", str(tmp_path / "rep2"), "--session", str(s2)])
     text = capsys.readouterr().out
-    assert "2차 (동결 버전)" in text and "1차" not in text.split("저장:")[0]
+    assert "2차 (동결 config-v1)" in text and "1차" not in text.split("저장:")[0]
 
 
 def test_report_says_which_result_to_use(two_phase_db):
     st, _, _ = two_phase_db
     md = to_markdown(summarize(collect(st, CFG, 75)), 75)
     assert "1차는 규칙 변경 전 실시간 판정이 섞여 있어 **재생 결과**를 기준으로" in md
-    assert "2차는 동결 버전(config-v1)으로 돌렸으므로 **실시간 결과**로 본다" in md
+    assert "2차(config-v1)·3차(config-v2)는 동결 버전으로 돌렸으므로 **실시간 결과**로 본다" in md
 
 
 # ---------------------------------------------------------------- 실험 조건 (다른 Wi-Fi 기준, 초기화 표시)
@@ -197,7 +197,7 @@ def test_personal_vs_fixed_summary_at_top():
     assert [(r["session"], r["scenario"]) for r in diffs] == [(19, "normal")]
     md = to_markdown(summary, 75)
     top = md.index("## 개인 기준 vs 고정 기준: 결과가 갈린 곳")
-    assert top < md.index("## 2차 (동결 버전)")
+    assert top < md.index("## 2차 (동결 config-v1)")
     assert "| 2차 | 19 | hotspot | normal | 정상 | 100% (9/9) | 0% (0/9) | 회선(통신사) 문제 9 |" in md
     assert "- 세션 19: 외부 RTT(p90) 평소 136.8ms(나쁨 경계 205.2ms) ↔ 일반 70ms(경계 105.0ms)" in md
     assert "두 방식의 재생 결과가 다른 단계가 없어요." in to_markdown(summarize([_row(2, 16, "normal", 9, 9)]), 75)
@@ -214,3 +214,38 @@ def test_baseline_gaps_uses_ratio_metrics_and_status_formula(two_phase_db):
     assert gaps["공유기 RTT(p90)"] == ("공유기 RTT(p90)", 8.0, 18.0, 15, 30.0, "ms")   # max(8x2, 8+10) ↔ max(15x2, 15+10)
     assert "공유기 손실률" not in gaps                                                  # 차이 방식 지표는 안 봄
     assert baseline_gaps(st, {**s, "baseline_id": None}, CFG) == []
+
+
+# ---------------------------------------------------------------- 동결 버전 여러 개 (2차 = config-v1, 3차 = config-v2)
+def test_phase_tags_v2():
+    from netdiag.tools.experiment import FREEZE_TAGS
+    assert FREEZE_TAGS == {2: "config-v1", 3: "config-v2"}
+    assert phase_note(2) == "2차(config-v1)" and phase_note(3, commit="abc") == "3차(config-v2) @ abc"
+    assert session_phase("실험: home_congestion / 3차(config-v2) @ abc") == 3
+    assert session_phase("실험: a / 실험 1차(조정용): 메모에 2차 라는 말") == 1      # '2차(' 표시만 셈
+
+
+def test_report_replays_frozen_session_with_its_own_config(tmp_path):
+    """기준값을 새 버전으로 고쳐도 이전 차수 세션의 재생은 그 세션이 실제로 쓴 설정으로 (결과가 안 바뀜)."""
+    import copy
+    import json
+    from netdiag.tools.report import replay_config
+    st = Storage(str(tmp_path / "t.db"))
+    s1 = _session(st, "실험: a / 1차(조정용)", [("normal", 180)], seed=1)
+    s2 = _session(st, "실험: a / 2차(config-v1) @ 96d1bfc", [("normal", 180), ("congestion", 180)], seed=2)
+    s3 = _session(st, "실험: a / 3차(config-v2) @ abc", [("normal", 180)], seed=3)
+    newer = copy.deepcopy(CFG)                                    # '새 버전': 혼잡을 못 잡을 만큼 느슨하게
+    for m in ("gw_rtt_p90", "gw_loss_pct", "gw_jitter"):
+        newer["metrics"][m]["bad"]["abs"] = 1e6
+        newer["metrics"][m]["very_bad"]["abs"] = 1e6
+    get = {s["id"]: s for s in st.list_sessions("diagnosis")}
+    assert replay_config(get[s1], newer) is newer                                   # 1차는 지금 설정
+    assert json.dumps(replay_config(get[s2], newer), sort_keys=True) == json.dumps(CFG, sort_keys=True)
+    rows = collect(st, newer, settle_sec=75)
+    assert {(r["session"], r["phase"]) for r in rows} == {(s1, 1), (s2, 2), (s2, 2), (s3, 3)}
+    summary = summarize(rows)
+    assert set(summary) == {1, 2, 3}
+    cong = [r for r in rows if r["session"] == s2 and r["scenario"] == "congestion"][0]
+    assert cong["personal_c"] == cong["personal_w"] > 0          # 세션이 쓴 설정(CFG)으로 재생 → 혼잡을 잡음
+    md = to_markdown(summary, 75)
+    assert "## 2차 (동결 config-v1)" in md and "## 3차 (동결 config-v2)" in md

@@ -317,7 +317,8 @@ def cmd_experiment(args):
     import dataclasses
 
     from netdiag.analysis.reproduction import NO_DATA, NOT_REPRODUCED, REPRODUCED
-    from netdiag.tools.experiment import (FREEZE_TAG, ExperimentRunner, auto_settle, check_step, fmt_duration,
+    from netdiag.tools.experiment import (CURRENT_PHASE, FREEZE_TAGS, ExperimentRunner, auto_settle, check_step,
+                                          fmt_duration,
                                           freeze_status, live_accuracy_rows, load_plan, phase2_condition,
                                           phase_note)
     from netdiag.tools.replay import print_accuracy
@@ -328,17 +329,24 @@ def cmd_experiment(args):
     if args.step_sec:
         steps = [dataclasses.replace(s, sec=args.step_sec) for s in steps]
     notes = [f"실험: {name}"]
-    if args.phase == 2 and not args.baseline:
-        sys.exit("2차 실험은 비교 기준을 직접 정해야 해요: --baseline <기준 이름> (이름은 python -m netdiag list 로 확인)")
-    if args.phase == 2:
-        same, commit, msg = freeze_status(FREEZE_TAG)
-        notes.append(phase_note(2, FREEZE_TAG, commit))
+    frozen = args.phase is not None and args.phase >= 2          # 동결 실험 (2차 = config-v1, 3차 = config-v2)
+    if frozen and not args.baseline:
+        sys.exit(f"{args.phase}차 실험은 비교 기준을 직접 정해야 해요: --baseline <기준 이름> "
+                 "(이름은 python -m netdiag list 로 확인)")
+    if frozen:
+        tag = FREEZE_TAGS[args.phase]
+        same, commit, msg = freeze_status(tag)
+        notes.append(phase_note(args.phase, tag, commit))
+        if args.phase != CURRENT_PHASE:
+            print(f"⚠ 지금 코드의 동결 차수는 {CURRENT_PHASE}차({FREEZE_TAGS[CURRENT_PHASE]}) 예요. "
+                  f"새 실험은 --phase {CURRENT_PHASE} 로 해 주세요.")
         if same:
-            print(f"2차 실험 ({FREEZE_TAG}, 커밋 {commit}): {msg}")
+            print(f"{args.phase}차 실험 ({tag}, 커밋 {commit}): {msg}")
         else:
-            print("=" * 70 + f"\n  ⚠ {msg}\n  2차 실험은 동결된 버전으로만 해야 해요 (CLAUDE.md 동결 규칙).\n" + "=" * 70)
+            print("=" * 70 + f"\n  ⚠ {msg}\n  {args.phase}차 실험은 동결된 버전({tag})으로만 해야 해요 "
+                  "(CLAUDE.md 동결 규칙).\n" + "=" * 70)
             try:
-                ans = input("그래도 2차로 기록하며 진행할까요? (y/N) ")
+                ans = input(f"그래도 {args.phase}차로 기록하며 진행할까요? (y/N) ")
             except EOFError:
                 ans = ""
             if ans.strip().lower() != "y":
@@ -349,14 +357,14 @@ def cmd_experiment(args):
     engine, cfg = _make_engine(args)
     settle = 0 if args.no_settle else auto_settle(cfg)
     baseline = args.baseline
-    if args.phase == 2:                 # 다른 Wi-Fi 의 기준·기준 없음은 실험 조건 위반 → 시작하지 않음
+    if frozen:                          # 다른 Wi-Fi 의 기준·기준 없음은 실험 조건 위반 → 시작하지 않음
         net = engine.probe_factory().network_info()
         b = engine.storage.get_baseline(args.baseline)
         if b is None:
-            sys.exit(f"2차 실험을 시작하지 않았어요: ‘{args.baseline}’ 이라는 기준이 없어요 (python -m netdiag list 로 확인).")
+            sys.exit(f"{args.phase}차 실험을 시작하지 않았어요: ‘{args.baseline}’ 이라는 기준이 없어요 (python -m netdiag list 로 확인).")
         why = phase2_condition(b, net.ssid if net else None)
         if why:
-            sys.exit(f"2차 실험을 시작하지 않았어요: {why}")
+            sys.exit(f"{args.phase}차 실험을 시작하지 않았어요: {why}")
         baseline = b["name"]            # 확인한 기준으로 시작 (start_diagnosis 가 다시 고르지 않게)
         print(f"비교 기준: {baseline} (지금 Wi-Fi 와 같은 Wi-Fi 에서 잰 기준)")
 
@@ -567,8 +575,9 @@ def main(argv=None):
     x.add_argument("--block-gw", action="store_true")
     x.add_argument("--no-settle", action="store_true", help="단계 시작 직후도 평가에 넣기")
     x.add_argument("--step-sec", type=float, default=None, help="모든 단계 시간을 이 초로 (연습용)")
-    x.add_argument("--phase", type=int, choices=(1, 2), default=None,
-                   help="1 = 1차(조정용), 2 = 2차(동결 버전 config-v1 확인 후 기록). report 가 이 표시로 나눠요")
+    x.add_argument("--phase", type=int, choices=(1, 2, 3), default=None,
+                   help="1 = 1차(조정용), 2 = 2차(동결 config-v1), 3 = 3차(동결 config-v2). "
+                        "동결 태그와 같은지 확인 후 기록, report 가 이 표시로 나눠요")
     x.set_defaults(func=cmd_experiment)
 
     sub.add_parser("demo", help="가상 데이터로 전체 흐름 확인").set_defaults(func=cmd_demo)
