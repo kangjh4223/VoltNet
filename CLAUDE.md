@@ -153,6 +153,8 @@ netdiag/
     capture.py         --capture: 정해진 흐름을 자동으로 돌리며 화면 저장 (docs/screenshots)
   tools/report.py      보고서용 표: 1차/2차 나눠서 실시간·재생(개인/고정) 정확도, 시나리오별, 정상 오탐률, 혼동 행렬 → md + csv
                        (맨 위: 개인 vs 고정 결과가 갈린 곳. 2차인데 기준과 다른 Wi-Fi 세션은 제외, Wi-Fi 바뀜·시계 점프 표시)
+  tools/sensitivity.py sensitivity: 기준값을 하나씩 바꾼 설정 사본으로 재생 → 정확도·정상 오탐 변화 (동결 설정은 그대로,
+                       평가 구간·재현 여부는 v1 그대로) → reports/sensitivity.md·csv
   tools/backup.py      backup --to <폴더>: SQLite 백업 API 로 날짜 붙은 DB 사본 (WAL 내용 포함, 무결성 검사)
 tests/                 pytest (slow 마커 = 실제 시간 통합 테스트 약 1분)
 config/thresholds.json 판정 기준값, 일반 기준값, LLM 설정
@@ -181,6 +183,7 @@ python -m netdiag recompute-baselines                     # rssi_source 등 측�
 python -m netdiag replay --session 6 --compare --settle --recheck   # --recheck: 재현 여부를 지금 설정으로 다시 확인
 python -m netdiag experiment --plan plans/home_basic.json --phase 2 --baseline "도서관 저녁"  # 2차: 기준 지정 필수,
                                                           # config-v1 동결 확인 + 같은 Wi-Fi 기준 확인, 메모 "2차(config-v1) @ 커밋"
+python -m netdiag sensitivity --watch 30                  # 기준값 민감도 분석 (reports/sensitivity.md). 기준값을 고르는 용도 아님
 python -m netdiag report                                  # reports/ 에 report.md, steps.csv, summary.csv, confusion.csv (1차/2차 나눔)
 
 # 화면 (PySide6 + pyqtgraph)
@@ -357,6 +360,12 @@ LLM: 환경변수 `ANTHROPIC_API_KEY` 가 있으면 사용, 없으면 기본 문
   - [조치 후 다시 확인] = 같은 기준으로 새 진단 + 조치 전후 한 줄. 진단 중 기준 변경 = 확인 후 새 진단
   - error / network_change / clock_jump / 버튼 확인은 위쪽에 잠깐 뜨는 알림, 시작 준비 중에는 버튼 비활성화 + '준비 중…'
   - offscreen(화면 없이)에서는 시스템 글꼴 목록을 못 읽어서 맑은 고딕·Consolas 파일을 직접 등록 (`theme.pick_font`)
+- [x] **기준값 민감도 분석** (2026-11-17, `python -m netdiag sensitivity --watch 30` → `reports/sensitivity.md`):
+      변형 48개(한 번에 하나 + 모든 기준 함께 x0.5~1.5, 히스테리시스 1~5). 2차 재생·개인 기준 동결 99.3%, 범위 92.2~100%,
+      ±2%p 안 43/48. 민감한 곳: 공유기 RTT 를 느슨하게(x3.0, +20ms) 하면 세션 20 내 트래픽 포화를 놓침(2차 이상 단계 98→82%),
+      외부 RTT 를 엄격하게(x1.25) 하면 핫스팟 저녁 정상 단계 오탐(0→5.4%). 지터·DNS·TCP·배경 트래픽·손실률 기준은 라벨 데이터에서
+      결과를 안 바꿈(= 이 데이터로는 검증 안 됨). 외부 손실률 +3→+4/5/7%p 는 정확도 그대로, 라벨 없는 세션 30(다운로드)의
+      '회선 문제' 경고 41→17→12. **이 결과로 기준값을 바꾸지 않는다** (2차 데이터로 고르면 순환 평가, 바꾸려면 config-v2 + 새 실험)
 - [x] 보고서용 표 (`python -m netdiag report` → `reports/`, 커밋함): 1차/2차, 시나리오별, 정상 오탐률, 혼동 행렬.
       **맨 위에 '개인 기준 vs 고정 기준: 결과가 갈린 곳'** (2026-11-15): 재생 결과가 다른 단계(재현 실패 제외), 고정 기준이
       내린 판정, 세션 기준의 평소 범위가 일반 기준값과 1.5배 이상 다른 지표와 '나쁨' 경계(배수 방식 지표만, status 와 같은 식).

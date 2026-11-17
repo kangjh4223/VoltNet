@@ -12,6 +12,7 @@
   python -m netdiag experiment --plan plans/home_basic.json   # 단계별 안내 + 정답 라벨 자동 기록
   python -m netdiag experiment --plan plans/home_basic.json --phase 2 --baseline "도서관 저녁"   # 2차 (기준 지정 필수)
   python -m netdiag report                            # 보고서용 표 (reports/)
+  python -m netdiag sensitivity                       # 기준값 민감도 분석 (reports/sensitivity.md, 동결 설정은 그대로)
   python -m netdiag recompute-baselines               # 측정 계산을 바꾼 뒤 기준 통계 다시 계산
   python -m netdiag backup --to E:/netdiag_backup     # 날짜 붙은 DB 사본
   python -m netdiag ui [--sim]                        # 데스크톱 화면
@@ -251,6 +252,19 @@ def cmd_report(args):
         for m in ("live", "personal", "fixed"):
             c, w = t[m]
             print(f"    {MODE_KO[m]:<12} {c}/{w}" + (f" ({c / w * 100:.0f}%)" if w else ""))
+    print("저장:", ", ".join(files))
+
+
+def cmd_sensitivity(args):
+    from netdiag.tools.sensitivity import write
+    st, cfg = Storage(args.db), load_config(args.config)
+    settle = _settle(args, cfg)
+    rows, used, files = write(st, cfg, args.out, settle, set(args.session) if args.session else None,
+                              tuple(args.watch or ()))
+    if not used:
+        print("정답 라벨이 있는 진단 세션이 없어요.")
+        return
+    print(f"평가 세션 {', '.join(f'{sid}({p}차)' for sid, p in used)} · 설정 변형 {len(rows)}개 (동결 설정은 바꾸지 않았어요)")
     print("저장:", ", ".join(files))
 
 
@@ -531,6 +545,14 @@ def main(argv=None):
     rp.add_argument("--settle", nargs="?", const="auto", default="auto", help=SETTLE_HELP + " (기본 75초)")
     rp.add_argument("--session", type=int, action="append", help="이 세션만 (여러 번 쓸 수 있음)")
     rp.set_defaults(func=cmd_report)
+
+    sv = sub.add_parser("sensitivity", help="기준값 민감도 분석: 기준값을 하나씩 바꿔 재생 (동결 설정은 그대로)")
+    sv.add_argument("--out", default="reports", help="저장할 폴더 (기본 reports)")
+    sv.add_argument("--settle", nargs="?", const="auto", default="auto", help=SETTLE_HELP + " (기본 75초)")
+    sv.add_argument("--session", type=int, action="append", help="이 세션만 (여러 번 쓸 수 있음)")
+    sv.add_argument("--watch", type=int, action="append",
+                    help="정답 라벨이 없는 세션의 경고 수도 같이 보기 (예: --watch 30)")
+    sv.set_defaults(func=cmd_sensitivity)
 
     rb = sub.add_parser("recompute-baselines", help="저장된 기준 측정값으로 기준 통계 다시 계산 (측정 방식을 고친 뒤)")
     rb.add_argument("--name", action="append", help="이 기준만 (여러 번 쓸 수 있음)")
