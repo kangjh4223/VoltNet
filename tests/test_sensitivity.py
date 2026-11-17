@@ -92,7 +92,7 @@ def test_frozen_row_matches_report(db, monkeypatch):
         fp_wrong, normal_w = summary[phase]["fp"]["personal"]
         assert rows[0]["acc"][phase]["normal_fp"] == [fp_wrong, normal_w]
     md = sv.to_markdown(rows, used, 75, watch=(s1,))
-    assert "동결 설정(config-v1)은 바꾸지 않았다" in md and f"세션 {s1} 경고" in md and "엄격 x0.5" in md
+    assert "동결 설정(config-v2)은 바꾸지 않았다" in md and f"세션 {s1} 경고" in md and "엄격 x0.5" in md
 
 
 def test_cli_writes_files(db, tmp_path, capsys):

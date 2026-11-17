@@ -92,7 +92,7 @@ def load_plan(path):
 # 동결 대상 (CLAUDE.md 동결 규칙). 동결 실험(2차·3차 …)은 이 파일들이 그 차수의 동결 태그와 같아야 한다.
 # 차수 -> 동결 태그. 기준값을 고치면 새 태그를 달고 다음 차수로 새 실험을 한다 (이전 차수 결과는 그대로 보고).
 FREEZE_TAGS = {2: "config-v1", 3: "config-v2"}
-CURRENT_PHASE = 2                        # 지금 코드가 해당하는 동결 차수
+CURRENT_PHASE = 3                        # 지금 코드가 해당하는 동결 차수
 FREEZE_TAG = FREEZE_TAGS[CURRENT_PHASE]
 FROZEN_PATHS = ("netdiag/analysis", "config/thresholds.json", "netdiag/probes", "netdiag/baseline",
                 "netdiag/tools/replay.py")

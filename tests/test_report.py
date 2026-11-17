@@ -25,21 +25,22 @@ def test_phase_note_and_session_phase():
     assert session_phase(None) == 1
 
 
-def _fake_git(head_rc=0, tag_rc=0, changed=""):
+def _fake_git(head_rc=0, tag_rc=0, changed="", tag="config-v1"):
     def run(cmd, **kw):
         args = cmd[3:]
         if args[:2] == ["rev-parse", "--short"]:
             return subprocess.CompletedProcess(cmd, head_rc, "96d1bfc\n", "")
         if args[:2] == ["rev-parse", "--verify"]:
             return subprocess.CompletedProcess(cmd, tag_rc, "", "")
-        assert args[0] == "diff" and args[2] == "config-v1" and tuple(args[4:]) == FROZEN_PATHS
+        assert args[0] == "diff" and args[2] == tag and tuple(args[4:]) == FROZEN_PATHS
         return subprocess.CompletedProcess(cmd, 0, changed, "")
     return run
 
 
 def test_freeze_status():
-    assert freeze_status(run=_fake_git()) == (True, "96d1bfc", "동결 대상 파일이 config-v1 와 같아요.")
-    same, commit, msg = freeze_status(run=_fake_git(changed="config/thresholds.json\n"))
+    assert freeze_status("config-v1", run=_fake_git()) == (True, "96d1bfc", "동결 대상 파일이 config-v1 와 같아요.")
+    assert freeze_status(run=_fake_git(tag="config-v2"))[0] is True              # 기본 = 지금 차수의 태그 (config-v2)
+    same, commit, msg = freeze_status("config-v1", run=_fake_git(changed="config/thresholds.json\n"))
     assert same is False and "config/thresholds.json" in msg
     assert freeze_status(run=_fake_git(tag_rc=1))[0] is None
     assert freeze_status(run=_fake_git(head_rc=128))[0] is None

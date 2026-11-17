@@ -23,6 +23,7 @@
 5. **슬라이딩 윈도우 60초, 5초마다 판정**, 같은 판정이 **3번 연속**(히스테리시스)이어야 확정. 첫 60초는 '판정 중'.
 6. **기준도 같은 60초 윈도우를 밀며 계산**한 지표들의 분포(중앙값, p10, p90, max)로 저장 → 진단 윈도우와 같은 조건으로 비교.
 7. 판정 기준: 상대 기준(배수) **AND** 최소 절대 차이. 값은 `config/thresholds.json`. 세션마다 `sessions.config_json`에 복사해 재현 가능.
+   (config-v2, 2026-11-17: 외부 손실률 '나쁨' 최소 차이 3 → 4%p. 1분에 ping 3개 이상 끊겨야 나쁨. 아래 동결 규칙)
 8. **ping 결과는 1초 칸에 맞추지 않고 응답 하나하나 저장**. 손실률 분모 = 실제로 보낸 개수.
 9. **ping 이 막힌 네트워크**(학교·공용 Wi-Fi)는 기준 측정 때 감지해서 해당 지표를 '모름'으로 처리. 외부 ping 이 막히면 TCP 연결 시간으로 대신 판정.
 10. 배경 트래픽은 **기본 경로 인터페이스 하나만** (VPN·가상 어댑터 제외).
@@ -90,14 +91,29 @@
   규칙·기준값·정답 정의를 바꾸지 않는다 (바꾸면 그 결과는 다시 조정용 데이터가 되고, 새 실험이 필요하다).
 - 통제하지 않은 실제 사건(예: 정상 단계 중 휴대폰 회선 지연)이 생긴 구간도 라벨을 고치거나 빼지 않는다. 그대로 두고 기록에 남긴다.
 
-## 동결 규칙 (config-v1, 2026-11-14)
+## 동결 규칙 (config-v1 2026-11-14 → **config-v2 2026-11-17**, 지금은 v2)
 - **고쳐도 되는 것**: `ui/`, 콘솔 출력, 안내 문구(`explain/fallback.py`, LLM 프롬프트), 판정과 무관한 버그,
   실험·보고 도구의 기록 기능(`experiment --phase`, `tools/report.py`. 판정·정답 계산 방식은 그대로)
 - **고치면 안 되는 것**: `analysis/`, `config/thresholds.json`, `probes/` 측정 방식, `baseline/` 계산
   (+ 정답 평가 방식: `tools/replay.py` 의 accuracy·허용 판정 매칭, `analysis/reproduction.py`)
-- 고쳐야 하면 **config-v2** 로 올리고(새 태그), v1 로 한 2차 결과는 **그대로 보고**한다. v2 는 새 실험으로 평가한다.
-- 확인: `git diff config-v1 -- netdiag/analysis config/thresholds.json netdiag/probes netdiag/baseline netdiag/tools/replay.py`
-  가 비어 있어야 한다. `experiment --phase 2` 는 시작할 때 이걸 확인해서 다르면 경고하고 세션 메모에 남긴다.
+- 고쳐야 하면 새 버전으로 올리고(새 태그), 이전 버전으로 한 결과는 **그대로 보고**한다. 새 버전은 새 실험으로 평가한다.
+- **config-v2** (2026-11-17, 사용자 결정): `ext_loss_pct.bad.abs` 3 → 4%p 하나만 바꿈. 판정 코드는 그대로.
+  - 계기: 세션 30(라벨 없는 실사용, 집 다운로드 80Mbps)에서 응답 시간·TCP·DNS 는 정상인데 외부 ping 이 1분에 2개(3.4%)
+    끊긴 것만으로 '회선 문제'(확신도 낮음). 손실 앞뒤 응답은 평소 그대로라 대기열이 넘친 게 아니었고, 트래픽 0일 때 더 많이 끊김.
+  - 민감도 분석(v1 기준): +4%p 는 1차·2차 라벨 결과가 똑같고 세션 30 경고 41 → 17. +5%p 는 3/60 = 정확히 5.0% 라
+    '3개 이상'이 경계에 걸려서(윈도우 ping 은 대부분 60개, 61개도 있음) 4%p 로 정함. 공유기 손실률은 3%p 그대로
+    (공유기 ping 은 거의 안 끊겨서 끊기면 진짜 신호).
+  - 정직하게 적을 것: 2차 뒤에, 2차 데이터로 한 민감도 분석과 라벨 없는 세션을 보고 고른 값이다. 그래서 v2 는 2차 데이터로
+    평가하지 않고 **3차 실험(`experiment --phase 3`)으로만** 평가한다. 2차(v1) 결과 99% 는 그대로 주 결과로 보고한다.
+  - 3차 최소: 집 `home_congestion` 1회 (다른 기기 다운로드의 외부 손실을 v2 도 잡는지). 가능하면 빠른 회선에서 노트북
+    대용량 다운로드 단계(기대 '정상', 실험 전에 plan 에 정함)로 세션 30 상황이 조용해졌는지도.
+- 차수 ↔ 태그: `tools/experiment.py` 의 `FREEZE_TAGS = {2: config-v1, 3: config-v2}`, `CURRENT_PHASE = 3`.
+  세션 메모 'N차(태그) @ 커밋' → report 가 1차/2차/3차로 나눔. report 의 재생은 동결 실험 세션이면 그 세션이 실제로 쓴
+  설정(`sessions.config_json`)으로 해서, v2 로 바꿔도 2차(v1) 재생 결과가 안 바뀐다 (바꾼 뒤 report 숫자 같음 확인).
+  `reports/sensitivity.md` 는 v1 기준으로 만든 스냅샷(v2 의 근거)이라 다시 만들지 않았다.
+- 확인: `git diff config-v2 -- netdiag/analysis config/thresholds.json netdiag/probes netdiag/baseline netdiag/tools/replay.py`
+  가 비어 있어야 한다. `experiment --phase 3` 은 시작할 때 이걸 확인해서 다르면 경고하고 세션 메모에 남긴다.
+  (`--phase 2` 는 config-v1 과 비교하므로 지금 코드로는 경고가 뜬다. 새 실험은 --phase 3)
 - **혼잡은 실측 근거 없이 동결했다.** 집에서는 다른 기기(휴대폰) 트래픽으로도 공유기 RTT 가 14→19ms 수준만 올라서
   'Wi-Fi 혼잡·간섭' 판정이 한 번도 나오지 않았다. 혼잡 규칙과 지터(trim10)의 실제 혼잡 민감도는 시뮬레이션·테스트로만 확인 (보고서 한계).
 
@@ -181,8 +197,9 @@ python -m netdiag evaluate --session 3 --settle          # --settle: 정답 구�
 python -m netdiag experiment --plan plans/home_basic.json # 단계별 안내, Enter 로 단계 시작, 라벨 자동, 끝나면 정확도
 python -m netdiag recompute-baselines                     # rssi_source 등 측정 계산을 바꾼 뒤 기준 통계 다시 계산
 python -m netdiag replay --session 6 --compare --settle --recheck   # --recheck: 재현 여부를 지금 설정으로 다시 확인
-python -m netdiag experiment --plan plans/home_basic.json --phase 2 --baseline "도서관 저녁"  # 2차: 기준 지정 필수,
-                                                          # config-v1 동결 확인 + 같은 Wi-Fi 기준 확인, 메모 "2차(config-v1) @ 커밋"
+python -m netdiag experiment --plan plans/home_congestion.json --phase 3 --baseline "집1115"  # 3차(config-v2): 기준 지정 필수,
+                                                          # config-v2 동결 확인 + 같은 Wi-Fi 기준 확인, 메모 "3차(config-v2) @ 커밋"
+                                                          # (2차 = --phase 2 = config-v1, 끝남)
 python -m netdiag sensitivity --watch 30                  # 기준값 민감도 분석 (reports/sensitivity.md). 기준값을 고르는 용도 아님
 python -m netdiag report                                  # reports/ 에 report.md, steps.csv, summary.csv, confusion.csv (1차/2차 나눔)
 
@@ -360,12 +377,15 @@ LLM: 환경변수 `ANTHROPIC_API_KEY` 가 있으면 사용, 없으면 기본 문
   - [조치 후 다시 확인] = 같은 기준으로 새 진단 + 조치 전후 한 줄. 진단 중 기준 변경 = 확인 후 새 진단
   - error / network_change / clock_jump / 버튼 확인은 위쪽에 잠깐 뜨는 알림, 시작 준비 중에는 버튼 비활성화 + '준비 중…'
   - offscreen(화면 없이)에서는 시스템 글꼴 목록을 못 읽어서 맑은 고딕·Consolas 파일을 직접 등록 (`theme.pick_font`)
+- [ ] **config-v2 → 3차 실험** (2026-11-17 태그): `experiment --plan plans/home_congestion.json --phase 3 --baseline <같은 Wi-Fi 기준>`
+      최소 1회. 보고서에는 2차(v1) 주 결과 + '기준값 하나 고친 v2 의 확인 실험'으로 따로
 - [x] **기준값 민감도 분석** (2026-11-17, `python -m netdiag sensitivity --watch 30` → `reports/sensitivity.md`):
       변형 48개(한 번에 하나 + 모든 기준 함께 x0.5~1.5, 히스테리시스 1~5). 2차 재생·개인 기준 동결 99.3%, 범위 92.2~100%,
       ±2%p 안 43/48. 민감한 곳: 공유기 RTT 를 느슨하게(x3.0, +20ms) 하면 세션 20 내 트래픽 포화를 놓침(2차 이상 단계 98→82%),
       외부 RTT 를 엄격하게(x1.25) 하면 핫스팟 저녁 정상 단계 오탐(0→5.4%). 지터·DNS·TCP·배경 트래픽·손실률 기준은 라벨 데이터에서
       결과를 안 바꿈(= 이 데이터로는 검증 안 됨). 외부 손실률 +3→+4/5/7%p 는 정확도 그대로, 라벨 없는 세션 30(다운로드)의
       '회선 문제' 경고 41→17→12. **이 결과로 기준값을 바꾸지 않는다** (2차 데이터로 고르면 순환 평가, 바꾸려면 config-v2 + 새 실험)
+      → 2026-11-17 사용자 결정으로 외부 손실률 +4%p 를 **config-v2** 로 (동결 규칙 참고). 2차 결과는 그대로, v2 는 3차 실험으로 평가
 - [x] 보고서용 표 (`python -m netdiag report` → `reports/`, 커밋함): 1차/2차, 시나리오별, 정상 오탐률, 혼동 행렬.
       **맨 위에 '개인 기준 vs 고정 기준: 결과가 갈린 곳'** (2026-11-15): 재생 결과가 다른 단계(재현 실패 제외), 고정 기준이
       내린 판정, 세션 기준의 평소 범위가 일반 기준값과 1.5배 이상 다른 지표와 '나쁨' 경계(배수 방식 지표만, status 와 같은 식).
