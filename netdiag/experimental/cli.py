@@ -68,7 +68,8 @@ def cmd_wifi_scan(args):
     for r in rows:
         b = r["best"] or {}
         mark = "*" if r["connected"] else ("○" if r["eligible"] else " ")
-        state = "지금 연결됨" if r["connected"] else ("후보" if r["eligible"] else r["reason"])
+        state = "지금 연결됨" if r["connected"] else (
+            ("후보 (열린 Wi-Fi, 암호화 안 됨)" if r["open"] else "후보") if r["eligible"] else r["reason"])
         print(_l(mark, 2) + line([r["ssid"], _fmt(r["prescore"], nd=1), _fmt(b.get("rssi_dbm"), "dBm"),
                                   b.get("band") or "-", _fmt(b.get("channel")), b.get("standard") or "-",
                                   _fmt(b.get("width_mhz")), _fmt(b.get("max_rate_mbps")),
@@ -105,6 +106,16 @@ def _scan_rows(wlan_desc, cfg, do_scan=True):
         return it, build_candidates(w.bss_list(it["guid"]), w.available_networks(it["guid"]), cfg)
 
 
+def _ask_open(opens):
+    names = ", ".join(r["ssid"] for r in opens)
+    print(f"열린 Wi-Fi(비밀번호 없음, 암호화 안 됨) {len(opens)}개: {names}")
+    if not sys.stdin.isatty():
+        print("  → 물어볼 수 없어서 빼고 재요 (같이 재려면 --open)")
+        return False
+    a = input("  같이 잴까요? 가장 좋으면 이 Wi-Fi 로 갈아탈 수 있어요 [y/N] ").strip().lower()
+    return a in ("y", "yes", "ㅛ", "예", "네")
+
+
 def _prepare(args, cfg):
     """인터페이스·후보 목록. (alias, orig_ssid, orig_profile, targets, route)"""
     from netdiag.experimental import probe_live as pl
@@ -132,6 +143,12 @@ def _prepare(args, cfg):
                 targets.append(r)
     else:
         targets = [r for r in rows if r["eligible"]]
+        opens = [r for r in targets if r["open"]]
+        if opens and args.open is None:
+            args.open = _ask_open(opens)
+        if not args.open:
+            targets = [r for r in targets if not r["open"]]
+        targets.sort(key=lambda r: r["open"])  # 같은 공유기·대역이면 비밀번호 있는 쪽을 대표로
         if not args.no_group:
             targets, skipped = group_targets(
                 targets, (st0.get("band") or "").replace("GHz", "").strip() if orig_ssid else None)
@@ -151,8 +168,9 @@ def _prepare(args, cfg):
     return alias, orig_ssid, orig_profile, targets, route
 
 
-def _run_probes(alias, targets, cfg, args, t_start):
-    """후보마다 연결 → 측정. 원래 네트워크로 돌아가는 건 부르는 쪽에서."""
+def _run_probes(alias, targets, cfg, args, t_start, created):
+    """후보마다 연결 → 측정. 원래 네트워크로 돌아가는 건 부르는 쪽에서.
+    열린 Wi-Fi 는 임시 프로필을 만들고 created 에 넣는다 (부르는 쪽에서 지움)."""
     from netdiag.experimental import probe_live as pl
     from netdiag.experimental.probe import summarize, postscore
     pc = cfg["probe"]
@@ -161,9 +179,16 @@ def _run_probes(alias, targets, cfg, args, t_start):
         if time.perf_counter() - t_start > pc["budget_sec"]:
             print(f"  {r['ssid']}: 시간 제한({pc['budget_sec']}초)으로 건너뜀")
             continue
-        print(f"  {r['ssid']} 연결 중…", end="", flush=True)
-        ok, csec, (ip, gw, dns), note = pl.connect(alias, r["profile"], r["ssid"], pc["connect_timeout_sec"])
-        rec = {"ssid": r["ssid"], "profile": r["profile"], "prescore": r["prescore"],
+        print(f"  {r['ssid']}{' (열린 Wi-Fi)' if r['open'] else ''} 연결 중…", end="", flush=True)
+        if r["open"] and not r["profile"]:
+            r["profile"] = pl.add_open_profile(alias, r["ssid"])
+            if r["profile"]:
+                created.append(r["profile"])
+        if not r["profile"]:
+            ok, csec, (ip, gw, dns), note = False, 0.0, (None, None, None), "임시 프로필을 못 만듦"
+        else:
+            ok, csec, (ip, gw, dns), note = pl.connect(alias, r["profile"], r["ssid"], pc["connect_timeout_sec"])
+        rec = {"ssid": r["ssid"], "profile": r["profile"], "open": r["open"], "prescore": r["prescore"],
                "pre_best": {k: v for k, v in (r["best"] or {}).items() if k != "ies"},
                "was_connected": r["connected"], "connect_ok": ok, "connect_sec": round(csec, 2), "note": note}
         results.append(rec)
@@ -201,6 +226,15 @@ def _restore(alias, orig_profile, orig_ssid, cfg):
         print(f" {'완료' if ok else '실패: ' + note} ({csec:.1f}초)")
         return ok
     return True
+
+
+def _cleanup(alias, created, keep=None):
+    from netdiag.experimental import probe_live as pl
+    for p in created:
+        if p != keep:
+            pl.delete_profile(alias, p)
+    if [p for p in created if p != keep]:
+        print("열린 Wi-Fi 임시 프로필을 지웠어요.")
 
 
 def _print_results(results, total, verbose):
@@ -244,14 +278,15 @@ def cmd_wifi_probe(args):
     cfg = load_switch_config(args.switch_config)
     alias, orig_ssid, orig_profile, targets, route = _prepare(args, cfg)
     t_start = time.perf_counter()
-    results = []
+    results, created = [], []
     try:
-        results = _run_probes(alias, targets, cfg, args, t_start)
+        results = _run_probes(alias, targets, cfg, args, t_start, created)
     except KeyboardInterrupt:
         print("\n중단했어요.")
     finally:
         print()
         _restore(alias, orig_profile, orig_ssid, cfg)
+        _cleanup(alias, created)
     total = time.perf_counter() - t_start
     _print_results(results, total, args.verbose)
     print("wifi-probe 는 재기만 하고 갈아타지 않아요.")
@@ -270,10 +305,10 @@ def cmd_wifi_switch(args):
         cfg["switch"]["min_gain_pct"] = args.min_gain
     alias, orig_ssid, orig_profile, targets, route = _prepare(args, cfg)
     t_start = time.perf_counter()
-    results, decision, final = [], None, {}
+    results, decision, final, created = [], None, {}, []
     switched = False
     try:
-        results = _run_probes(alias, targets, cfg, args, t_start)
+        results = _run_probes(alias, targets, cfg, args, t_start, created)
         decision = choose_switch(results, cfg["switch"])
         best = decision["best"]
         print(f"\n판단: {decision['reason']}")
@@ -291,6 +326,7 @@ def cmd_wifi_switch(args):
     finally:
         if not switched:
             _restore(alias, orig_profile, orig_ssid, cfg)
+        _cleanup(alias, created, keep=decision["best"]["profile"] if switched else None)
         final = pl.wifi_state(alias)
     total = time.perf_counter() - t_start
     _print_results(results, total, args.verbose)
@@ -298,6 +334,8 @@ def cmd_wifi_switch(args):
           + (f" (갈아탐: {orig_ssid} → {final.get('ssid')})" if switched else " (그대로)"))
     if switched:
         print("※ Windows 자동 연결 우선순위는 바꾸지 않았어요. 나중에 Windows 가 원래 네트워크로 돌아갈 수 있어요.")
+        if decision["best"].get("open"):
+            print("※ 열린 Wi-Fi 라 주고받는 내용이 암호화되지 않아요. 중요한 작업은 피해 주세요.")
     _save(args, "switch", {"time": time.time(), "interface": alias, "default_route": route, "config": cfg,
                            "total_sec": total, "orig_ssid": orig_ssid, "dry_run": args.dry_run,
                            "decision": {k: (v["ssid"] if isinstance(v, dict) else v)
@@ -312,6 +350,9 @@ def _common_args(s):
     s.add_argument("--no-download", action="store_true", help="다운로드 측정 빼기")
     s.add_argument("--no-scan", action="store_true", help="새로 스캔하지 않음")
     s.add_argument("--no-group", action="store_true", help="같은 공유기·대역도 묶지 않고 전부 재기")
+    s.add_argument("--open", dest="open", action="store_const", const=True, default=None,
+                   help="열린 Wi-Fi(비밀번호 없음)도 묻지 않고 같이 재기")
+    s.add_argument("--no-open", dest="open", action="store_const", const=False, help="열린 Wi-Fi 빼기")
     s.add_argument("--switch-config", default=None)
     s.add_argument("--save", nargs="?", const="reports/experimental", default="reports/experimental",
                    help="결과 JSON 저장 폴더 (기본 reports/experimental)")
@@ -326,7 +367,8 @@ def add_parsers(sub):
     s = sub.add_parser("wifi-switch", help="(실험) 후보를 재고 지금보다 확실히 좋으면 갈아타기")
     _common_args(s)
     s.add_argument("--dry-run", action="store_true", help="판단만 하고 갈아타지 않음")
-    s.add_argument("--min-gain", type=float, default=None, help="갈아타는 최소 점수 향상 %% (기본 설정 파일 값)")
+    s.add_argument("--min-gain", type=float, default=None,
+                   help="(실험) 지금보다 이 %% 이상 높을 때만 갈아타기 (기본 0 = 점수 최고로)")
     s.set_defaults(func=cmd_wifi_switch)
 
     s = sub.add_parser("wifi-scan", help="(실험) 주변 Wi-Fi 연결 전 평가 · 후보 순위")

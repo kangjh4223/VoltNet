@@ -14,6 +14,7 @@ IPv4 주소에 묶어서(source bind) 보낸다. Windows 는 strong host 모델(
 """
 import ctypes
 import http.client
+import os
 import random
 import socket
 import struct
@@ -228,6 +229,24 @@ def ip_config(alias):
 
 def is_metered(profile):
     return profile_is_metered(run(["netsh", "wlan", "show", "profile", f"name={profile}"]))
+
+
+def add_open_profile(alias, ssid):
+    """열린 Wi-Fi 임시 프로필을 이 사용자·이 인터페이스에만 추가. 성공하면 프로필 이름, 아니면 None."""
+    import tempfile
+    from netdiag.experimental.probe import open_profile_xml
+    fd, path = tempfile.mkstemp(suffix=".xml")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(open_profile_xml(ssid))
+        out = run(["netsh", "wlan", "add", "profile", f"filename={path}", f"interface={alias}", "user=current"])
+    finally:
+        os.remove(path)
+    return ssid if ("added" in out.lower() or "추가" in out) else None
+
+
+def delete_profile(alias, name):
+    run(["netsh", "wlan", "delete", "profile", f"name={name}", f"interface={alias}"])
 
 
 def connect(alias, profile, ssid, timeout=20.0):

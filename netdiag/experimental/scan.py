@@ -145,6 +145,7 @@ def build_candidates(bss_list, networks, cfg):
             row["prescore"], row["parts"] = prescore(best, cfg)
         row["reason"] = _ineligible_reason(row, n, cfg)
         row["eligible"] = row["reason"] is None
+        row["open"] = bool(n) and not n.get("has_profile") and not n.get("security") and not row["connected"]
         rows.append(row)
     rows.sort(key=lambda r: (not r["connected"], not r["eligible"], -(r["prescore"] or -999)))
     return rows
@@ -153,8 +154,10 @@ def build_candidates(bss_list, networks, cfg):
 def _ineligible_reason(row, n, cfg):
     if row["connected"]:
         return None
-    if not n.get("has_profile"):
-        return "열린 Wi-Fi (아직 지원 안 함)" if n and not n.get("security") else "저장된 비밀번호 없음"
+    if not n.get("has_profile") and n.get("security"):
+        return "저장된 비밀번호 없음"
+    if not n:
+        return "연결할 수 없음"
     if not n.get("connectable", True):
         return "연결할 수 없음"
     if row["best"] is None:

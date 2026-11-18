@@ -42,8 +42,8 @@
     "dns_good_ms": 15, "dns_bad_ms": 200, "w_dns": 5
   },
   "switch": {
-    "_comment": "지금 네트워크보다 측정 점수가 min_gain_pct % 이상 AND min_gain_abs 점 이상 높을 때만 갈아탐",
-    "min_gain_pct": 10,
-    "min_gain_abs": 5
+    "_comment": "기본은 측정 점수 최고로 갈아탐 (0, 0). 실험용: 지금보다 min_gain_pct % 이상 AND min_gain_abs 점 이상 높을 때만",
+    "min_gain_pct": 0,
+    "min_gain_abs": 0
   }
 }

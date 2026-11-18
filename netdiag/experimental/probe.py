@@ -106,11 +106,24 @@ def summarize(raw):
     }
 
 
+def open_profile_xml(ssid):
+    """열린 Wi-Fi(암호화 없음) 임시 프로필. connectionMode=manual 이라 Windows 가 나중에 혼자 붙지 않는다."""
+    from xml.sax.saxutils import escape
+    s = escape(ssid)
+    return ('<?xml version="1.0"?>\n'
+            '<WLANProfile xmlns="http://www.microsoft.com/networking/WLAN/profile/v1">'
+            f'<name>{s}</name><SSIDConfig><SSID><name>{s}</name></SSID></SSIDConfig>'
+            '<connectionType>ESS</connectionType><connectionMode>manual</connectionMode>'
+            '<MSM><security><authEncryption><authentication>open</authentication>'
+            '<encryption>none</encryption><useOneX>false</useOneX></authEncryption></security></MSM>'
+            '</WLANProfile>')
+
+
 def choose_switch(results, cfg):
     """측정 결과로 갈아탈지 정한다.
-    best = 인터넷 되는 것 중 측정 점수 최고. 지금 네트워크(was_connected)보다
-    min_gain_pct % 이상 AND min_gain_abs 점 이상 높을 때만 갈아탐 (짧은 측정의 흔들림 때문).
-    지금 네트워크가 인터넷이 안 되면 인터넷 되는 최고로 바로 갈아탐.
+    best = 인터넷 되는 것 중 측정 점수 최고. 지금 네트워크가 최고가 아니면 갈아탄다
+    (측정하는 동안 어차피 연결이 끊기므로 갈아타는 비용은 추가로 없음. 점수가 비슷하면 방금 나빴던
+    지금 네트워크보다 다른 쪽이 낫다). 실험용으로 min_gain_pct / min_gain_abs 를 주면 그만큼 높을 때만.
     반환: {switch, best, current, reason}"""
     ok = [r for r in results if r.get("postscore") is not None]
     cur = next((r for r in results if r.get("was_connected")), None)
@@ -126,9 +139,9 @@ def choose_switch(results, cfg):
                 "reason": f"{why} → {best['ssid']}({best['postscore']}점)"}
     c, b = cur["postscore"], best["postscore"]
     gain_pct = 100.0 * (b - c) / c if c > 0 else float("inf")
-    if gain_pct >= cfg["min_gain_pct"] and b - c >= cfg["min_gain_abs"]:
+    if gain_pct >= cfg.get("min_gain_pct", 0) and b - c >= cfg.get("min_gain_abs", 0):
         return {"switch": True, "best": best, "current": cur,
-                "reason": f"{best['ssid']} {b}점이 지금 {cur['ssid']} {c}점보다 {gain_pct:.0f}% 높아요"}
+                "reason": f"{best['ssid']} {b}점이 지금 {cur['ssid']} {c}점보다 높아요 ({b - c:+.1f}점)"}
     return {"switch": False, "best": best, "current": cur,
             "reason": f"{best['ssid']} {b}점이 지금 {c}점보다 {gain_pct:.0f}% 높지만 기준"
                       f"({cfg['min_gain_pct']}% · {cfg['min_gain_abs']}점)에 못 미쳐서 그대로 둬요"}

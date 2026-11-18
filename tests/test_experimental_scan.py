@@ -68,13 +68,13 @@ def test_candidates_filter_and_order():
     rows = build_candidates(bl, nets, CFG)
     by = {r["ssid"]: r for r in rows}
     assert rows[0]["ssid"] == "home"
-    assert [r["ssid"] for r in rows if r["eligible"] and not r["connected"]] == ["good", "busy"]
+    assert [r["ssid"] for r in rows if r["eligible"] and not r["connected"]] == ["open", "good", "busy"]
     assert by["good"]["best"]["rssi_dbm"] == -55 and len(by["good"]["bssids"]) == 2
     assert by["busy"]["best"]["cochannel"] == 1                         # home 과 같은 채널
     assert by["good"]["best"]["cochannel"] == 1                         # 같은 SSID 라도 다른 공유기(메시)는 간섭
     assert by["far"]["reason"].startswith("신호 약함")
     assert by["nopw"]["reason"] == "저장된 비밀번호 없음"
-    assert by["open"]["reason"].startswith("열린 Wi-Fi")
+    assert by["open"]["open"] and not by["good"]["open"]
 
 
 def test_same_radio_multi_ssid_not_counted_as_cochannel():

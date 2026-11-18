@@ -175,8 +175,8 @@ netdiag/
   experimental/        (실험 브랜치, CLI 전용·화면 X) 주변 Wi-Fi 짧게 재서 갈아타기. 동결 대상은 읽기만
     wlanapi.py         wlanapi.dll ctypes (WlanScan, BSS 목록+IE, 사용 가능 네트워크·프로필). --interface 로 외장 어댑터
     ies.py / scan.py   비콘 IE 파서(BSS Load·규격·폭·스트림) / 연결 전 점수·후보 (프로필 있음 + 신호 ≥ min_rssi)
-    probe.py           연결 후 측정 요약·점수(postscore), 갈아탈지(choose_switch: 지금보다 +10% AND +5점),
-                       netsh 여러 인터페이스 나누기 (순수 함수)
+    probe.py           연결 후 측정 요약·점수(postscore), 갈아탈지(choose_switch: 점수 최고로, 실험용 min_gain),
+                       열린 Wi-Fi 임시 프로필 XML, netsh 여러 인터페이스 나누기 (순수 함수)
     probe_live.py      후보에 연결 → 그 인터페이스 IP 에 묶어서(source bind) 3초 ping(ICMP API 50ms)·DNS·TCP
                        + 2초 다운로드(사용 중 지연) → 원래 네트워크로. 외장 어댑터가 기본 경로면 내장을 끊어도 인터넷 유지
     설정: config/wifi_switch.json (thresholds.json 과 무관)
@@ -219,8 +219,9 @@ python -m netdiag --config config/demo_fast.json ui --sim --baseline-sec 60 --ca
 python -m netdiag backup --to E:/netdiag_backup   # DB 사본 (측정 중이어도 됨). USB·클라우드 폴더로 자주
 python -m netdiag wifi-scan -v [--save]            # (실험) 주변 Wi-Fi 연결 전 평가·후보 순위
 python -m netdiag wifi-probe [--iface Wi-Fi] [-v]  # (실험) 후보에 차례로 연결해 짧게 재고 원래대로 (갈아타지 않음)
-python -m netdiag wifi-switch [--dry-run] [-v]     # (실험) 같은 측정 후 지금보다 확실히 좋으면 갈아탐 (자동 연결 순서는 안 바꿈)
+python -m netdiag wifi-switch [--dry-run] [-v]     # (실험) 같은 측정 후 측정 점수 최고로 갈아탐 (자동 연결 순서는 안 바꿈)
                                                    # 둘 다 같은 공유기·대역 SSID 는 하나만 잼 (scan.group_targets, --no-group 이면 전부)
+                                                   # 열린 Wi-Fi(신호 기준 이상)는 잴지 물어봄 (--open/--no-open). 임시 프로필(manual)은 끝나면 지움
 
 # 시뮬레이션 (어느 OS 든)
 python -m netdiag baseline --name 테스트 --sim

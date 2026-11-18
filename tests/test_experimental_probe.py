@@ -79,3 +79,16 @@ def test_choose_switch_when_current_has_no_internet():
     d = choose_switch([_r("a", None, True), _r("b", 30), _r("c", None)], SW)
     assert d["switch"] and d["best"]["ssid"] == "b"
     assert not choose_switch([_r("a", None, True)], SW)["switch"]
+
+
+def test_choose_switch_default_takes_best():
+    assert choose_switch([_r("a", 70.0, True), _r("b", 70.4)], {"min_gain_pct": 0, "min_gain_abs": 0})["switch"]
+
+
+def test_open_profile_xml_escapes_ssid():
+    import xml.etree.ElementTree as ET
+    from netdiag.experimental.probe import open_profile_xml
+    root = ET.fromstring(open_profile_xml("카페 & <free>"))
+    ns = "{http://www.microsoft.com/networking/WLAN/profile/v1}"
+    assert root.find(f"{ns}name").text == "카페 & <free>"
+    assert root.find(f".//{ns}authentication").text == "open"
