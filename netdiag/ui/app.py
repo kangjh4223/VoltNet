@@ -14,6 +14,12 @@ SIM_SCENARIOS = ("normal", "weak_signal", "congestion", "own_traffic", "isp", "d
 
 def make_app():
     app = QApplication.instance() or QApplication(sys.argv[:1])
+    if sys.platform == "win32":             # 작업 표시줄에서 파이썬이 아니라 이 프로그램 아이콘으로 묶이게
+        try:
+            import ctypes
+            ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("netdiag.ui")
+        except (AttributeError, OSError):
+            pass
     try:                                    # Windows 제목 표시줄·기본 대화상자도 어두운 색으로 (Qt 6.8+)
         app.styleHints().setColorScheme(Qt.ColorScheme.Dark)
     except AttributeError:
@@ -22,6 +28,8 @@ def make_app():
     if font:
         app.setFont(QFont(font, 10))
     app.setStyleSheet(theme.stylesheet(font, mono))
+    from netdiag.ui.widgets.common import app_icon
+    app.setWindowIcon(app_icon())
     return app
 
 

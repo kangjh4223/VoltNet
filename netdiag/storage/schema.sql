@@ -1,4 +1,4 @@
--- 기준 비교 네트워크 진단기 - SQLite 스키마 (9개 테이블)
+-- 기준 비교 네트워크 진단 - SQLite 스키마 (9개 테이블)
 -- 시간은 모두 Unix epoch 밀리초(INTEGER).
 
 PRAGMA foreign_keys = ON;

@@ -70,8 +70,49 @@ class Card(QFrame):
         self.lay.setSpacing(spacing)
 
 
+def draw_wifi(p, cx, cy, width, color, pen_w):
+    """Wi-Fi 부채꼴: 호 3개(90도) + 점. (cx, cy) = 가운데, width = 가장 큰 호의 가로 폭.
+    그림 전체(큰 호 위 끝 ~ 점 아래 끝)가 (cx, cy) 에 위아래로도 가운데가 되게 놓는다."""
+    r1 = width / 2 / 0.7071                  # 45~135도 호의 가로 폭이 width 가 되는 반지름
+    dot_r = pen_w * 0.95
+    top, bottom = r1 + pen_w / 2, dot_r        # 점 중심에서 위로 / 아래로
+    oy = cy + (top - bottom) / 2               # 점 중심 위치
+    p.save()
+    p.setPen(QPen(color, pen_w, Qt.SolidLine, Qt.RoundCap))
+    p.setBrush(Qt.NoBrush)
+    for r in (r1, r1 * 0.66, r1 * 0.33):
+        p.drawArc(QRectF(cx - r, oy - r, 2 * r, 2 * r), 45 * 16, 90 * 16)
+    p.setPen(Qt.NoPen)
+    p.setBrush(color)
+    p.drawEllipse(QPointF(cx, oy), dot_r, dot_r)
+    p.restore()
+
+
+def paint_app_icon(p, s):
+    """앱 아이콘: 강조 색 둥근 사각형 안에 흰 Wi-Fi 부채꼴. 화면 왼쪽 위와 창·작업 표시줄 아이콘이 같은 그림."""
+    p.setRenderHint(QPainter.Antialiasing)
+    p.setBrush(QColor(theme.ACCENT))
+    p.setPen(Qt.NoPen)
+    p.drawRoundedRect(QRectF(0, 0, s, s), s * 0.22, s * 0.22)
+    draw_wifi(p, s / 2, s / 2, s * 0.64, QColor(theme.ON_ACCENT), max(2.0, s / 12))
+
+
+def app_icon(sizes=(16, 24, 32, 48, 64, 128, 256)):
+    """창 제목 표시줄·작업 표시줄용 QIcon (크기별로 그려서 작은 크기도 선명하게)."""
+    from PySide6.QtGui import QIcon, QPixmap
+    icon = QIcon()
+    for s in sizes:
+        pm = QPixmap(s, s)
+        pm.fill(Qt.transparent)
+        p = QPainter(pm)
+        paint_app_icon(p, s)
+        p.end()
+        icon.addPixmap(pm)
+    return icon
+
+
 class AppIcon(QWidget):
-    """강조 색 둥근 사각형 안의 심박선 (목업의 앱 아이콘)."""
+    """화면 왼쪽 위 앱 아이콘 (강조 색 둥근 사각형 + Wi-Fi)."""
 
     def __init__(self, size=40):
         super().__init__()
@@ -79,19 +120,7 @@ class AppIcon(QWidget):
 
     def paintEvent(self, _):
         p = QPainter(self)
-        p.setRenderHint(QPainter.Antialiasing)
-        s = self.width()
-        p.setBrush(QColor(theme.ACCENT))
-        p.setPen(Qt.NoPen)
-        p.drawRoundedRect(0, 0, s, s, s * 0.22, s * 0.22)
-        path = QPainterPath()
-        pts = [(0.22, 0.55), (0.38, 0.55), (0.46, 0.33), (0.56, 0.72), (0.63, 0.48), (0.78, 0.48)]
-        path.moveTo(pts[0][0] * s, pts[0][1] * s)
-        for x, y in pts[1:]:
-            path.lineTo(x * s, y * s)
-        p.setPen(QPen(QColor(theme.ON_ACCENT), max(2, s / 16), Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
-        p.setBrush(Qt.NoBrush)
-        p.drawPath(path)
+        paint_app_icon(p, self.width())
 
 
 class WifiIcon(QWidget):
@@ -106,14 +135,7 @@ class WifiIcon(QWidget):
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing)
         s = self.width()
-        pen = QPen(self.color, max(2, s / 11), Qt.SolidLine, Qt.RoundCap)
-        p.setPen(pen)
-        cx, cy = s / 2, s * 0.86
-        for r in (s * 0.78, s * 0.52, s * 0.26):
-            p.drawArc(int(cx - r), int(cy - r), int(2 * r), int(2 * r), 45 * 16, 90 * 16)
-        p.setBrush(self.color)
-        p.setPen(Qt.NoPen)
-        p.drawEllipse(int(cx - s * 0.07), int(cy - s * 0.07), int(s * 0.14), int(s * 0.14))
+        draw_wifi(p, s / 2, s / 2, s * 0.92, self.color, max(2.0, s / 11))
 
 
 class StatusIcon(QWidget):
@@ -205,7 +227,7 @@ class Header(Card):
         row.addWidget(AppIcon(40))
         col = QVBoxLayout()
         col.setSpacing(2)
-        t = label("기준 비교 네트워크 진단기", "h3")
+        t = label("기준 비교 네트워크 진단", "h3")
         t.setStyleSheet("font-size: 18px; font-weight: 800;")
         col.addWidget(t)
         self.subtitle = label(subtitle, "muted")

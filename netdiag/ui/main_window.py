@@ -14,7 +14,7 @@ class MainWindow(QMainWindow):
         super().__init__()
         self.ctl = controller
         self.engine = controller.engine
-        self.setWindowTitle("기준 비교 네트워크 진단기")
+        self.setWindowTitle("기준 비교 네트워크 진단")
         self.resize(1360, 920)
         self.net_info, self.wifi = None, None
         self._closing = False
