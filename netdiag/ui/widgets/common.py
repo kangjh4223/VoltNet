@@ -74,13 +74,16 @@ def draw_wifi(p, cx, cy, width, color, pen_w):
     """Wi-Fi 부채꼴: 호 3개(90도) + 점. (cx, cy) = 가운데, width = 가장 큰 호의 가로 폭.
     그림 전체(큰 호 위 끝 ~ 점 아래 끝)가 (cx, cy) 에 위아래로도 가운데가 되게 놓는다."""
     r1 = width / 2 / 0.7071                  # 45~135도 호의 가로 폭이 width 가 되는 반지름
-    dot_r = pen_w * 0.95
+    dot_r = pen_w * 0.85
+    # 점↔작은 호의 빈틈을 호↔호의 빈틈과 같게: r3 - 선폭/2 - 점 반지름 = (r1 - r3)/2 - 선폭
+    r3 = (r1 + 0.7 * pen_w) / 3
+    r2 = (r1 + r3) / 2
     top, bottom = r1 + pen_w / 2, dot_r        # 점 중심에서 위로 / 아래로
     oy = cy + (top - bottom) / 2               # 점 중심 위치
     p.save()
     p.setPen(QPen(color, pen_w, Qt.SolidLine, Qt.RoundCap))
     p.setBrush(Qt.NoBrush)
-    for r in (r1, r1 * 0.66, r1 * 0.33):
+    for r in (r1, r2, r3):
         p.drawArc(QRectF(cx - r, oy - r, 2 * r, 2 * r), 45 * 16, 90 * 16)
     p.setPen(Qt.NoPen)
     p.setBrush(color)
