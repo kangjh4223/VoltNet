@@ -1,5 +1,5 @@
 """공통 위젯: 카드, 상단 헤더, 배지, 버튼, 잠깐 뜨는 알림."""
-from PySide6.QtCore import QPropertyAnimation, Qt, QTimer
+from PySide6.QtCore import QPointF, QPropertyAnimation, QRectF, Qt, QTimer
 from PySide6.QtGui import QColor, QIcon, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import (QFrame, QGraphicsOpacityEffect, QHBoxLayout, QLabel, QPushButton, QToolTip,
                                QVBoxLayout, QWidget)
@@ -134,6 +134,7 @@ class StatusIcon(QWidget):
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing)
         s = self.width()
+        c = s / 2
         w = max(1.6, s / 12)
         p.setPen(QPen(self.color, w, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
         p.setBrush(Qt.NoBrush)
@@ -144,20 +145,29 @@ class StatusIcon(QWidget):
             path.lineTo(s * 0.08, s * 0.88)
             path.closeSubpath()
             p.drawPath(path)
-            p.drawLine(int(s * 0.5), int(s * 0.38), int(s * 0.5), int(s * 0.62))
-            p.drawPoint(int(s * 0.5), int(s * 0.76))
+            p.drawLine(QPointF(c, s * 0.38), QPointF(c, s * 0.62))
+            self._dot(p, c, s * 0.76, w)
             return
-        m = w
-        p.drawEllipse(int(m), int(m), int(s - 2 * m), int(s - 2 * m))
+        # 좌표는 실수로 (정수로 자르면 작은 크기에서 동그라미 중심과 안쪽 그림이 1px 어긋남)
+        m = w / 2 + 0.5
+        p.drawEllipse(QRectF(m, m, s - 2 * m, s - 2 * m))
         if self.kind == "ok":
             path = QPainterPath()
             path.moveTo(s * 0.3, s * 0.52)
             path.lineTo(s * 0.45, s * 0.66)
             path.lineTo(s * 0.71, s * 0.38)
             p.drawPath(path)
-        else:
-            p.drawLine(int(s * 0.5), int(s * 0.45), int(s * 0.5), int(s * 0.7))
-            p.drawPoint(int(s * 0.5), int(s * 0.31))
+        else:                                    # i: 점(위) + 세로선, 위아래로도 가운데
+            p.drawLine(QPointF(c, s * 0.49), QPointF(c, s * 0.71))   # 점과 선 사이를 띄워 작은 크기에서도 i 로 보이게
+            self._dot(p, c, s * 0.29, w)
+
+    def _dot(self, p, x, y, w):
+        p.save()
+        p.setPen(Qt.NoPen)
+        p.setBrush(self.color)
+        r = w * 0.62
+        p.drawEllipse(QPointF(x, y), r, r)
+        p.restore()
 
 
 class InfoIcon(StatusIcon):
