@@ -15,5 +15,30 @@
     "max_stations": 30,
     "w_cochannel": 3,
     "max_cochannel": 5
+  },
+  "probe": {
+    "_comment": "연결 후 짧은 측정. idle_sec 동안 ping·DNS·TCP, 이어서 dl_sec 동안 다운로드 + ping(사용 중 지연)",
+    "connect_timeout_sec": 20,
+    "idle_sec": 3,
+    "dl_sec": 2,
+    "gw_interval_sec": 0.05,
+    "ext_interval_sec": 0.25,
+    "ext_host": "8.8.8.8",
+    "dns_name": "www.google.com",
+    "dns_count": 3,
+    "tcp_host": "www.google.com",
+    "dl_host": "speed.cloudflare.com",
+    "dl_path": "/__down?bytes=25000000",
+    "max_networks": 5,
+    "budget_sec": 120
+  },
+  "postscore": {
+    "_comment": "연결 후 점수(0~100). 항목 0~1 x 가중치, 못 잰 항목은 빼고 환산. 임시 값 (④ 실험으로 확인)",
+    "dl_good_mbps": 300, "w_dl": 30,
+    "ext_good_ms": 15, "ext_bad_ms": 150, "w_ext": 20,
+    "gw_good_ms": 5, "gw_bad_ms": 50, "w_gw": 15,
+    "loss_bad_pct": 10, "w_loss": 15,
+    "bloat_bad_ms": 100, "w_bloat": 15,
+    "dns_good_ms": 15, "dns_bad_ms": 200, "w_dns": 5
   }
 }

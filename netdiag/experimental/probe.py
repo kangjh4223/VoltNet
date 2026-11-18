@@ -1,0 +1,139 @@
+"""② 연결 후 짧은 측정의 순수 함수: 원시 측정값 요약, 점수(postscore), netsh 출력 나누기.
+
+측정 자체는 probe_live.py. 진단 판정(analysis/, 동결)과는 무관한 실험용 점수다.
+"""
+import statistics
+
+from netdiag.probes.parsers import parse_netsh_wlan
+
+
+def split_netsh_interfaces(text):
+    """`netsh wlan show interfaces` 를 인터페이스별 블록으로 나눠 각각 parse_netsh_wlan.
+    (동결된 parse_netsh_wlan 은 첫 번째 인터페이스만 읽는다) 설명(Description) 줄도 붙인다."""
+    blocks, cur = [], []
+    for line in text.splitlines():
+        key = line.split(":", 1)[0].strip().lower() if ":" in line else ""
+        if key in ("name", "이름") and cur:
+            blocks.append(cur)
+            cur = []
+        cur.append(line)
+    if cur:
+        blocks.append(cur)
+    out = []
+    for b in blocks:
+        info = parse_netsh_wlan("\n".join(b))
+        if "interface" not in info:
+            continue
+        for line in b:
+            if ":" in line:
+                k, v = line.split(":", 1)
+                k, v = k.strip().lower(), v.strip()
+                if k in ("description", "설명"):
+                    info["description"] = v
+                elif k in ("band", "밴드", "대역"):
+                    info["band"] = v
+                elif k in ("radio type", "송수신 장치 종류", "무선 종류"):
+                    info["radio_type"] = v
+        out.append(info)
+    return out
+
+
+def profile_is_metered(text):
+    """`netsh wlan show profile name=..` 의 Cost(비용) 줄. 제한 없음이 아니면 True, 줄이 없으면 None."""
+    for line in text.splitlines():
+        if ":" not in line:
+            continue
+        k, v = line.split(":", 1)
+        k, v = k.strip().lower(), v.strip().lower()
+        if k in ("cost", "비용"):
+            return v not in ("unrestricted", "default", "제한 없음", "기본값")
+    return None
+
+
+def _pct(vals, q):
+    if not vals:
+        return None
+    s = sorted(vals)
+    return s[min(len(s) - 1, int(round(q / 100 * (len(s) - 1))))]
+
+
+def _jitter_trim10(rtts):
+    d = sorted(abs(b - a) for a, b in zip(rtts, rtts[1:]))
+    if not d:
+        return None
+    d = d[:max(1, int(len(d) * 0.9))]
+    return sum(d) / len(d)
+
+
+def ping_summary(samples):
+    """samples: [(t, rtt_ms 또는 None)] -> {n, loss_pct, p50, p90, jitter}"""
+    rtts = [r for _, r in samples if r is not None]
+    n = len(samples)
+    return {"n": n, "loss_pct": (100.0 * (n - len(rtts)) / n) if n else None,
+            "p50": _pct(rtts, 50), "p90": _pct(rtts, 90), "jitter": _jitter_trim10(rtts)}
+
+
+def _med(vals):
+    v = [x for x in vals if x is not None]
+    return statistics.median(v) if v else None
+
+
+def summarize(raw):
+    """probe_live.measure() 의 원시 결과 -> 지표 dict.
+    idle = 다운로드 전 구간, load = 다운로드 중 구간. bloat = 다운로드 중 RTT 중앙값 - 평소 중앙값."""
+    gw_i, gw_l = ping_summary(raw["gw_idle"]), ping_summary(raw["gw_load"])
+    ex_i, ex_l = ping_summary(raw["ext_idle"]), ping_summary(raw["ext_load"])
+    dns = raw.get("dns", [])
+
+    def bloat(a, b):
+        return None if a["p50"] is None or b["p50"] is None else b["p50"] - a["p50"]
+
+    return {
+        "internet": raw.get("internet"),
+        "connect_sec": raw.get("connect_sec"),
+        "gw_p50": gw_i["p50"], "gw_p90": gw_i["p90"], "gw_loss_pct": gw_i["loss_pct"],
+        "gw_jitter": gw_i["jitter"], "gw_n": gw_i["n"],
+        "ext_p50": ex_i["p50"], "ext_p90": ex_i["p90"], "ext_loss_pct": ex_i["loss_pct"], "ext_n": ex_i["n"],
+        "dns_ms": _med(dns), "dns_fail_pct": (100.0 * sum(d is None for d in dns) / len(dns)) if dns else None,
+        "tcp_ms": _med(raw.get("tcp", [])),
+        "dl_mbps": raw.get("dl_mbps"),
+        "gw_bloat_ms": bloat(gw_i, gw_l), "ext_bloat_ms": bloat(ex_i, ex_l),
+        "load_gw_loss_pct": gw_l["loss_pct"],
+        "signal_pct": raw.get("wifi", {}).get("signal_pct"),
+        "rx_rate_mbps": raw.get("wifi", {}).get("rx_rate_mbps"),
+        "tx_rate_mbps": raw.get("wifi", {}).get("tx_rate_mbps"),
+        "band": raw.get("wifi", {}).get("band"), "channel": raw.get("wifi", {}).get("channel"),
+    }
+
+
+def _lin(v, good, bad):
+    """good 이면 1, bad 면 0, 사이는 선형. v 가 None 이면 None."""
+    if v is None:
+        return None
+    if good == bad:
+        return 1.0
+    return max(0.0, min(1.0, (v - bad) / (good - bad)))
+
+
+def postscore(m, cfg):
+    """연결 후 점수 (0~100). 인터넷이 안 되면 None.
+    항목별 0~1 점수 x 가중치. 측정 못 한 항목(None)은 가중치에서 빼고 나머지로 100 점 환산."""
+    if not m.get("internet"):
+        return None, {}
+    c = cfg["postscore"]
+    items = {
+        "다운로드": (_lin(m.get("dl_mbps"), c["dl_good_mbps"], 0), c["w_dl"]),
+        "외부 응답": (_lin(m.get("ext_p50"), c["ext_good_ms"], c["ext_bad_ms"]), c["w_ext"]),
+        "공유기 응답": (_lin(m.get("gw_p90"), c["gw_good_ms"], c["gw_bad_ms"]), c["w_gw"]),
+        "손실": (_lin(max(m.get("gw_loss_pct") or 0, m.get("ext_loss_pct") or 0), 0, c["loss_bad_pct"]),
+                 c["w_loss"]),
+        "사용 중 지연": (_lin(m.get("ext_bloat_ms") if m.get("ext_bloat_ms") is not None else m.get("gw_bloat_ms"),
+                         0, c["bloat_bad_ms"]), c["w_bloat"]),
+        "DNS": (_lin(m.get("dns_ms"), c["dns_good_ms"], c["dns_bad_ms"]), c["w_dns"]),
+    }
+    used = {k: (s, w) for k, (s, w) in items.items() if s is not None}
+    total_w = sum(w for _, w in used.values())
+    if not total_w:
+        return None, {}
+    parts = {k: round(100 * s * w / total_w, 1) for k, (s, w) in used.items()}
+    return round(sum(parts.values()), 1), parts

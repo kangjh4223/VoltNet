@@ -175,6 +175,9 @@ netdiag/
   experimental/        (실험 브랜치, CLI 전용·화면 X) 주변 Wi-Fi 짧게 재서 갈아타기. 동결 대상은 읽기만
     wlanapi.py         wlanapi.dll ctypes (WlanScan, BSS 목록+IE, 사용 가능 네트워크·프로필). --interface 로 외장 어댑터
     ies.py / scan.py   비콘 IE 파서(BSS Load·규격·폭·스트림) / 연결 전 점수·후보 (프로필 있음 + 신호 ≥ min_rssi)
+    probe.py           연결 후 측정 요약·점수(postscore), netsh 여러 인터페이스 나누기 (순수 함수)
+    probe_live.py      후보에 연결 → 그 인터페이스 IP 에 묶어서(source bind) 3초 ping(ICMP API 50ms)·DNS·TCP
+                       + 2초 다운로드(사용 중 지연) → 원래 네트워크로. 외장 어댑터가 기본 경로면 내장을 끊어도 인터넷 유지
     설정: config/wifi_switch.json (thresholds.json 과 무관)
 tests/                 pytest (slow 마커 = 실제 시간 통합 테스트 약 1분)
 config/thresholds.json 판정 기준값, 일반 기준값, LLM 설정
@@ -214,6 +217,7 @@ python -m netdiag --config config/demo_fast.json ui --sim --baseline-sec 60 --ca
                                           # demo_fast.json 은 thresholds.json 을 "_base" 로 이어받고 시간 값만 줄임 (실험용 아님)
 python -m netdiag backup --to E:/netdiag_backup   # DB 사본 (측정 중이어도 됨). USB·클라우드 폴더로 자주
 python -m netdiag wifi-scan -v [--save]            # (실험) 주변 Wi-Fi 연결 전 평가·후보 순위
+python -m netdiag wifi-probe [--iface Wi-Fi] [-v]  # (실험) 후보에 차례로 연결해 짧게 재고 원래대로 (갈아타지 않음)
 
 # 시뮬레이션 (어느 OS 든)
 python -m netdiag baseline --name 테스트 --sim
@@ -256,6 +260,10 @@ LLM: 환경변수 `ANTHROPIC_API_KEY` 가 있으면 사용, 없으면 기본 문
         `chcp 65001` 은 출력이 달라지지 않아 쓰지 않음.
   - [ ] **이 PC 는 영어 로캘**(표시 언어만 한국어, ACP 1252 / OEM 437)이라 ping·netsh 가 영어로 나옴.
         한국어 Windows 실기 확인은 아직 (`scratch/check_ping.py`, `check_cp949.py` 로 확인).
+        **2026-11-18 발견**: 이 PC 로캘이 한국어(ACP/OEM 949)로 바뀐 뒤, 창 없이(CREATE_NO_WINDOW) 실행한 netsh 는
+        한국어를 **UTF-8** 로, ping 은 cp949 로 내보낸다. 동결된 `live.run` 은 oem(949)로만 읽어서 `get_wifi()` 가
+        SSID·Rssi 만 남고 신호 %·연결 상태·링크 속도를 잃는다. 또 한국어 netsh 의 대역 키는 '밴드'(파서는 '대역'만).
+        probes/ 는 동결이라 안 고침 (실험 모듈 `probe_live.run` 은 UTF-8 먼저 시도). 고치려면 새 버전(config-v3)
 - [ ] 실제 기준 측정 → 진단 콘솔 동작 확인 (집, 학교)
   - [x] 집 기준 `집-새벽-주말` 10분 측정 성공 (2026-11-14): 공유기 RTT p90 중앙값 12.2ms, 외부 47.1ms, RSSI -34, DNS 9.6ms, TCP 46.4ms
   - [x] 학교 Wi-Fi 는 ping 을 막지 않음 (사용자 확인). 설계 결정 9(ping 차단 → '모름'·TCP 대신)는 실측 기회가 없어 시뮬레이션·테스트로만 확인
