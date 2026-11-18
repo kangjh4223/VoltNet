@@ -1,6 +1,7 @@
 """화면 실행 (python -m netdiag ui). QApplication + 글꼴·스타일 + 메인 창."""
 import sys
 
+from PySide6.QtCore import Qt
 from PySide6.QtGui import QFont
 from PySide6.QtWidgets import QApplication
 
@@ -13,6 +14,10 @@ SIM_SCENARIOS = ("normal", "weak_signal", "congestion", "own_traffic", "isp", "d
 
 def make_app():
     app = QApplication.instance() or QApplication(sys.argv[:1])
+    try:                                    # Windows 제목 표시줄·기본 대화상자도 어두운 색으로 (Qt 6.8+)
+        app.styleHints().setColorScheme(Qt.ColorScheme.Dark)
+    except AttributeError:
+        pass
     font, mono = theme.pick_font(), theme.pick_font(theme.MONO_CANDIDATES)
     if font:
         app.setFont(QFont(font, 10))

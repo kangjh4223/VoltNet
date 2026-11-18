@@ -57,7 +57,7 @@ class Card(QFrame):
 
 
 class AppIcon(QWidget):
-    """검은 둥근 사각형 안의 심박선 (목업의 앱 아이콘)."""
+    """강조 색 둥근 사각형 안의 심박선 (목업의 앱 아이콘)."""
 
     def __init__(self, size=40):
         super().__init__()
@@ -67,7 +67,7 @@ class AppIcon(QWidget):
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing)
         s = self.width()
-        p.setBrush(QColor(theme.DARK))
+        p.setBrush(QColor(theme.ACCENT))
         p.setPen(Qt.NoPen)
         p.drawRoundedRect(0, 0, s, s, s * 0.22, s * 0.22)
         path = QPainterPath()
@@ -75,7 +75,7 @@ class AppIcon(QWidget):
         path.moveTo(pts[0][0] * s, pts[0][1] * s)
         for x, y in pts[1:]:
             path.lineTo(x * s, y * s)
-        p.setPen(QPen(QColor("white"), max(2, s / 16), Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+        p.setPen(QPen(QColor(theme.ON_ACCENT), max(2, s / 16), Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
         p.setBrush(Qt.NoBrush)
         p.drawPath(path)
 

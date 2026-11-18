@@ -165,7 +165,7 @@ netdiag/
   tools/experiment.py  실험 모드: plan 파일대로 단계 안내 + 정답 라벨 자동 기록, 단계 시작 후 제외(settle) 정확도,
                        --phase 2 동결 확인(freeze_status)
   ui/                  데스크톱 화면 (python -m netdiag ui). analysis/ 는 읽기만
-    theme.py / text.py 색·글꼴 / 화면 문구 (개발 용어 없음: '최근 1분', '보통 6ms 이하', '10분 측정 · 11/14 15:20')
+    theme.py / text.py 색(어두운 테마)·글꼴 / 화면 문구 (개발 용어 없음: '최근 1분', '보통 6ms 이하', '10분 측정 · 11/14 15:20')
     viewmodel.py       ★ Qt 없는 표시 로직 (테스트): 구간 4칸, 배너, 카드, 조치 전후 비교, 그래프 버퍼
     controller.py      Engine.events 를 0.2초마다 비워 Qt 신호로, 느린 명령은 백그라운드, 알림(toast)
     main_window.py     화면 전환, 확인 대화상자, 측정 중 닫기(확인 → stop → stopped 기다린 뒤 닫기)
@@ -388,6 +388,11 @@ LLM: 쓰지 않음 (설계 결정 1, 2026-11-18). 환경변수 `ANTHROPIC_API_KE
   - [조치 후 다시 확인] = 같은 기준으로 새 진단 + 조치 전후 한 줄. 진단 중 기준 변경 = 확인 후 새 진단
   - error / network_change / clock_jump / 버튼 확인은 위쪽에 잠깐 뜨는 알림, 시작 준비 중에는 버튼 비활성화 + '준비 중…'
   - offscreen(화면 없이)에서는 시스템 글꼴 목록을 못 읽어서 맑은 고딕·Consolas 파일을 직접 등록 (`theme.pick_font`)
+  - **어두운 테마만** (2026-11-18, 사용자 결정): 진한 보라빛 남색 배경(`#0E0A1C`) + 카드(`#1A1330`), 강조·기본 버튼 청록(`#1595C2`),
+    정상·현재 값 밝은 하늘색(`#38C6F4`), 문제 밝은 주황(`#FF9B5E`). 파랑/주황 원칙(빨강·초록 안 씀)은 그대로. 밝은 테마 옵션은 없음.
+    색은 `ui/theme.py` 상수로만 (화면 코드에 색 코드 직접 쓰지 않기). 드롭다운 화살표는 `ui/assets/chevron_down.svg`.
+    `styleHints().setColorScheme(Dark)` 로 Windows 제목 표시줄·기본 대화상자도 어둡게 (Qt 6.8+). `docs/screenshots` 다시 캡처,
+    `docs/mockups` 는 밝은 설계 목업 그대로
 - [ ] **config-v2 → 3차 실험** (2026-11-17 태그): `experiment --plan plans/home_congestion.json --phase 3 --baseline <같은 Wi-Fi 기준>`
       최소 1회. 보고서에는 2차(v1) 주 결과 + '기준값 하나 고친 v2 의 확인 실험'으로 따로
 - [x] **기준값 민감도 분석** (2026-11-17, `python -m netdiag sensitivity --watch 30` → `reports/sensitivity.md`):

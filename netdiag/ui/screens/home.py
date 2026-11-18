@@ -162,7 +162,7 @@ class HomeScreen(QWidget):
         self.remove_btns = []
         for r, row in enumerate(rows, start=1):
             bg = theme.BLUE_SOFT if row["current"] else theme.CARD
-            name = row["name"] + ("   <span style='color:#1F5FD1; font-size:12px; font-weight:700'>현재 위치</span>"
+            name = row["name"] + (f"   <span style='color:{theme.BLUE}; font-size:12px; font-weight:700'>현재 위치</span>"
                                   if row["current"] else "") + \
                 (f"   <span style='color:{theme.MUTED}; font-size:12px'>실험에 쓰임</span>" if row.get("locked") else "")
             cells = [label(name, rich=True), label(row["measured"], "mono"), label(row["usual"], "mono"),
