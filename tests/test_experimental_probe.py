@@ -1,5 +1,5 @@
 from netdiag.experimental.probe import (split_netsh_interfaces, profile_is_metered, summarize, postscore,
-                                        ping_summary)
+                                        ping_summary, choose_switch)
 from netdiag.experimental.scan import load_switch_config
 
 NETSH_KO = """
@@ -60,3 +60,22 @@ def test_postscore_prefers_less_bloat_and_none_without_internet():
     bad, _ = postscore(summarize(_raw(ext_load=200.0)), cfg)
     assert good > bad
     assert postscore(summarize(_raw(internet=False)), cfg) == (None, {})
+
+
+SW = {"min_gain_pct": 10, "min_gain_abs": 5}
+
+
+def _r(ssid, score, cur=False):
+    return {"ssid": ssid, "postscore": score, "was_connected": cur}
+
+
+def test_choose_switch_needs_clear_gain():
+    assert choose_switch([_r("a", 64, True), _r("b", 71)], SW)["switch"]          # +11%, +7
+    assert not choose_switch([_r("a", 64, True), _r("b", 68)], SW)["switch"]      # +6%
+    assert not choose_switch([_r("a", 70, True), _r("b", 60)], SW)["switch"]      # 지금이 최고
+
+
+def test_choose_switch_when_current_has_no_internet():
+    d = choose_switch([_r("a", None, True), _r("b", 30), _r("c", None)], SW)
+    assert d["switch"] and d["best"]["ssid"] == "b"
+    assert not choose_switch([_r("a", None, True)], SW)["switch"]

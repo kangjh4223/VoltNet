@@ -40,5 +40,10 @@
     "loss_bad_pct": 10, "w_loss": 15,
     "bloat_bad_ms": 100, "w_bloat": 15,
     "dns_good_ms": 15, "dns_bad_ms": 200, "w_dns": 5
+  },
+  "switch": {
+    "_comment": "지금 네트워크보다 측정 점수가 min_gain_pct % 이상 AND min_gain_abs 점 이상 높을 때만 갈아탐",
+    "min_gain_pct": 10,
+    "min_gain_abs": 5
   }
 }

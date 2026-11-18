@@ -106,6 +106,34 @@ def summarize(raw):
     }
 
 
+def choose_switch(results, cfg):
+    """측정 결과로 갈아탈지 정한다.
+    best = 인터넷 되는 것 중 측정 점수 최고. 지금 네트워크(was_connected)보다
+    min_gain_pct % 이상 AND min_gain_abs 점 이상 높을 때만 갈아탐 (짧은 측정의 흔들림 때문).
+    지금 네트워크가 인터넷이 안 되면 인터넷 되는 최고로 바로 갈아탐.
+    반환: {switch, best, current, reason}"""
+    ok = [r for r in results if r.get("postscore") is not None]
+    cur = next((r for r in results if r.get("was_connected")), None)
+    if not ok:
+        return {"switch": False, "best": None, "current": cur, "reason": "인터넷이 되는 후보가 없어요"}
+    best = max(ok, key=lambda r: r["postscore"])
+    if cur is best:
+        return {"switch": False, "best": best, "current": cur,
+                "reason": f"지금 네트워크({cur['ssid']}, {cur['postscore']}점)가 가장 좋아요"}
+    if cur is None or cur.get("postscore") is None:
+        why = "지금 연결이 없어요" if cur is None else "지금 네트워크는 인터넷이 안 돼요"
+        return {"switch": True, "best": best, "current": cur,
+                "reason": f"{why} → {best['ssid']}({best['postscore']}점)"}
+    c, b = cur["postscore"], best["postscore"]
+    gain_pct = 100.0 * (b - c) / c if c > 0 else float("inf")
+    if gain_pct >= cfg["min_gain_pct"] and b - c >= cfg["min_gain_abs"]:
+        return {"switch": True, "best": best, "current": cur,
+                "reason": f"{best['ssid']} {b}점이 지금 {cur['ssid']} {c}점보다 {gain_pct:.0f}% 높아요"}
+    return {"switch": False, "best": best, "current": cur,
+            "reason": f"{best['ssid']} {b}점이 지금 {c}점보다 {gain_pct:.0f}% 높지만 기준"
+                      f"({cfg['min_gain_pct']}% · {cfg['min_gain_abs']}점)에 못 미쳐서 그대로 둬요"}
+
+
 def _lin(v, good, bad):
     """good 이면 1, bad 면 0, 사이는 선형. v 가 None 이면 None."""
     if v is None:
