@@ -1,5 +1,6 @@
 """화면 생성·연결 확인 (화면 없이 offscreen). PySide6 가 없으면 건너뛴다."""
 import os
+import re
 import time
 
 import pytest
@@ -185,7 +186,8 @@ def test_diagnosis_screen_renders_own_traffic_as_my_usage(app):
     assert d.cards["bg_mbps"].value.text() == "17 Mbps"
     assert d.combo.currentText().startswith("일반 기준값")
     d.on_event(Event("explanation", {"event_id": 1, "text": "설명이에요.", "ok": False}))
-    assert d.explain.body.text() == "설명이에요." and "기본 안내" in d.explain.meta.text()
+    assert d.explain.body.text() == "설명이에요."
+    assert re.fullmatch(r"\d\d:\d\d:\d\d", d.explain.meta.text())            # 작은 글씨는 시각만
     win.close()
 
 

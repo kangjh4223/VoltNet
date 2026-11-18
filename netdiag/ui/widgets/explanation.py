@@ -1,4 +1,5 @@
-"""설명 카드: '무슨 일이 일어나고 있나요' + 조치 전후 비교 줄 + [지금 불편해요] [조치 후 다시 확인]."""
+"""안내 카드: 판정을 쉬운 말로 설명 + 조치 전후 비교 줄 + [지금 불편해요] [조치 후 다시 확인].
+제목 옆 작은 글씨는 안내를 만든 시각만 (LLM 을 쓰지 않아서 'LLM 설명/기본 안내' 구분은 없앰)."""
 import time
 
 from PySide6.QtCore import Signal
@@ -14,8 +15,9 @@ class ExplanationPanel(Card):
 
     def __init__(self):
         super().__init__(margins=(30, 24, 30, 24), spacing=12)
+        self.setMinimumHeight(240)          # 옆 판정 기록이 3줄쯤 보이게 (판정 기록 높이는 이 카드가 정함)
         top = QHBoxLayout()
-        top.addWidget(label("무슨 일이 일어나고 있나요", "h2"))
+        top.addWidget(label("안내", "h2"))
         top.addStretch(1)
         self.meta = label("", "faint")
         top.addWidget(self.meta)
@@ -39,10 +41,10 @@ class ExplanationPanel(Card):
         row.addStretch(1)
         self.lay.addLayout(row)
 
-    def set_text(self, text, llm_ok):
+    def set_text(self, text, llm_ok=False):
+        """llm_ok 는 이벤트 형식 때문에 받기만 한다 (화면에는 시각만)."""
         self.body.setText(text)
-        src = "LLM 설명" if llm_ok else "기본 안내"
-        self.meta.setText(f"{src} · {time.strftime('%H:%M:%S')} 생성 · 판정은 규칙 기반")
+        self.meta.setText(time.strftime("%H:%M:%S"))
 
     def set_compare(self, line):
         self.compare.setText(line or "")

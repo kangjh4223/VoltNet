@@ -63,6 +63,18 @@ class DiagnosisScreen(QWidget):
 
         self.banner = VerdictBanner()
         col.addWidget(self.banner)
+
+        # 결론(판정) → 안내·판정 기록(할 일) → 근거(그래프·지표) 순서
+        brow = QHBoxLayout()
+        brow.setSpacing(18)
+        self.explain = ExplanationPanel()
+        self.explain.discomfort.connect(self.discomfort)
+        self.explain.recheck.connect(lambda: self.recheckRequested.emit(VM.snapshot(self.result)))
+        self.timeline = Timeline()
+        brow.addWidget(self.explain, 7)
+        brow.addWidget(self.timeline, 4)
+        col.addLayout(brow)
+
         legend = QHBoxLayout()
         legend.addWidget(label(f"<span style='color:{theme.BLUE}'>━</span> 현재 값 (1초) &nbsp;&nbsp; "
                                f"<span style='color:{theme.BAND}'>■</span> 평소 범위 &nbsp;&nbsp; "
@@ -104,15 +116,6 @@ class DiagnosisScreen(QWidget):
         saved = settings.value(FOLD_KEY, "") if settings is not None else ""
         self._set_folded({k for k in str(saved or "").split(",") if k}, True, save=False)
 
-        brow = QHBoxLayout()
-        brow.setSpacing(18)
-        self.explain = ExplanationPanel()
-        self.explain.discomfort.connect(self.discomfort)
-        self.explain.recheck.connect(lambda: self.recheckRequested.emit(VM.snapshot(self.result)))
-        self.timeline = Timeline()
-        brow.addWidget(self.explain, 7)
-        brow.addWidget(self.timeline, 4)
-        col.addLayout(brow)
 
         self.clock = QTimer(self)
         self.clock.timeout.connect(self._tick_clock)
