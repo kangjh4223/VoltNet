@@ -6,7 +6,7 @@ import sys
 import time
 import unicodedata
 
-from netdiag.experimental.scan import build_candidates, load_switch_config
+from netdiag.experimental.scan import build_candidates, load_switch_config, group_targets, router_key
 
 
 def _fmt(v, unit="", nd=0):
@@ -121,6 +121,7 @@ def _prepare(args, cfg):
         sys.exit(f"Wi-Fi 정보를 읽지 못했어요: {e}")
     by_profile = {r["profile"]: r for r in rows if r["profile"]}
     orig_profile = next((r["profile"] for r in rows if r["connected"]), None)
+    skipped = []
     if args.profile:
         targets = [r for r in rows if r["connected"]]
         for p in args.profile:
@@ -130,7 +131,11 @@ def _prepare(args, cfg):
             elif r not in targets:
                 targets.append(r)
     else:
-        targets = [r for r in rows if r["eligible"]][:args.max or pc["max_networks"]]
+        targets = [r for r in rows if r["eligible"]]
+        if not args.no_group:
+            targets, skipped = group_targets(
+                targets, (st0.get("band") or "").replace("GHz", "").strip() if orig_ssid else None)
+        targets = targets[:args.max or pc["max_networks"]]
     if not targets:
         sys.exit("잴 네트워크가 없어요. (wifi-scan 으로 후보를 확인해 주세요)")
     route = pl.run(["powershell", "-NoProfile", "-NonInteractive", "-Command",
@@ -139,6 +144,8 @@ def _prepare(args, cfg):
     print(f"인터페이스: {alias} ({st0.get('description')}) · 지금 {orig_ssid or '연결 안 됨'}")
     if route == alias:
         print("※ 이 인터페이스가 기본 인터넷 경로예요. 재는 동안 인터넷이 잠깐씩 끊겨요.")
+    for r, reps in skipped:
+        print(f"  (건너뜀) {r['ssid']}: 같은 공유기·대역이라 {', '.join(reps)} 결과로 대신해요")
     print(f"잴 네트워크 {len(targets)}개 · 제한 {pc['budget_sec']}초 · 네트워크마다 측정 "
           f"{pc['idle_sec']}+{0 if args.no_download else pc['dl_sec']}초\n")
     return alias, orig_ssid, orig_profile, targets, route
@@ -170,14 +177,19 @@ def _run_probes(alias, targets, cfg, args, t_start):
         raw["connect_sec"] = None if r["connected"] else round(csec, 2)
         m = summarize(raw)
         score, parts = postscore(m, cfg)
+        w = raw["wifi"] or {}
+        radio = (router_key(w.get("bssid")), (w.get("band") or "").replace("GHz", "").strip())
+        same = next((x["ssid"] for x in results if x.get("radio") == radio), None) if radio[0] else None
         rec.update(ip=ip, gateway=gw, dns=dns, metered=metered, measure_sec=round(time.perf_counter() - t_m, 2),
-                   metrics=m, postscore=score, parts=parts, raw=raw)
+                   metrics=m, postscore=score, parts=parts, raw=raw, radio=radio, same_radio_as=same)
         if not m["internet"]:
             print(" 인터넷 안 됨 (캡티브 포털이거나 인터넷 없음)")
         else:
             print(f" {'이미 연결' if r['connected'] else f'{csec:.1f}초'} · 점수 {score} · "
                   f"다운 {_fmt(m['dl_mbps'], 'Mbps')} · 외부 {_fmt(m['ext_p50'], 'ms')} · "
                   f"공유기 p90 {_fmt(m['gw_p90'], 'ms', 1)} · 사용 중 +{_fmt(m['ext_bloat_ms'], 'ms')}")
+        if same:
+            print(f"    ※ {same} 와 같은 공유기·대역이었어요")
     return results
 
 
@@ -299,6 +311,7 @@ def _common_args(s):
     s.add_argument("--max", type=int, default=None, help="잴 네트워크 최대 개수 (기본 설정 파일 값)")
     s.add_argument("--no-download", action="store_true", help="다운로드 측정 빼기")
     s.add_argument("--no-scan", action="store_true", help="새로 스캔하지 않음")
+    s.add_argument("--no-group", action="store_true", help="같은 공유기·대역도 묶지 않고 전부 재기")
     s.add_argument("--switch-config", default=None)
     s.add_argument("--save", nargs="?", const="reports/experimental", default="reports/experimental",
                    help="결과 JSON 저장 폴더 (기본 reports/experimental)")

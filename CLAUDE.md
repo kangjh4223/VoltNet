@@ -220,6 +220,7 @@ python -m netdiag backup --to E:/netdiag_backup   # DB 사본 (측정 중이어�
 python -m netdiag wifi-scan -v [--save]            # (실험) 주변 Wi-Fi 연결 전 평가·후보 순위
 python -m netdiag wifi-probe [--iface Wi-Fi] [-v]  # (실험) 후보에 차례로 연결해 짧게 재고 원래대로 (갈아타지 않음)
 python -m netdiag wifi-switch [--dry-run] [-v]     # (실험) 같은 측정 후 지금보다 확실히 좋으면 갈아탐 (자동 연결 순서는 안 바꿈)
+                                                   # 둘 다 같은 공유기·대역 SSID 는 하나만 잼 (scan.group_targets, --no-group 이면 전부)
 
 # 시뮬레이션 (어느 OS 든)
 python -m netdiag baseline --name 테스트 --sim

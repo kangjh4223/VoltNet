@@ -22,6 +22,58 @@ def radio_key(bssid):
     return bssid[3:] if bssid else bssid
 
 
+def router_key(bssid):
+    """같은 공유기(본체)인지 추정. 공유기는 라디오·SSID 마다 BSSID 를 첫 바이트(로컬 관리 비트 등)와
+    마지막 바이트 아래 4비트만 바꿔 만드는 경우가 많다 (예: 04/42:09:a5:0b:be:85~87).
+    제조사마다 달라서 추정일 뿐이고, 연결 뒤 실제 BSSID·대역으로 다시 확인한다."""
+    if not bssid or len(bssid) < 17:
+        return bssid
+    return bssid[3:15].lower() + bssid[15].lower()
+
+
+def _row_router_bands(row, current_band=None):
+    best = row.get("best")
+    if not best:
+        return None, set()
+    rk = router_key(best["bssid"])
+    if row.get("connected") and current_band:
+        return rk, {current_band}
+    return rk, {e["band"] for e in row["bssids"] if router_key(e["bssid"]) == rk and e.get("band")}
+
+
+def group_targets(rows, current_band=None):
+    """같은 공유기·같은 대역의 SSID 는 하나만 잰다 (같은 라디오라 결과가 같고, 둘 다 재면 측정 오차로
+    순위만 뒤바뀜). rows 는 build_candidates 순서(연결된 것 먼저, 사전 점수 높은 순).
+    - 단일 대역 SSID: (공유기, 대역) 그룹에서 처음(연결된 것 또는 사전 점수 최고)만
+    - 여러 대역 SSID(듀얼): 그 공유기의 모든 대역이 이미 다른 SSID 로 재지면 건너뜀
+      (어느 대역에 붙을지는 Windows 가 정함). 아니면 재고, 남은 대역을 맡음
+    - 지금 연결된 네트워크는 항상 잰다 (갈아탈지 비교 기준). current_band(지금 붙은 대역, '2.4'/'5')를
+      주면 듀얼이어도 그 대역 하나로 본다
+    반환: (targets, skipped=[(row, 대표 SSID 목록)])"""
+    covered, targets, skipped, multi = {}, [], [], []
+    for r in rows:
+        rk, bands = _row_router_bands(r, current_band)
+        if len(bands) > 1:
+            multi.append((r, rk, bands))
+            continue
+        key = (rk, next(iter(bands), None))
+        if key in covered and not r["connected"]:
+            skipped.append((r, [covered[key]["ssid"]]))
+            continue
+        covered.setdefault(key, r)
+        targets.append(r)
+    for r, rk, bands in multi:
+        reps = [covered[(rk, b)] for b in sorted(bands) if (rk, b) in covered]
+        if len(reps) == len(bands) and not r["connected"]:
+            skipped.append((r, [x["ssid"] for x in reps]))
+            continue
+        for b in bands:
+            covered.setdefault((rk, b), r)
+        targets.append(r)
+    targets.sort(key=lambda r: rows.index(r))
+    return targets, skipped
+
+
 def _overlaps(a, b):
     if a["band"] != b["band"] or a["channel"] is None or b["channel"] is None:
         return False

@@ -1,6 +1,6 @@
 """실험 기능 wifi-scan 의 순수 함수 (IE 파서, 후보 순위)."""
 from netdiag.experimental.ies import parse_ies
-from netdiag.experimental.scan import build_candidates
+from netdiag.experimental.scan import build_candidates, group_targets, router_key
 
 CFG = {"min_rssi_dbm": -70, "client_streams": 2,
        "prescore": {"rssi_best": -50, "rssi_worst": -80, "w_signal": 50, "rate_ref_mbps": 1200, "w_rate": 20,
@@ -81,3 +81,39 @@ def test_same_radio_multi_ssid_not_counted_as_cochannel():
     bl = [bss("a", "02:11:22:33:44:55", -50), bss("a-guest", "06:11:22:33:44:55", -50)]
     rows = build_candidates(bl, [net("a"), net("a-guest")], CFG)
     assert all(r["best"]["cochannel"] == 0 for r in rows)
+
+
+def _row(ssid, bss, connected=False):
+    b = [{"bssid": x, "band": band} for x, band in bss]
+    return {"ssid": ssid, "connected": connected, "best": b[0], "bssids": b}
+
+
+def test_router_key_same_box():
+    assert router_key("04:09:a5:0b:be:87") == router_key("42:09:A5:0B:BE:85")
+    assert router_key("04:09:a5:0b:be:87") != router_key("04:09:a5:0b:bf:87")
+
+
+def test_group_targets_one_per_router_band():
+    rows = [_row("r24", [("42:09:a5:0b:be:86", "2.4")], connected=True),
+            _row("r5", [("42:09:a5:0b:be:87", "5")]),
+            _row("dual", [("04:09:a5:0b:be:86", "2.4"), ("04:09:a5:0b:be:87", "5")]),
+            _row("r5b", [("04:09:a5:0b:be:88", "5")]),
+            _row("other", [("aa:bb:cc:dd:ee:01", "5")])]
+    targets, skipped = group_targets(rows)
+    assert [r["ssid"] for r in targets] == ["r24", "r5", "other"]
+    assert {r["ssid"]: reps for r, reps in skipped} == {"dual": ["r24", "r5"], "r5b": ["r5"]}
+
+
+def test_group_targets_dual_kept_when_band_uncovered():
+    rows = [_row("r24", [("42:09:a5:0b:be:86", "2.4")]),
+            _row("dual", [("04:09:a5:0b:be:86", "2.4"), ("04:09:a5:0b:be:87", "5")])]
+    assert [r["ssid"] for r in group_targets(rows)[0]] == ["r24", "dual"]
+
+
+def test_group_targets_connected_dual_uses_current_band():
+    rows = [_row("dual", [("04:09:a5:0b:be:86", "2.4"), ("04:09:a5:0b:be:87", "5")], connected=True),
+            _row("r5", [("42:09:a5:0b:be:87", "5")]),
+            _row("r24", [("42:09:a5:0b:be:86", "2.4")])]
+    targets, skipped = group_targets(rows, current_band="5")
+    assert [r["ssid"] for r in targets] == ["dual", "r24"]
+    assert [(r["ssid"], reps) for r, reps in skipped] == [("r5", ["dual"])]
