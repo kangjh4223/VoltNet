@@ -8,7 +8,8 @@ IPv4 주소에 묶어서(source bind) 보낸다. Windows 는 strong host 모델(
   - ping: ICMP API(IcmpSendEcho2Ex)로 출발 주소 지정, 공유기 50ms·외부 250ms 간격 (ping.exe 는 1초 간격이라 짧은 측정엔 부족)
   - DNS: 그 인터페이스의 DNS 서버로 UDP 질의 직접 (캐시 우회, 출발 주소 묶음)
   - TCP: google.com:443 연결 시간 (이름 조회는 시스템 기본 경로)
-  - 인터넷 확인: msftconnecttest.com (캡티브 포털이면 다른 내용이 와서 False)
+  - 인터넷 확인: msftconnecttest.com (connectivity: ok / portal / none). 포털이면 portal_login 이
+    동의 버튼만 있는 HTML form 을 자동 제출 (portal.py 가 허락한 것만, 쿠키 유지, 리다이렉트 따라감)
   - 다운로드: dl_sec 동안만 받고 끊음. 그 동안의 ping 으로 '사용 중 지연'(bloat)
 측정 중 화면/진단 Engine 과 함께 돌리지 않는다 (같은 인터페이스를 끊었다 붙임).
 """
@@ -160,17 +161,111 @@ def tcp_connect_ms(src, host, port=443, timeout=3.0):
         s.close()
 
 
+CHECK_URL = "http://www.msftconnecttest.com/connecttest.txt"
+CHECK_BODY = b"Microsoft Connect Test"
+UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) netdiag-experimental"
+
+
+def http_fetch(src, url, method="GET", body=None, cookies=None, timeout=5.0, limit=300_000):
+    """출발 주소를 묶은 HTTP(S) 요청 하나 (리다이렉트 안 따라감). (status, location, body bytes, 메모).
+    포털 페이지는 인증서가 이상한 경우가 많아서 HTTPS 검증 실패면 검증 없이 한 번 더 (동의 제출만 하므로)."""
+    import ssl
+    from urllib.parse import urlsplit
+    u = urlsplit(url)
+    host, port = u.hostname, u.port or (443 if u.scheme == "https" else 80)
+    path = (u.path or "/") + (f"?{u.query}" if u.query else "")
+    headers = {"User-Agent": UA, "Accept": "text/html,*/*"}
+    if cookies:
+        headers["Cookie"] = "; ".join(f"{k}={v}" for k, v in cookies.items())
+    if body is not None:
+        headers["Content-Type"] = "application/x-www-form-urlencoded"
+    note = ""
+    for ctx in ([ssl.create_default_context(), ssl._create_unverified_context()] if u.scheme == "https" else [None]):
+        try:
+            if ctx is None:
+                c = http.client.HTTPConnection(host, port, timeout=timeout, source_address=(src, 0))
+            else:
+                c = http.client.HTTPSConnection(host, port, timeout=timeout, source_address=(src, 0), context=ctx)
+            c.request(method, path, body=body, headers=headers)
+            r = c.getresponse()
+            data = r.read(limit)
+            if cookies is not None:
+                for k, v in r.getheaders():
+                    if k.lower() == "set-cookie":
+                        name, _, val = v.split(";", 1)[0].partition("=")
+                        cookies[name.strip()] = val.strip()
+            loc = r.getheader("Location")
+            c.close()
+            return r.status, loc, data, note
+        except ssl.SSLCertVerificationError:
+            note = "인증서 확인 실패 → 확인 없이 접속"
+        except Exception as e:
+            return None, None, b"", f"{type(e).__name__}"
+    return None, None, b"", note
+
+
+def connectivity(src, timeout=4.0, check_url=CHECK_URL):
+    """('ok'|'portal'|'none', 포털 주소). 확인 주소가 다른 곳으로 넘어가거나 다른 내용이 오면 포털."""
+    st, loc, data, _ = http_fetch(src, check_url, timeout=timeout, limit=4000)
+    if st is None:
+        return "none", None
+    if st == 200 and data.startswith(CHECK_BODY):
+        return "ok", None
+    if st in (301, 302, 303, 307, 308) and loc:
+        from urllib.parse import urljoin
+        return "portal", urljoin(check_url, loc)
+    if st == 200:  # 리다이렉트 대신 페이지를 바로 주는 포털
+        return "portal", check_url
+    return "none", None
+
+
 def internet_ok(src, timeout=4.0):
     """msftconnecttest 로 인터넷·캡티브 포털 확인."""
-    try:
-        c = http.client.HTTPConnection("www.msftconnecttest.com", 80, timeout=timeout, source_address=(src, 0))
-        c.request("GET", "/connecttest.txt")
-        r = c.getresponse()
-        body = r.read(200)
-        c.close()
-        return r.status == 200 and body.startswith(b"Microsoft Connect Test")
-    except Exception:
-        return False
+    return connectivity(src, timeout)[0] == "ok"
+
+
+def portal_login(src, start_url, pcfg, check=None):
+    """포털의 동의 버튼을 자동으로 누른다 (portal.pick_action 이 허락한 form 만).
+    (성공 여부, 단계 기록 목록). check() 가 True 를 돌려주면 성공 (기본: connectivity == 'ok')."""
+    from urllib.parse import urlencode, urljoin
+    from netdiag.experimental.portal import pick_action
+    check = check or (lambda: connectivity(src)[0] == "ok")
+    cookies, steps, url = {}, [], start_url
+    method, body = "GET", None
+    for _ in range(pcfg["max_steps"]):
+        st, loc, data, note = http_fetch(src, url, method, body, cookies, pcfg["timeout_sec"])
+        step = {"method": method, "url": url, "status": st}
+        if note:
+            step["note"] = note
+        steps.append(step)
+        method, body = "GET", None
+        if st is None:
+            step["result"] = "요청 실패"
+            break
+        if st in (301, 302, 303, 307, 308) and loc:
+            url = urljoin(url, loc)
+            continue
+        if check():
+            return True, steps
+        kind, act = pick_action(data.decode("utf-8", errors="replace"), url)
+        if kind == "follow":
+            url = act
+        elif kind == "submit":
+            m, target, fields, label = act
+            step["submit"] = {"url": target, "button": label, "fields": [k for k, _ in fields]}
+            enc = urlencode(fields)
+            if m == "post":
+                method, url, body = "POST", target, enc.encode()
+            else:
+                url = target + (("&" if "?" in target else "?") + enc if enc else "")
+        else:
+            step["result"] = act
+            return False, steps
+    for _ in range(pcfg["recheck"]):
+        if check():
+            return True, steps
+        time.sleep(1.0)
+    return False, steps
 
 
 def download_mbps(src, url_host, url_path, sec, timeout=4.0):

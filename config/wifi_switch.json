@@ -32,6 +32,12 @@
     "max_networks": 5,
     "budget_sec": 120
   },
+  "portal": {
+    "_comment": "로그인 페이지(캡티브 포털) 자동 동의. 동의 버튼만 있는 HTML form 만 제출 (사용자 입력 칸이 있으면 안 누름)",
+    "max_steps": 6,
+    "timeout_sec": 5,
+    "recheck": 3
+  },
   "postscore": {
     "_comment": "연결 후 점수(0~100). 항목 0~1 x 가중치, 못 잰 항목은 빼고 환산. 임시 값 (④ 실험으로 확인)",
     "dl_good_mbps": 300, "w_dl": 30,

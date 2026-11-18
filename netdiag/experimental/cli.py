@@ -112,7 +112,7 @@ def _ask_open(opens):
     if not sys.stdin.isatty():
         print("  → 물어볼 수 없어서 빼고 재요 (같이 재려면 --open)")
         return False
-    a = input("  같이 잴까요? 가장 좋으면 이 Wi-Fi 로 갈아탈 수 있어요 [y/N] ").strip().lower()
+    a = input("  같이 잴까요? 로그인 페이지의 동의 버튼은 자동으로 눌러요. 가장 좋으면 이 Wi-Fi 로 갈아탈 수 있어요 [y/N] ").strip().lower()
     return a in ("y", "yes", "ㅛ", "예", "네")
 
 
@@ -168,6 +168,26 @@ def _prepare(args, cfg):
     return alias, orig_ssid, orig_profile, targets, route
 
 
+PORTAL_DEFAULT = {"max_steps": 6, "timeout_sec": 5, "recheck": 3}
+
+
+def _try_portal(ip, cfg, args):
+    """로그인 페이지가 있으면 (허용된 경우) 동의 버튼을 자동으로 누른다. 포털이 없으면 None."""
+    from netdiag.experimental import probe_live as pl
+    state, url = pl.connectivity(ip)
+    if state != "portal":
+        return None
+    rec = {"url": url, "auto": bool(args.auto_portal), "login": False, "steps": []}
+    if not args.auto_portal:
+        print(" [로그인 페이지]", end="", flush=True)
+        return rec
+    print(" [로그인 페이지 → 동의 자동 제출…", end="", flush=True)
+    rec["login"], rec["steps"] = pl.portal_login(ip, url, cfg.get("portal", PORTAL_DEFAULT))
+    why = next((s["result"] for s in rec["steps"] if s.get("result")), "")
+    print(f" {'성공' if rec['login'] else '실패' + (': ' + why if why else '')}]", end="", flush=True)
+    return rec
+
+
 def _run_probes(alias, targets, cfg, args, t_start, created):
     """후보마다 연결 → 측정. 원래 네트워크로 돌아가는 건 부르는 쪽에서.
     열린 Wi-Fi 는 임시 프로필을 만들고 created 에 넣는다 (부르는 쪽에서 지움)."""
@@ -197,6 +217,7 @@ def _run_probes(alias, targets, cfg, args, t_start, created):
             continue
         metered = pl.is_metered(r["profile"])
         t_m = time.perf_counter()
+        portal = _try_portal(ip, cfg, args)
         raw = pl.measure(ip, gw, dns, cfg, download=not args.no_download and not metered)
         raw["wifi"] = pl.wifi_state(alias)
         raw["connect_sec"] = None if r["connected"] else round(csec, 2)
@@ -206,9 +227,10 @@ def _run_probes(alias, targets, cfg, args, t_start, created):
         radio = (router_key(w.get("bssid")), (w.get("band") or "").replace("GHz", "").strip())
         same = next((x["ssid"] for x in results if x.get("radio") == radio), None) if radio[0] else None
         rec.update(ip=ip, gateway=gw, dns=dns, metered=metered, measure_sec=round(time.perf_counter() - t_m, 2),
-                   metrics=m, postscore=score, parts=parts, raw=raw, radio=radio, same_radio_as=same)
+                   metrics=m, postscore=score, parts=parts, raw=raw, radio=radio, same_radio_as=same, portal=portal)
         if not m["internet"]:
-            print(" 인터넷 안 됨 (캡티브 포털이거나 인터넷 없음)")
+            print(" 로그인 필요 (자동 동의 못 함, 공유기 구간만 참고)" if portal
+                  else " 인터넷 안 됨")
         else:
             print(f" {'이미 연결' if r['connected'] else f'{csec:.1f}초'} · 점수 {score} · "
                   f"다운 {_fmt(m['dl_mbps'], 'Mbps')} · 외부 {_fmt(m['ext_p50'], 'ms')} · "
@@ -317,6 +339,9 @@ def cmd_wifi_switch(args):
             ok, csec, (ip, _, _), note = pl.connect(alias, best["profile"], best["ssid"],
                                                     cfg["probe"]["connect_timeout_sec"])
             net = ok and pl.internet_ok(ip)
+            if ok and not net and (best.get("portal") or {}).get("login"):
+                _try_portal(ip, cfg, args)
+                net = pl.internet_ok(ip)
             print(f" {'완료' if net else '실패: ' + (note or '인터넷 확인 실패')} ({csec:.1f}초)")
             switched = net
         elif decision["switch"]:
@@ -353,6 +378,8 @@ def _common_args(s):
     s.add_argument("--open", dest="open", action="store_const", const=True, default=None,
                    help="열린 Wi-Fi(비밀번호 없음)도 묻지 않고 같이 재기")
     s.add_argument("--no-open", dest="open", action="store_const", const=False, help="열린 Wi-Fi 빼기")
+    s.add_argument("--no-auto-portal", dest="auto_portal", action="store_false",
+                   help="로그인 페이지(캡티브 포털)의 동의 버튼을 자동으로 누르지 않기")
     s.add_argument("--switch-config", default=None)
     s.add_argument("--save", nargs="?", const="reports/experimental", default="reports/experimental",
                    help="결과 JSON 저장 폴더 (기본 reports/experimental)")
