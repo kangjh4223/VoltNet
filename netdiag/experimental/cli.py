@@ -488,11 +488,12 @@ def cmd_wifi_bench(args):
                 ss, _ = bench.score_cut(raw, cfg, *cuts[0])
                 print(f" 긴 {_fmt(ls, nd=1)} · 짧은({cuts[0][0]}+{cuts[0][1]}초) {_fmt(ss, nd=1)} · "
                       f"다운 {_fmt(lm['dl_mbps'], 'Mbps')} · 외부 {_fmt(lm['ext_p50'], 'ms')}")
-            if rnd < rounds:
+            if rnd < rounds and args.gap:
+                # 쉬는 동안만 원래 네트워크로. gap 이 없으면 바로 다음 라운드라 돌아갈 필요가 없다
+                # (점수에 연결 시간은 안 들어가서, 다음 라운드 첫 네트워크가 '이미 연결'이어도 결과는 같다)
                 _restore(alias, orig_profile, orig_ssid, cfg)
-                if args.gap:
-                    print(f"  {args.gap}초 쉬어요…")
-                    time.sleep(args.gap)
+                print(f"  {args.gap}초 쉬어요…")
+                time.sleep(args.gap)
     except KeyboardInterrupt:
         print("\n중단했어요. 지금까지 잰 것만 정리해요.")
     finally:
@@ -550,7 +551,7 @@ def add_parsers(sub):
     s.add_argument("--no-scan", action="store_true")
     s.add_argument("--no-group", action="store_true")
     s.add_argument("--rounds", type=int, default=None, help="반복 횟수 (기본 설정 파일 bench.rounds)")
-    s.add_argument("--gap", type=int, default=0, help="라운드 사이 쉬는 초 (원래 네트워크로 돌아가 있음)")
+    s.add_argument("--gap", type=int, default=0, help="라운드 사이 쉬는 초 (그동안 원래 네트워크로 돌아가 있음. 0 이면 안 돌아가고 바로 다음 라운드)")
     s.add_argument("--analyze", default=None, help="저장된 bench JSON 을 다시 분석만")
     s.add_argument("--switch-config", default=None)
     s.add_argument("--save", nargs="?", const="reports/experimental", default="reports/experimental")
