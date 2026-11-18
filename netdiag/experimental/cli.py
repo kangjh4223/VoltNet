@@ -159,7 +159,15 @@ def _prepare(args, cfg):
                     "(Get-NetRoute -DestinationPrefix 0.0.0.0/0 | Sort-Object RouteMetric,InterfaceMetric | "
                     "Select-Object -First 1).InterfaceAlias"]).strip()
     print(f"인터페이스: {alias} ({st0.get('description')}) · 지금 {orig_ssid or '연결 안 됨'}")
-    if route == alias:
+    if args.probe_iface:
+        ps = pl.wifi_state(args.probe_iface)
+        if not ps:
+            sys.exit(f"측정용 무선 인터페이스 '{args.probe_iface}' 를 찾지 못했어요.")
+        if args.probe_iface == alias:
+            sys.exit("--probe-iface 는 --iface 와 다른 어댑터여야 해요.")
+        print(f"측정 어댑터: {args.probe_iface} ({ps.get('description')}) · 지금 "
+              f"{ps.get('ssid') if ps.get('connected') else '연결 안 됨'} → {alias} 연결은 끊지 않고 재요")
+    elif route == alias:
         print("※ 이 인터페이스가 기본 인터넷 경로예요. 재는 동안 인터넷이 잠깐씩 끊겨요.")
     for r, reps in skipped:
         print(f"  (건너뜀) {r['ssid']}: 같은 공유기·대역이라 {', '.join(reps)} 결과로 대신해요")
@@ -194,33 +202,46 @@ def _run_probes(alias, targets, cfg, args, t_start, created):
     from netdiag.experimental import probe_live as pl
     from netdiag.experimental.probe import summarize, postscore
     pc = cfg["probe"]
+    meas = args.probe_iface or alias
+    have = set(pl.profile_names(meas)) if meas != alias else None
     results = []
     for r in targets:
         if time.perf_counter() - t_start > pc["budget_sec"]:
             print(f"  {r['ssid']}: 시간 제한({pc['budget_sec']}초)으로 건너뜀")
             continue
         print(f"  {r['ssid']}{' (열린 Wi-Fi)' if r['open'] else ''} 연결 중…", end="", flush=True)
-        if r["open"] and not r["profile"]:
-            r["profile"] = pl.add_open_profile(alias, r["ssid"])
-            if r["profile"]:
-                created.append(r["profile"])
-        if not r["profile"]:
-            ok, csec, (ip, gw, dns), note = False, 0.0, (None, None, None), "임시 프로필을 못 만듦"
+        prof, note = r["profile"], ""
+        if r["open"] and not prof:
+            prof = pl.add_open_profile(meas, r["ssid"])
+            if prof:
+                created.append((meas, prof))
+            else:
+                note = "임시 프로필을 못 만듦"
+        elif have is not None and prof not in have:
+            if pl.copy_profile(alias, meas, prof):
+                created.append((meas, prof))
+                have.add(prof)
+            else:
+                prof, note = None, "측정 어댑터로 프로필을 복사하지 못함"
+        already = pl.wifi_state(meas).get("ssid") == r["ssid"]
+        if not prof:
+            ok, csec, (ip, gw, dns) = False, 0.0, (None, None, None)
         else:
-            ok, csec, (ip, gw, dns), note = pl.connect(alias, r["profile"], r["ssid"], pc["connect_timeout_sec"])
-        rec = {"ssid": r["ssid"], "profile": r["profile"], "open": r["open"], "prescore": r["prescore"],
-               "pre_best": {k: v for k, v in (r["best"] or {}).items() if k != "ies"},
+            ok, csec, (ip, gw, dns), note = pl.connect(meas, prof, r["ssid"], pc["connect_timeout_sec"])
+        rec = {"ssid": r["ssid"], "profile": prof if meas == alias else r["profile"], "open": r["open"],
+               "prescore": r["prescore"],
+               "pre_best": {k: v for k, v in (r["best"] or {}).items() if k != "ies"}, "measured_on": meas,
                "was_connected": r["connected"], "connect_ok": ok, "connect_sec": round(csec, 2), "note": note}
         results.append(rec)
         if not ok:
             print(f" 실패 ({note}, {csec:.1f}초)")
             continue
-        metered = pl.is_metered(r["profile"])
+        metered = pl.is_metered(prof)
         t_m = time.perf_counter()
         portal = _try_portal(ip, cfg, args)
         raw = pl.measure(ip, gw, dns, cfg, download=not args.no_download and not metered)
-        raw["wifi"] = pl.wifi_state(alias)
-        raw["connect_sec"] = None if r["connected"] else round(csec, 2)
+        raw["wifi"] = pl.wifi_state(meas)
+        raw["connect_sec"] = None if already else round(csec, 2)
         m = summarize(raw)
         score, parts = postscore(m, cfg)
         w = raw["wifi"] or {}
@@ -232,7 +253,7 @@ def _run_probes(alias, targets, cfg, args, t_start, created):
             print(" 로그인 필요 (자동 동의 못 함, 공유기 구간만 참고)" if portal
                   else " 인터넷 안 됨")
         else:
-            print(f" {'이미 연결' if r['connected'] else f'{csec:.1f}초'} · 점수 {score} · "
+            print(f" {'이미 연결' if already else f'{csec:.1f}초'} · 점수 {score} · "
                   f"다운 {_fmt(m['dl_mbps'], 'Mbps')} · 외부 {_fmt(m['ext_p50'], 'ms')} · "
                   f"공유기 p90 {_fmt(m['gw_p90'], 'ms', 1)} · 사용 중 +{_fmt(m['ext_bloat_ms'], 'ms')}")
         if same:
@@ -241,22 +262,28 @@ def _run_probes(alias, targets, cfg, args, t_start, created):
 
 
 def _restore(alias, orig_profile, orig_ssid, cfg):
+    """alias 를 원래 네트워크로. 원래 연결이 없었으면(측정 어댑터) 연결을 끊는다."""
     from netdiag.experimental import probe_live as pl
-    if orig_profile and pl.wifi_state(alias).get("ssid") != orig_ssid:
-        print(f"원래 네트워크({orig_ssid})로 돌아가는 중…", end="", flush=True)
+    cur = pl.wifi_state(alias)
+    if orig_profile and cur.get("ssid") != orig_ssid:
+        print(f"{alias}: 원래 네트워크({orig_ssid})로 돌아가는 중…", end="", flush=True)
         ok, csec, _, note = pl.connect(alias, orig_profile, orig_ssid, cfg["probe"]["connect_timeout_sec"])
         print(f" {'완료' if ok else '실패: ' + note} ({csec:.1f}초)")
         return ok
+    if not orig_ssid and cur.get("connected"):
+        pl.disconnect(alias)
+        print(f"{alias}: 연결을 끊었어요 (원래 연결 안 됨)")
     return True
 
 
-def _cleanup(alias, created, keep=None):
+def _cleanup(created, keep=None):
+    """created: [(인터페이스, 프로필)] 임시 프로필. keep 은 남길 (인터페이스, 프로필)."""
     from netdiag.experimental import probe_live as pl
-    for p in created:
-        if p != keep:
-            pl.delete_profile(alias, p)
-    if [p for p in created if p != keep]:
-        print("열린 Wi-Fi 임시 프로필을 지웠어요.")
+    gone = [c for c in created if c != keep]
+    for iface, p in gone:
+        pl.delete_profile(iface, p)
+    if gone:
+        print(f"임시 프로필 {len(gone)}개를 지웠어요.")
 
 
 def _print_results(results, total, verbose):
@@ -293,6 +320,37 @@ def _save(args, kind, payload):
     print(f"저장했어요: {path}")
 
 
+def _measure_phase(alias, targets, cfg, args, t_start, created):
+    """측정 단계. --probe-iface 면 그 어댑터로 재고(메트릭 보호 → 끝나면 그 어댑터만 원래대로),
+    아니면 alias 로 잰다 (alias 복구는 부르는 쪽)."""
+    if not args.probe_iface:
+        return _run_probes(alias, targets, cfg, args, t_start, created)
+    from netdiag.experimental import probe_live as pl
+    from netdiag.experimental.elevate import MetricGuard
+    meas = args.probe_iface
+    ps = pl.wifi_state(meas)
+    p_ssid = ps.get("ssid") if ps.get("connected") else None
+    p_prof = ps.get("profile") if p_ssid else None
+    results = []
+    guard = MetricGuard(meas, cfg.get("probe_iface_metric", 500)) if not args.no_metric_guard else None
+    if guard:
+        print("측정 어댑터 우선순위를 낮추려고 관리자 권한을 요청해요 (UAC)…", flush=True)
+        guard.__enter__()
+        print(f"  {guard.note}")
+        if not guard.active and "이미" not in guard.note:
+            print("  ※ 재는 동안 인터넷 트래픽 일부가 측정 어댑터로 갈 수 있어요")
+    try:
+        results = _run_probes(alias, targets, cfg, args, t_start, created)
+    finally:
+        print()
+        _restore(meas, p_prof, p_ssid, cfg)
+        if guard:
+            guard.__exit__(None, None, None)
+            if guard.active:
+                print(f"{meas}: 우선순위를 원래대로 돌렸어요" if "확인하지" not in guard.note else f"  {guard.note}")
+    return results
+
+
 def cmd_wifi_probe(args):
     """② 후보 네트워크에 차례로 연결해 짧게 재고 원래 네트워크로 돌아온다 (갈아타지는 않음)."""
     if sys.platform != "win32":
@@ -302,18 +360,18 @@ def cmd_wifi_probe(args):
     t_start = time.perf_counter()
     results, created = [], []
     try:
-        results = _run_probes(alias, targets, cfg, args, t_start, created)
+        results = _measure_phase(alias, targets, cfg, args, t_start, created)
     except KeyboardInterrupt:
         print("\n중단했어요.")
     finally:
         print()
         _restore(alias, orig_profile, orig_ssid, cfg)
-        _cleanup(alias, created)
+        _cleanup(created)
     total = time.perf_counter() - t_start
     _print_results(results, total, args.verbose)
     print("wifi-probe 는 재기만 하고 갈아타지 않아요.")
-    _save(args, "probe", {"time": time.time(), "interface": alias, "default_route": route, "config": cfg,
-                          "total_sec": total, "results": results})
+    _save(args, "probe", {"time": time.time(), "interface": alias, "probe_interface": args.probe_iface,
+                          "default_route": route, "config": cfg, "total_sec": total, "results": results})
 
 
 def cmd_wifi_switch(args):
@@ -330,12 +388,16 @@ def cmd_wifi_switch(args):
     results, decision, final, created = [], None, {}, []
     switched = False
     try:
-        results = _run_probes(alias, targets, cfg, args, t_start, created)
+        results = _measure_phase(alias, targets, cfg, args, t_start, created)
         decision = choose_switch(results, cfg["switch"])
         best = decision["best"]
         print(f"\n판단: {decision['reason']}")
         if decision["switch"] and not args.dry_run:
-            print(f"{best['ssid']} 로 갈아타는 중…", end="", flush=True)
+            print(f"{alias}: {best['ssid']} 로 갈아타는 중…", end="", flush=True)
+            if not best["profile"] and best.get("open"):
+                best["profile"] = pl.add_open_profile(alias, best["ssid"])
+                if best["profile"]:
+                    created.append((alias, best["profile"]))
             ok, csec, (ip, _, _), note = pl.connect(alias, best["profile"], best["ssid"],
                                                     cfg["probe"]["connect_timeout_sec"])
             net = ok and pl.internet_ok(ip)
@@ -351,7 +413,7 @@ def cmd_wifi_switch(args):
     finally:
         if not switched:
             _restore(alias, orig_profile, orig_ssid, cfg)
-        _cleanup(alias, created, keep=decision["best"]["profile"] if switched else None)
+        _cleanup(created, keep=(alias, decision["best"]["profile"]) if switched else None)
         final = pl.wifi_state(alias)
     total = time.perf_counter() - t_start
     _print_results(results, total, args.verbose)
@@ -370,6 +432,10 @@ def cmd_wifi_switch(args):
 
 def _common_args(s):
     s.add_argument("--iface", default="Wi-Fi", help="무선 인터페이스 이름 (netsh 의 이름, 기본 Wi-Fi)")
+    s.add_argument("--probe-iface", default=None,
+                   help="측정용 어댑터 (예: 'Wi-Fi 2'). 이걸로 재고 --iface 연결은 끊지 않음 (갈아타기는 --iface)")
+    s.add_argument("--no-metric-guard", action="store_true",
+                   help="측정 어댑터 우선순위를 낮추지 않음 (관리자 권한 요청 안 함)")
     s.add_argument("--profile", action="append", help="잴 프로필 (여러 번). 없으면 wifi-scan 후보 순서대로")
     s.add_argument("--max", type=int, default=None, help="잴 네트워크 최대 개수 (기본 설정 파일 값)")
     s.add_argument("--no-download", action="store_true", help="다운로드 측정 빼기")

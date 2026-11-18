@@ -1,0 +1,119 @@
+"""외장 측정 어댑터의 경로 우선순위(인터페이스 메트릭)를 잠깐 낮추기 (Windows, 실험).
+
+외장 어댑터가 Wi-Fi 에 붙으면 Windows 가 사용자 트래픽을 그쪽으로 보낼 수 있다. 측정 트래픽은 출발 주소를
+묶어서 보내므로, 외장의 메트릭만 크게(우선순위 낮게) 하면 사용자 트래픽은 내장으로 그대로 간다.
+메트릭 변경은 관리자 권한이 필요해서, UAC 를 한 번 띄워 작은 도우미(PowerShell)를 관리자로 실행한다.
+도우미는 원래 값을 저장 → 바꿈 → 이 프로그램이 끝나거나(정지 파일) 죽으면(부모 PID 사라짐) 원래 값으로 되돌린다.
+"""
+import ctypes
+import json
+import os
+import subprocess
+import tempfile
+import time
+
+from netdiag.probes.live import NO_WINDOW
+
+
+def is_admin():
+    try:
+        return bool(ctypes.windll.shell32.IsUserAnAdmin())
+    except Exception:
+        return False
+
+
+def _ps_str(s):
+    return "'" + str(s).replace("'", "''") + "'"
+
+
+def metric_script(alias, metric, parent_pid, work_dir):
+    """도우미 PowerShell 스크립트 (순수 함수). work_dir 에 state.json / ready / done / stop 파일."""
+    a, d = _ps_str(alias), _ps_str(work_dir)
+    return f"""$ErrorActionPreference = 'SilentlyContinue'
+$alias = {a}; $dir = {d}
+$orig = @(Get-NetIPInterface -InterfaceAlias $alias | ForEach-Object {{
+  [pscustomobject]@{{ af = [int]$_.AddressFamily; auto = [string]$_.AutomaticMetric; metric = [int]$_.InterfaceMetric }} }})
+$orig | ConvertTo-Json -Compress | Set-Content -Encoding UTF8 (Join-Path $dir 'state.json')
+Set-NetIPInterface -InterfaceAlias $alias -InterfaceMetric {int(metric)}
+$now = @(Get-NetIPInterface -InterfaceAlias $alias | ForEach-Object {{ [int]$_.InterfaceMetric }}) -join ','
+Set-Content -Encoding UTF8 (Join-Path $dir 'ready') $now
+while ((Get-Process -Id {int(parent_pid)} -ErrorAction SilentlyContinue) -and -not (Test-Path (Join-Path $dir 'stop'))) {{
+  Start-Sleep -Milliseconds 500 }}
+foreach ($o in $orig) {{
+  if ($o.auto -eq 'Enabled') {{ Set-NetIPInterface -InterfaceAlias $alias -AddressFamily $o.af -AutomaticMetric Enabled }}
+  else {{ Set-NetIPInterface -InterfaceAlias $alias -AddressFamily $o.af -InterfaceMetric $o.metric }} }}
+Set-Content -Encoding UTF8 (Join-Path $dir 'done') 'ok'
+"""
+
+
+def current_metrics(alias):
+    out = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command",
+                          f"Get-NetIPInterface -InterfaceAlias {_ps_str(alias)} | ForEach-Object "
+                          "{ \"$([int]$_.AddressFamily),$($_.InterfaceMetric),$($_.AutomaticMetric)\" }"],
+                         capture_output=True, text=True, creationflags=NO_WINDOW, timeout=20).stdout
+    res = []
+    for line in out.split():
+        p = line.split(",")
+        if len(p) == 3 and p[1].isdigit():
+            res.append({"af": int(p[0]), "metric": int(p[1]), "auto": p[2]})
+    return res
+
+
+class MetricGuard:
+    """with MetricGuard('Wi-Fi 2', 500) as g: ...  (g.active: 바꿨는지, g.note: 설명)"""
+
+    def __init__(self, alias, metric=500, ready_timeout=60.0):
+        self.alias, self.metric, self.ready_timeout = alias, metric, ready_timeout
+        self.active, self.note, self.dir = False, "", None
+
+    def __enter__(self):
+        cur = current_metrics(self.alias)
+        if cur and all(c["metric"] >= self.metric for c in cur):
+            self.note = f"이미 우선순위가 낮아요 (메트릭 {', '.join(str(c['metric']) for c in cur)})"
+            return self
+        self.dir = tempfile.mkdtemp(prefix="netdiag_metric_")
+        path = os.path.join(self.dir, "helper.ps1")
+        with open(path, "w", encoding="utf-8-sig") as f:
+            f.write(metric_script(self.alias, self.metric, os.getpid(), self.dir))
+        params = f'-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "{path}"'
+        if is_admin():
+            subprocess.Popen(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", path],
+                             creationflags=NO_WINDOW)
+        else:
+            rc = ctypes.windll.shell32.ShellExecuteW(None, "runas", "powershell.exe", params, None, 0)
+            if rc <= 32:
+                self.note = "관리자 권한을 받지 못했어요 (UAC 취소)"
+                return self
+        t0 = time.time()
+        while time.time() - t0 < self.ready_timeout:
+            if os.path.exists(os.path.join(self.dir, "ready")):
+                self.active = True
+                self.note = f"메트릭 {self.metric} 으로 낮춤 (끝나면 원래대로)"
+                return self
+            time.sleep(0.3)
+        self.note = "도우미가 시작되지 않았어요"
+        open(os.path.join(self.dir, "stop"), "w").close()
+        return self
+
+    def original(self):
+        try:
+            with open(os.path.join(self.dir, "state.json"), encoding="utf-8-sig") as f:
+                v = json.load(f)
+            return v if isinstance(v, list) else [v]
+        except Exception:
+            return None
+
+    def __exit__(self, *exc):
+        if not self.dir:
+            return False
+        open(os.path.join(self.dir, "stop"), "w").close()
+        if self.active:
+            t0 = time.time()
+            while time.time() - t0 < 15 and not os.path.exists(os.path.join(self.dir, "done")):
+                time.sleep(0.3)
+            if not os.path.exists(os.path.join(self.dir, "done")):
+                self.note = "원래 값으로 되돌렸는지 확인하지 못했어요"
+                return False
+        import shutil
+        shutil.rmtree(self.dir, ignore_errors=True)
+        return False

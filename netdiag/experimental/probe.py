@@ -34,6 +34,8 @@ def split_netsh_interfaces(text):
                     info["band"] = v
                 elif k in ("radio type", "송수신 장치 종류", "무선 종류"):
                     info["radio_type"] = v
+                elif k in ("profile", "프로필"):
+                    info["profile"] = v
         out.append(info)
     return out
 
@@ -48,6 +50,26 @@ def profile_is_metered(text):
         if k in ("cost", "비용"):
             return v not in ("unrestricted", "default", "제한 없음", "기본값")
     return None
+
+
+def parse_profile_names(text):
+    """`netsh wlan show profiles interface=..` 의 프로필 이름들 (영어·한국어)."""
+    names = []
+    for line in text.splitlines():
+        if " : " not in line:
+            continue
+        k, v = line.split(" : ", 1)
+        if ("profile" in k.lower() or "프로필" in k) and v.strip() and v.strip() != "<None>":
+            names.append(v.strip())
+    return names
+
+
+def manual_profile_xml(xml):
+    """내보낸 프로필 XML 을 수동 연결로 (임시 복사본이 나중에 자동으로 붙지 않게)."""
+    import re
+    if "<connectionMode>" in xml:
+        return re.sub(r"<connectionMode>\s*\w+\s*</connectionMode>", "<connectionMode>manual</connectionMode>", xml)
+    return xml.replace("</SSIDConfig>", "</SSIDConfig>\n\t<connectionMode>manual</connectionMode>", 1)
 
 
 def _pct(vals, q):

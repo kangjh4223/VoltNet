@@ -92,3 +92,24 @@ def test_open_profile_xml_escapes_ssid():
     ns = "{http://www.microsoft.com/networking/WLAN/profile/v1}"
     assert root.find(f"{ns}name").text == "카페 & <free>"
     assert root.find(f".//{ns}authentication").text == "open"
+
+
+def test_parse_profile_names_and_manual_xml():
+    from netdiag.experimental.probe import parse_profile_names, manual_profile_xml
+    text = ("Profiles on interface Wi-Fi 2:\n\nUser profiles\n-------------\n"
+            "    All User Profile     : A_5G\n    Current User Profile : 카페 와이파이\n"
+            "Wi-Fi 인터페이스의 프로필:\n    모든 사용자 프로필 : B\n    <None>\n")
+    assert parse_profile_names(text) == ["A_5G", "카페 와이파이", "B"]
+    xml = "<SSIDConfig><SSID/></SSIDConfig>\n<connectionMode>auto</connectionMode>"
+    assert "<connectionMode>manual</connectionMode>" in manual_profile_xml(xml)
+    assert "auto" not in manual_profile_xml(xml)
+    assert "<connectionMode>manual</connectionMode>" in manual_profile_xml("<SSIDConfig></SSIDConfig>")
+
+
+def test_metric_script_saves_sets_waits_and_restores():
+    from netdiag.experimental.elevate import metric_script
+    s = metric_script("Wi-Fi 2's", 500, 1234, r"C:\t\d")
+    assert "'Wi-Fi 2''s'" in s and "-InterfaceMetric 500" in s and "Get-Process -Id 1234" in s
+    i_save, i_set, i_wait, i_restore = (s.index("state.json"), s.index("-InterfaceMetric 500"),
+                                        s.index("Get-Process"), s.index("AutomaticMetric Enabled"))
+    assert i_save < i_set < i_wait < i_restore and s.rstrip().endswith("'ok'")

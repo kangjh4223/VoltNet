@@ -344,6 +344,38 @@ def delete_profile(alias, name):
     run(["netsh", "wlan", "delete", "profile", f"name={name}", f"interface={alias}"])
 
 
+def profile_names(alias):
+    from netdiag.experimental.probe import parse_profile_names
+    return parse_profile_names(run(["netsh", "wlan", "show", "profiles", f"interface={alias}"]))
+
+
+def copy_profile(src_alias, dst_alias, name):
+    """src 인터페이스의 저장된 프로필을 dst 에 임시로 복사 (비밀번호는 암호화된 채로, 수동 연결).
+    성공하면 프로필 이름, 아니면 None."""
+    import glob
+    import shutil
+    import tempfile
+    from netdiag.experimental.probe import manual_profile_xml
+    d = tempfile.mkdtemp(prefix="netdiag_prof_")
+    try:
+        run(["netsh", "wlan", "export", "profile", f"name={name}", f"interface={src_alias}", f"folder={d}"])
+        files = glob.glob(os.path.join(d, "*.xml"))
+        if not files:
+            return None
+        with open(files[0], encoding="utf-8-sig") as f:
+            xml = manual_profile_xml(f.read())
+        with open(files[0], "w", encoding="utf-8") as f:
+            f.write(xml)
+        out = run(["netsh", "wlan", "add", "profile", f"filename={files[0]}", f"interface={dst_alias}", "user=current"])
+    finally:
+        shutil.rmtree(d, ignore_errors=True)
+    return name if ("added" in out.lower() or "추가" in out) else None
+
+
+def disconnect(alias):
+    run(["netsh", "wlan", "disconnect", f"interface={alias}"])
+
+
 def connect(alias, profile, ssid, timeout=20.0):
     """프로필로 연결하고 IP·게이트웨이가 잡힐 때까지 기다림. (ok, 걸린 초, (ip, gw, dns), 메모)"""
     t0 = time.perf_counter()
