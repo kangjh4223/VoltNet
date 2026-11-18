@@ -53,6 +53,7 @@ class Storage:
         ("window_results", "detail_json", "TEXT"),
         ("events", "llm_error", "TEXT"),
         ("baselines", "hidden", "INTEGER NOT NULL DEFAULT 0"),
+        ("baselines", "favorite", "INTEGER NOT NULL DEFAULT 0"),
     ]
 
     def _migrate(self):
@@ -91,6 +92,10 @@ class Storage:
             LEFT JOIN sessions s ON s.baseline_id = b.id AND s.kind = 'baseline' AND s.status = 'completed'
             {"WHERE b.hidden = 0" if visible_only else ""}
             ORDER BY b.updated_at DESC""")
+
+    def set_baseline_favorite(self, baseline_id, favorite=True):
+        """즐겨찾기 표시. 보이는 순서에만 쓰고, 진단 기준 자동 선택에는 쓰지 않는다 (설계 결정 2 그대로)."""
+        self._q("UPDATE baselines SET favorite=? WHERE id=?", (_b(favorite), baseline_id))
 
     def set_baseline_hidden(self, baseline_id, hidden=True):
         """기준을 목록에서 숨기거나(지우기) 다시 보이게 한다. 행·측정값·통계는 지우지 않는다.

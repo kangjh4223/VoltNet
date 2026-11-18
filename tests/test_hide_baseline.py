@@ -1,4 +1,5 @@
-"""기준 목록에서 지우기 (숨기기): 측정값·통계·진단 세션 연결은 그대로, 화면 목록·드롭다운·자동 선택에서만 빠짐."""
+"""기준 목록에서 지우기 (숨기기): 측정값·통계·진단 세션 연결은 그대로, 화면 목록·드롭다운·자동 선택에서만 빠짐.
++ 즐겨찾기: 보이는 순서에만 쓰고 자동 선택과는 무관."""
 import sqlite3
 import time
 
@@ -98,3 +99,39 @@ def test_migration_adds_hidden_column(tmp_path):
     assert st.get_baseline("집-새벽-주말")["hidden"] == 0
     assert [b["name"] for b in st.list_baselines(visible_only=True)] == ["집-새벽-주말"]
     assert "hidden" in {r[1] for r in sqlite3.connect(path).execute("PRAGMA table_info(baselines)")}
+
+
+def test_favorite_kept_and_not_used_for_auto_match():
+    st = Storage(":memory:")
+    _baseline(st, "집 오후")
+    _baseline(st, "집 저녁")                                            # 같은 Wi-Fi, 더 최근
+    eng = Engine(st, CFG, lambda: SimProbeSet("normal", seed=1))
+    before = eng.match_baseline(NetworkInfo(ssid="Home"))["baseline"]["name"]
+    eng.set_favorite("집 오후", True)
+    ov = {b["name"]: b["favorite"] for b in eng.baseline_overview()}
+    assert ov == {"집 오후": True, "집 저녁": False}
+    assert eng.match_baseline(NetworkInfo(ssid="Home"))["baseline"]["name"] == before   # 자동 선택 그대로
+    _baseline(st, "집 오후")                                            # 같은 이름 재측정(교체): 즐겨찾기 유지
+    assert st.get_baseline("집 오후")["favorite"] == 1
+    eng.set_favorite("집 오후", False)
+    assert st.get_baseline("집 오후")["favorite"] == 0
+    eng.hide_baseline("집 저녁")
+    with pytest.raises(ValueError, match="기준이 없어요"):
+        eng.set_favorite("집 저녁", True)                               # 숨긴 기준은 즐겨찾기 안 됨
+    eng.start_diagnosis("집 오후")                                      # 측정 중에도 즐겨찾기는 됨
+    try:
+        eng.set_favorite("집 오후", True)
+    finally:
+        eng.stop()
+        eng._thread.join(10)
+    assert st.get_baseline("집 오후")["favorite"] == 1
+
+
+def test_migration_adds_favorite_column(tmp_path):
+    path = str(tmp_path / "old.db")
+    st = Storage(path)
+    st.conn.execute("ALTER TABLE baselines DROP COLUMN favorite")
+    st.conn.commit()
+    st.conn.close()
+    st = Storage(path)
+    assert "favorite" in {r[1] for r in sqlite3.connect(path).execute("PRAGMA table_info(baselines)")}

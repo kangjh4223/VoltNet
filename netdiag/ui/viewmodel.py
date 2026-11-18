@@ -262,40 +262,48 @@ def before_after(before, after):
 
 # ---------------------------------------------------------------- 시작 화면
 def baseline_rows(overview, current_name=None):
+    """시작 화면 표의 줄. 즐겨찾기 먼저(그 안은 최근 순), 그다음 나머지(최근 순)."""
     rows = []
     for b in overview:
         mins = round((b.get("duration_sec") or 600) / 60)
         gw = (b["stats"].get("gw_rtt_p90") or {}).get("median")
         ext = (b["stats"].get("ext_rtt_p90") or {}).get("median")
-        rows.append({"name": b["name"], "current": b["name"] == current_name,
+        rows.append({"name": b["name"], "current": b["name"] == current_name, "favorite": bool(b.get("favorite")),
                      "measured": f"{measured_label(b.get('measured_at'), b.get('time_slot'))} · {mins}분",
                      "locked": bool(b.get("experiment_sessions")),     # 실험에 쓰인 기준: 교체·지우기 안 됨
                      "usual": f"{T.with_unit(gw, 'ms')} / {T.with_unit(ext, 'ms')}",
                      "wifi": b.get("ssid") or "-"})
-    return rows
+    return sorted(rows, key=lambda r: not r["favorite"])      # 안정 정렬: 각 묶음 안의 최근 순은 그대로
 
 
 HOME_ROWS = 5      # 시작 화면 '저장된 기준' 표에 처음 보이는 줄 수 (나머지는 '더 보기')
 
 
 def limit_rows(rows, limit=HOME_ROWS, expanded=False):
-    """-> (보일 줄, 접힌 줄 수). 최근 측정 limit 개만 보이되, '현재 위치' 기준은 오래됐어도 항상 보이게
-    (limit 번째 자리에 넣음). expanded 거나 limit 개 이하면 전부."""
+    """-> (보일 줄, 접힌 줄 수). 앞에서부터 limit 개만 보이되, 즐겨찾기와 '현재 위치' 기준은 개수와 상관없이
+    항상 보인다 (남는 자리만 나머지로 채움, 순서는 그대로). expanded 거나 limit 개 이하면 전부."""
     if expanded or len(rows) <= limit:
         return list(rows), 0
-    shown = list(rows[:limit])
-    cur = next((r for r in rows if r.get("current")), None)
-    if cur is not None and cur not in shown:
-        shown = shown[:limit - 1] + [cur]
+    must = [r for r in rows if r.get("favorite") or r.get("current")]
+    slots = max(0, limit - len(must))
+    shown = []
+    for r in rows:
+        if r in must:
+            shown.append(r)
+        elif slots:
+            shown.append(r)
+            slots -= 1
     return shown, len(rows) - len(shown)
 
 
 def baseline_choices(overview, auto_name=None, ssid=None):
     """시작 화면 '비교 기준' 드롭다운: [(표시 문구, 기준 이름 또는 None)].
     같은 Wi-Fi 기준 먼저 (자동으로 고른 것에 '자동' 표시), 다른 Wi-Fi 기준은 뒤에 '다른 Wi-Fi' 표시.
+    각 묶음 안에서는 즐겨찾기 먼저 (자동 선택 자체는 즐겨찾기와 무관).
     같은 Wi-Fi 기준이 없으면 맨 앞에 '일반 기준값' (None = 기준 없이 진단)."""
-    same = [b for b in overview if ssid and b.get("ssid") == ssid]
-    other = [b for b in overview if b not in same]
+    fav_first = sorted(overview, key=lambda b: not b.get("favorite"))        # 각 묶음 안에서 즐겨찾기 먼저
+    same = [b for b in fav_first if ssid and b.get("ssid") == ssid]
+    other = [b for b in fav_first if b not in same]
     out = [] if same else [("일반 기준값 (이 Wi-Fi 의 기준 없음)", None)]
     for b in same:
         tag = " · 자동" if b["name"] == auto_name else ""

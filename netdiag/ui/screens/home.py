@@ -5,7 +5,7 @@ from PySide6.QtWidgets import QComboBox, QGridLayout, QHBoxLayout, QVBoxLayout, 
 from netdiag.ui import text as T
 from netdiag.ui import theme
 from netdiag.ui import viewmodel as VM
-from netdiag.ui.widgets.common import Card, Header, StatusIcon, button, label, scroll_page
+from netdiag.ui.widgets.common import Card, Header, StarButton, StatusIcon, button, label, scroll_page
 
 COLS = ("기준 이름", "측정", "평소 공유기 / 외부 RTT", "Wi-Fi", "")     # 마지막 칸: 지우기(X)
 
@@ -14,6 +14,7 @@ class HomeScreen(QWidget):
     startDiagnosis = Signal(object)      # 기준 이름 또는 None(자동)
     newBaseline = Signal()
     hideBaseline = Signal(str)           # 목록에서 지울 기준 이름 (확인은 메인 창에서)
+    favoriteToggled = Signal(str, bool)  # 즐겨찾기 켜기/끄기 (기준 이름, 켬)
 
     def __init__(self, duration_sec):
         super().__init__()
@@ -176,22 +177,42 @@ class HomeScreen(QWidget):
             hl.setStyleSheet(f"color: {theme.MUTED}; padding: 10px 16px; border-bottom: 1px solid {theme.BORDER};")
             self.grid.addWidget(hl, 0, c)
         self.remove_btns = []
+        self.star_btns = []
         for r, row in enumerate(rows, start=1):
             bg = theme.BLUE_SOFT if row["current"] else theme.CARD
             name = row["name"] + (f"   <span style='color:{theme.BLUE}; font-size:12px; font-weight:700'>현재 위치</span>"
                                   if row["current"] else "") + \
                 (f"   <span style='color:{theme.MUTED}; font-size:12px'>실험에 쓰임</span>" if row.get("locked") else "")
-            cells = [label(name, rich=True), label(row["measured"], "mono"), label(row["usual"], "mono"),
+            cells = [self._name_cell(row, name, bg), label(row["measured"], "mono"), label(row["usual"], "mono"),
                      label(row["wifi"], "muted"), self._remove_cell(row, bg)]
             for c, w in enumerate(cells):
-                if c < 4:                        # X 칸은 _remove_cell 에서 (규칙이 버튼에 번지지 않게 선택자로)
+                if 0 < c < 4:                    # 이름(별)·X 칸은 따로 (규칙이 버튼에 번지지 않게 선택자로)
                     w.setStyleSheet(w.styleSheet() + f"background: {bg}; padding: 16px; "
-                                    f"border-bottom: 1px solid {theme.BORDER};" + ("font-weight: 800;" if c == 0 else ""))
+                                    f"border-bottom: 1px solid {theme.BORDER};")
                 self.grid.addWidget(w, r, c)
         for c in range(len(COLS)):
             self.grid.setColumnStretch(c, (3, 3, 3, 2, 0)[c])
         if not rows:
             self.grid.addWidget(label("저장된 기준이 없어요.", "muted"), 1, 0)
+
+    def _name_cell(self, row, name_html, bg):
+        """표 맨 왼쪽: 즐겨찾기 별 + 기준 이름."""
+        cell = QWidget()
+        cell.setObjectName("namecell")
+        cell.setAttribute(Qt.WA_StyledBackground, True)
+        cell.setStyleSheet(f"#namecell {{ background: {bg}; border-bottom: 1px solid {theme.BORDER}; }}")
+        lay = QHBoxLayout(cell)
+        lay.setContentsMargins(6, 0, 8, 0)
+        lay.setSpacing(2)
+        star = StarButton()
+        star.setChecked(bool(row.get("favorite")))
+        star.clicked.connect(lambda on, n=row["name"]: self.favoriteToggled.emit(n, on))
+        self.star_btns.append(star)
+        lay.addWidget(star)
+        nm = label(name_html, rich=True)
+        nm.setStyleSheet("font-weight: 800; padding: 16px 8px 16px 2px; background: transparent;")
+        lay.addWidget(nm, 1)
+        return cell
 
     def _remove_cell(self, row, bg):
         """표 맨 오른쪽 X: 목록에서 지우기. 실험에 쓰인 기준은 눌리지 않고 이유를 툴팁으로."""

@@ -15,6 +15,7 @@ CREATE TABLE IF NOT EXISTS baselines (
     ext_ping_ok   INTEGER NOT NULL DEFAULT 1,
     ext_target    TEXT    NOT NULL DEFAULT '8.8.8.8',  -- 기준 측정에 쓴 외부 ping 대상 (진단도 이걸로)
     hidden        INTEGER NOT NULL DEFAULT 0,   -- 1: 사용자가 목록에서 지움 (측정값·통계·진단 세션 연결은 그대로)
+    favorite      INTEGER NOT NULL DEFAULT 0,   -- 1: 즐겨찾기 (시작 화면 표에서 맨 위, 보이는 순서에만 씀)
     created_at    INTEGER NOT NULL,
     updated_at    INTEGER NOT NULL
 );

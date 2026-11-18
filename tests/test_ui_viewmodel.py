@@ -288,3 +288,17 @@ def test_limit_rows_keeps_current():
     rows[6]["current"] = False
     rows[1]["current"] = True                                           # 이미 위 5개 안이면 그대로
     assert [r["name"] for r in VM.limit_rows(rows, 5)[0]] == ["b0", "b1", "b2", "b3", "b4"]
+
+
+def test_favorites_first_and_always_visible():
+    ov = [{"name": f"b{i}", "ssid": "Home" if i < 2 else "X", "favorite": i in (4, 6), "measured_at": 0,
+           "time_slot": "오후", "stats": {}} for i in range(8)]                 # 최근 순
+    rows = VM.baseline_rows(ov, current_name="b7")
+    assert [r["name"] for r in rows] == ["b4", "b6", "b0", "b1", "b2", "b3", "b5", "b7"]   # 즐겨찾기 먼저
+    shown, rest = VM.limit_rows(rows, 5)
+    assert [r["name"] for r in shown] == ["b4", "b6", "b0", "b1", "b7"] and rest == 3     # 즐겨찾기·현재 위치는 항상
+    many = [dict(r, favorite=True) for r in rows[:6]] + rows[6:]
+    shown, rest = VM.limit_rows(many, 5)
+    assert len(shown) == 7 and rest == 1                                  # 즐겨찾기 6 + 현재 위치: 5개를 넘어도 보임
+    choices = VM.baseline_choices(ov, auto_name="b0", ssid="Home")
+    assert [n for _, n in choices] == ["b0", "b1", "b4", "b6", "b2", "b3", "b5", "b7"]   # 묶음(같은 Wi-Fi) 안에서만

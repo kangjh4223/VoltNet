@@ -109,6 +109,15 @@ class AppController(QObject):
         self._bg(lambda: self.engine.start_baseline(name, confirm_replace=confirm_replace,
                                                     duration_sec=self.baseline_sec), done, self._failed)
 
+    def set_favorite(self, name, favorite):
+        """즐겨찾기 켜기/끄기. DB 한 줄이라 바로 부른다. -> 성공 여부 (실패 이유는 알림으로)."""
+        try:
+            self.engine.set_favorite(name, favorite)
+        except ValueError as e:
+            self.toast.emit(str(e), "warn")
+            return False
+        return True
+
     def hide_baseline(self, name):
         """목록에서 기준 지우기 (숨기기). DB 한 줄이라 바로 부른다. -> 성공 여부 (실패 이유는 알림으로)."""
         if self.starting:

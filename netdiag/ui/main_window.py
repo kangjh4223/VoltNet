@@ -39,6 +39,7 @@ class MainWindow(QMainWindow):
         self.home.startDiagnosis.connect(self.ctl.start_diagnosis)
         self.home.newBaseline.connect(self.show_new_baseline)
         self.home.hideBaseline.connect(self._hide_baseline)
+        self.home.favoriteToggled.connect(self._toggle_favorite)
         self.base_run.stopRequested.connect(self._stop_baseline)
         self.base_run.goDiagnosis.connect(lambda: self.ctl.start_diagnosis(None))
         self.base_run.goHome.connect(self.show_start)
@@ -144,6 +145,10 @@ class MainWindow(QMainWindow):
         if self._ask("같은 이름의 기준", f"{what} 새로 측정하면 측정이 끝난 뒤 이전 기록은 삭제되고 "
                      f"새 기준으로 바뀌어요. 계속할까요?"):
             self.ctl.start_baseline(typed, confirm_replace=True)
+
+    def _toggle_favorite(self, name, on):
+        self.ctl.set_favorite(name, on)
+        self._refresh_home()                     # 순서가 바뀌므로 다시 그림 (실패해도 원래 상태로 되돌려 그림)
 
     def _hide_baseline(self, name):
         if self._ask("기준 지우기", f"‘{name}’ 기준을 목록에서 지울까요?\n\n이 장소에서 진단할 때 이 기준과 비교하지 않아요. "

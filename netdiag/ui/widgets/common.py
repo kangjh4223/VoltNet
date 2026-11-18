@@ -1,7 +1,8 @@
 """공통 위젯: 카드, 상단 헤더, 배지, 버튼, 잠깐 뜨는 알림."""
 from PySide6.QtCore import QPointF, QPropertyAnimation, QRectF, Qt, QTimer
 from PySide6.QtGui import QColor, QIcon, QPainter, QPainterPath, QPen
-from PySide6.QtWidgets import (QFrame, QGraphicsOpacityEffect, QHBoxLayout, QLabel, QPushButton, QToolTip,
+from PySide6.QtWidgets import (QAbstractButton, QFrame, QGraphicsOpacityEffect, QHBoxLayout, QLabel, QPushButton,
+                               QToolTip,
                                QVBoxLayout, QWidget)
 
 from netdiag.ui import theme
@@ -218,6 +219,56 @@ class InfoIcon(StatusIcon):
 
     def mousePressEvent(self, e):
         QToolTip.showText(e.globalPosition().toPoint(), self.tooltip_html(), self)
+
+
+class StarButton(QAbstractButton):
+    """즐겨찾기 별 (직접 그림: ★ 글자는 글꼴에 따라 네모로 나옴). 켜짐 = 채운 하늘색, 꺼짐 = 흐린 테두리.
+    노랑 대신 파랑 계열: 이 화면에서 노랑·주황은 '문제'라서."""
+
+    def __init__(self, size=22):
+        super().__init__()
+        self.setCheckable(True)
+        self.setFixedSize(size + 8, size + 8)
+        self.setCursor(Qt.PointingHandCursor)
+        self.toggled.connect(self._tip)
+        self._tip(False)
+        self._hover = False
+
+    def _tip(self, on):
+        self.setToolTip("즐겨찾기 해제" if on else "즐겨찾기")
+
+    def enterEvent(self, e):
+        self._hover = True
+        self.update()
+        super().enterEvent(e)
+
+    def leaveEvent(self, e):
+        self._hover = False
+        self.update()
+        super().leaveEvent(e)
+
+    def paintEvent(self, _):
+        import math
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        w, h = self.width(), self.height()
+        cx, cy = w / 2, h / 2 + h * 0.03          # 별은 무게가 위에 있어서 살짝 아래로
+        ro, ri = min(w, h) / 2 - 4, (min(w, h) / 2 - 4) * 0.45
+        path = QPainterPath()
+        for i in range(10):
+            r = ro if i % 2 == 0 else ri
+            a = -math.pi / 2 + i * math.pi / 5
+            pt = QPointF(cx + r * math.cos(a), cy + r * math.sin(a))
+            path.moveTo(pt) if i == 0 else path.lineTo(pt)
+        path.closeSubpath()
+        if self.isChecked():
+            p.setPen(QPen(QColor(theme.BLUE), 1.4, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+            p.setBrush(QColor(theme.BLUE))
+        else:
+            p.setPen(QPen(QColor(theme.MUTED if self._hover else theme.FAINT), 1.4, Qt.SolidLine, Qt.RoundCap,
+                          Qt.RoundJoin))
+            p.setBrush(Qt.NoBrush)
+        p.drawPath(path)
 
 
 class Header(Card):

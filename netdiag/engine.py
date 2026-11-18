@@ -164,6 +164,15 @@ class Engine:
     def list_baselines(self):
         return self.storage.list_baselines(visible_only=True)
 
+    def set_favorite(self, name, favorite=True):
+        """기준 즐겨찾기 켜기/끄기 (DB 한 줄). 시작 화면 표의 순서에만 쓰이고 판정·자동 선택과는 무관해서
+        측정 중에도 된다."""
+        b = self.storage.get_baseline(name)
+        if b is None or b.get("hidden"):
+            raise ValueError(f"‘{name}’ 이라는 기준이 없어요.")
+        self.storage.set_baseline_favorite(b["id"], favorite)
+        return b["id"]
+
     def hide_baseline(self, name):
         """기준을 목록에서 지운다 (숨기기). 측정값·통계·진단 세션 연결은 그대로 두어 재생·보고서는 바뀌지 않는다.
         숨긴 기준은 시작 화면 목록·드롭다운·자동 선택에서 빠지고, 같은 이름으로 다시 측정하면 다시 보인다.
@@ -214,6 +223,7 @@ class Engine:
                 "id": b["id"], "name": b["name"], "place": b["place"], "ssid": b["ssid"],
                 "time_slot": b["time_slot"], "day_type": b["day_type"], "ext_target": b["ext_target"],
                 "gw_ping_ok": bool(b["gw_ping_ok"]), "ext_ping_ok": bool(b["ext_ping_ok"]),
+                "favorite": bool(b.get("favorite")),
                 "measured_at": sec(b["measured_at"]),
                 "duration_sec": (s["ended_at"] - s["started_at"]) / 1000.0 if s and s["ended_at"] else None,
                 "stats": self.storage.get_baseline_stats(b["id"]),

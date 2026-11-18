@@ -183,6 +183,38 @@ def test_home_table_shows_five_then_more(app):
     win.close()
 
 
+def test_home_star_moves_baseline_to_top(app):
+    from netdiag.baseline.service import compute_baseline
+    from netdiag.config import time_slot
+    from netdiag.probes.sim import generate
+    st = Storage(":memory:")
+    for name in ("오래된 기준", "가운데 기준", "최근 기준"):
+        sid = st.create_session("baseline", CFG, place=name.split()[0])
+        items, _ = generate([("normal", 600)], time.time() - 3000, seed=1)
+        st.insert_items(sid, items)
+        res = compute_baseline(st.load_items(sid), CFG)
+        st.finish_session(sid, "completed", availability=res.availability)
+        st.save_baseline(name, name.split()[0], time_slot(time.time()), "주말", "Other", sid, res.stats, res.availability)
+    eng, ctl, win = _window(app, st)
+    h = win.home
+    names = lambda: [r["name"] for r in VM_rows(h)]
+    assert names() == ["최근 기준", "가운데 기준", "오래된 기준"]
+    star = h.star_btns[2]
+    assert not star.isChecked() and star.toolTip() == "즐겨찾기"
+    star.click()                                                          # 오래된 기준 즐겨찾기
+    assert st.get_baseline("오래된 기준")["favorite"] == 1
+    assert names() == ["오래된 기준", "최근 기준", "가운데 기준"]
+    assert h.star_btns[0].isChecked() and h.star_btns[0].toolTip() == "즐겨찾기 해제"
+    h.star_btns[0].click()                                                # 해제하면 원래 순서
+    assert names() == ["최근 기준", "가운데 기준", "오래된 기준"]
+    win.close()
+
+
+def VM_rows(h):
+    from netdiag.ui import viewmodel as VM
+    return VM.limit_rows(h.rows, expanded=h.expanded)[0]
+
+
 def test_diagnosis_screen_renders_own_traffic_as_my_usage(app):
     eng, ctl, win = _window(app)
     base = {"gw_rtt_p90": {"median": 3, "p10": 2, "p90": 6}, "ext_rtt_p90": {"median": 33, "p10": 30, "p90": 48},
