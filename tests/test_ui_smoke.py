@@ -88,6 +88,40 @@ def test_home_combo_defaults_to_auto_and_can_change(app):
     win.close()
 
 
+def test_home_remove_button_hides_baseline_after_confirm(app, monkeypatch):
+    from netdiag.baseline.service import compute_baseline
+    from netdiag.config import time_slot
+    from netdiag.probes.sim import generate
+    st = Storage(":memory:")
+    for name in ("카페 오후", "집 오후"):
+        sid = st.create_session("baseline", CFG, place=name.split()[0])
+        items, _ = generate([("normal", 600)], time.time() - 3000, seed=1)
+        st.insert_items(sid, items)
+        res = compute_baseline(st.load_items(sid), CFG)
+        st.finish_session(sid, "completed", availability=res.availability)
+        bid = st.save_baseline(name, name.split()[0], time_slot(time.time()), "주말", "SIM_WiFi", sid,
+                               res.stats, res.availability)
+    st.add_label(st.create_session("diagnosis", CFG, baseline_id=bid), 0, 1, "normal", "정상")   # 집 오후 = 실험
+    eng, ctl, win = _window(app, st)
+    assert win.stack.currentWidget() is win.home
+    btns = {b.toolTip(): b for b, _ in win.home.remove_btns}
+    assert set(btns) == {"목록에서 지우기", "실험에 쓰인 기준이라 지울 수 없어요"}
+    assert not btns["실험에 쓰인 기준이라 지울 수 없어요"].isEnabled()
+
+    asked = []
+    monkeypatch.setattr(win, "_ask", lambda *a, **k: asked.append(a) or False)    # 취소
+    btns["목록에서 지우기"].click()
+    assert asked and "카페 오후" in asked[0][1] and not st.get_baseline("카페 오후")["hidden"]
+    monkeypatch.setattr(win, "_ask", lambda *a, **k: True)                       # 지우기
+    btns["목록에서 지우기"].click()
+    assert st.get_baseline("카페 오후")["hidden"] == 1
+    assert [b["name"] for b in eng.baseline_overview()] == ["집 오후"] and len(win.home.remove_btns) == 1
+    win.home.set_busy(True)
+    win.home.set_busy(False)
+    assert not win.home.remove_btns[0][0].isEnabled()                            # 실험 기준은 계속 잠김
+    win.close()
+
+
 def test_diagnosis_screen_renders_own_traffic_as_my_usage(app):
     eng, ctl, win = _window(app)
     base = {"gw_rtt_p90": {"median": 3, "p10": 2, "p90": 6}, "ext_rtt_p90": {"median": 33, "p10": 30, "p90": 48},

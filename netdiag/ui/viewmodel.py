@@ -260,7 +260,7 @@ def baseline_rows(overview, current_name=None):
         ext = (b["stats"].get("ext_rtt_p90") or {}).get("median")
         rows.append({"name": b["name"], "current": b["name"] == current_name,
                      "measured": f"{measured_label(b.get('measured_at'), b.get('time_slot'))} · {mins}분",
-                     "locked": bool(b.get("experiment_sessions")),
+                     "locked": bool(b.get("experiment_sessions")),     # 실험에 쓰인 기준: 교체·지우기 안 됨
                      "usual": f"{T.with_unit(gw, 'ms')} / {T.with_unit(ext, 'ms')}",
                      "wifi": b.get("ssid") or "-"})
     return rows

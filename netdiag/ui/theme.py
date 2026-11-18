@@ -96,6 +96,10 @@ def stylesheet(font, mono):
     QPushButton#chip {{ background: {CARD}; border: 1px solid #C9CED6; border-radius: 17px; padding: 6px 18px;
                         min-height: 22px; min-width: 28px; }}
     QPushButton#chip:checked {{ border: 2px solid {DARK}; background: {GREY_SOFT}; font-weight: 700; }}
+    QPushButton#remove {{ background: transparent; border: none; border-radius: 8px; color: {FAINT};
+                          font-size: 22px; font-weight: 400; min-width: 32px; min-height: 32px; padding: 0 0 3px 0; }}
+    QPushButton#remove:hover {{ background: {ORANGE_SOFT}; color: {ORANGE}; }}
+    QPushButton#remove:disabled {{ color: {BAND}; }}
     QPushButton#link {{ background: transparent; border: none; color: {MUTED}; text-decoration: underline;
                         padding: 0; text-align: left; }}
     QLineEdit {{ background: {CARD}; border: 1px solid #C9CED6; border-radius: 10px; padding: 12px 14px; font-size: 16px; }}

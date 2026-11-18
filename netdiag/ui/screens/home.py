@@ -1,5 +1,5 @@
-"""② 시작 화면 (기준이 있을 때): 진단 시작 / 새 기준 측정 / 저장된 기준 표."""
-from PySide6.QtCore import Signal
+"""② 시작 화면 (기준이 있을 때): 진단 시작 / 새 기준 측정 / 저장된 기준 표 (오른쪽 X = 목록에서 지우기)."""
+from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import QComboBox, QGridLayout, QHBoxLayout, QVBoxLayout, QWidget
 
 from netdiag.ui import text as T
@@ -7,12 +7,13 @@ from netdiag.ui import theme
 from netdiag.ui import viewmodel as VM
 from netdiag.ui.widgets.common import Card, Header, StatusIcon, button, label, scroll_page
 
-COLS = ("기준 이름", "측정", "평소 공유기 / 외부 RTT", "Wi-Fi")
+COLS = ("기준 이름", "측정", "평소 공유기 / 외부 RTT", "Wi-Fi", "")     # 마지막 칸: 지우기(X)
 
 
 class HomeScreen(QWidget):
     startDiagnosis = Signal(object)      # 기준 이름 또는 None(자동)
     newBaseline = Signal()
+    hideBaseline = Signal(str)           # 목록에서 지울 기준 이름 (확인은 메인 창에서)
 
     def __init__(self, duration_sec):
         super().__init__()
@@ -90,11 +91,16 @@ class HomeScreen(QWidget):
         self.recent = label("", "muted")
         col.addWidget(self.recent)
         col.addStretch(1)
+        self.remove_btns = []
+        self.busy = False
         self.set_busy(False)
 
     def set_busy(self, busy):
+        self.busy = busy
         self.diag_btn.setEnabled(not busy)
         self.base_btn.setEnabled(not busy)
+        for b, locked in self.remove_btns:
+            b.setEnabled(not busy and not locked)
         self.diag_btn.setText("준비 중…" if busy else "진단 시작")
 
     def refresh(self, overview, match, info, wifi, recent):
@@ -153,18 +159,40 @@ class HomeScreen(QWidget):
             hl = label(h, "muted")
             hl.setStyleSheet(f"color: {theme.MUTED}; padding: 10px 16px; border-bottom: 1px solid {theme.BORDER};")
             self.grid.addWidget(hl, 0, c)
+        self.remove_btns = []
         for r, row in enumerate(rows, start=1):
             bg = theme.BLUE_SOFT if row["current"] else theme.CARD
             name = row["name"] + ("   <span style='color:#1F5FD1; font-size:12px; font-weight:700'>현재 위치</span>"
                                   if row["current"] else "") + \
                 (f"   <span style='color:{theme.MUTED}; font-size:12px'>실험에 쓰임</span>" if row.get("locked") else "")
             cells = [label(name, rich=True), label(row["measured"], "mono"), label(row["usual"], "mono"),
-                     label(row["wifi"], "muted")]
+                     label(row["wifi"], "muted"), self._remove_cell(row, bg)]
             for c, w in enumerate(cells):
-                w.setStyleSheet(w.styleSheet() + f"background: {bg}; padding: 16px; border-bottom: 1px solid {theme.BORDER};"
-                                + ("font-weight: 800;" if c == 0 else ""))
+                if c < 4:                        # X 칸은 _remove_cell 에서 (규칙이 버튼에 번지지 않게 선택자로)
+                    w.setStyleSheet(w.styleSheet() + f"background: {bg}; padding: 16px; "
+                                    f"border-bottom: 1px solid {theme.BORDER};" + ("font-weight: 800;" if c == 0 else ""))
                 self.grid.addWidget(w, r, c)
         for c in range(len(COLS)):
-            self.grid.setColumnStretch(c, (3, 3, 3, 2)[c])
+            self.grid.setColumnStretch(c, (3, 3, 3, 2, 0)[c])
         if not rows:
             self.grid.addWidget(label("저장된 기준이 없어요.", "muted"), 1, 0)
+
+    def _remove_cell(self, row, bg):
+        """표 맨 오른쪽 X: 목록에서 지우기. 실험에 쓰인 기준은 눌리지 않고 이유를 툴팁으로."""
+        cell = QWidget()
+        cell.setObjectName("removecell")
+        cell.setAttribute(Qt.WA_StyledBackground, True)
+        cell.setStyleSheet(f"#removecell {{ background: {bg}; border-bottom: 1px solid {theme.BORDER}; }}")
+        lay = QHBoxLayout(cell)
+        lay.setContentsMargins(8, 0, 12, 0)
+        b = button("×", "remove")
+        b.setFixedSize(32, 32)
+        if row.get("locked"):
+            b.setToolTip("실험에 쓰인 기준이라 지울 수 없어요")
+        else:
+            b.setToolTip("목록에서 지우기")
+            b.clicked.connect(lambda _=False, n=row["name"]: self.hideBaseline.emit(n))
+        b.setEnabled(not self.busy and not row.get("locked"))
+        self.remove_btns.append((b, bool(row.get("locked"))))
+        lay.addWidget(b)
+        return cell

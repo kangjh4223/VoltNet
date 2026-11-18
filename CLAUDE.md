@@ -178,7 +178,7 @@ plans/*.json           실험 계획 (steps: scenario, expected, sec, instructio
 ```
 
 ## DB (storage/schema.sql)
-baselines(ext_target) · sessions(kind=baseline|diagnosis, config_json, gw_ping_ok, ext_ping_ok, ext_target, note) · ping_results(응답 하나하나) · slow_samples(5초) · traffic_samples(1초) · baseline_stats · window_results(5초 판정, 비교표 JSON) · events(type=verdict_change|user_mark|network_change|clock_jump + LLM 요청/응답, llm_error=실패 이유) · ground_truth(실험 정답 라벨, accept_json=허용 판정 목록, repro=상황 재현 여부·repro_note=근거). window_results.detail_json=원판정 상세.
+baselines(ext_target, hidden=목록에서 지움) · sessions(kind=baseline|diagnosis, config_json, gw_ping_ok, ext_ping_ok, ext_target, note) · ping_results(응답 하나하나) · slow_samples(5초) · traffic_samples(1초) · baseline_stats · window_results(5초 판정, 비교표 JSON) · events(type=verdict_change|user_mark|network_change|clock_jump + LLM 요청/응답, llm_error=실패 이유) · ground_truth(실험 정답 라벨, accept_json=허용 판정 목록, repro=상황 재현 여부·repro_note=근거). window_results.detail_json=원판정 상세.
 시간은 DB 에서 epoch 밀리초 정수, 파이썬에서는 초(float). 변환은 `storage/db.py` 의 `ms()`, `sec()` 에서만.
 
 ## 실행
@@ -231,7 +231,13 @@ LLM: 환경변수 `ANTHROPIC_API_KEY` 가 있으면 사용, 없으면 기본 문
 - 변경 후 `python -m pytest -m "not slow"` 와 `python -m netdiag demo` 가 통과해야 한다.
 
 ## 진행 상황
-- **나중에 할 일 (맨 마지막)**: 사용자용 기준 삭제 기능 (화면·CLI). 실험에 쓰인 기준은 삭제도 막을 것 (교체 보호와 같은 이유)
+- [x] **기준 목록에서 지우기** (2026-11-18): 시작 화면 표 오른쪽 × → 확인 → **숨기기**(`baselines.hidden=1`, `Engine.hide_baseline`).
+      진짜로 지우지 않는 이유: 기준 행을 지우면 그 기준과 비교한 진단 세션의 `baseline_id` 가 NULL 이 되어(SET NULL) 개인 기준
+      재생을 못 함 (예: 도서관·카페 기준은 라벨 없는 세션 32·34·39·40 의 개인 vs 고정 비교 근거라 '실험에 쓰임'에도 안 걸림).
+      숨기면 시작 화면 목록·드롭다운·자동 선택·추천 이름에서만 빠지고(`list_baselines(visible_only=True)`), 재생·보고서·
+      recompute·CLI `list`(표시 '화면 목록에서 지움')는 그대로. 실험에 쓰인 기준은 × 비활성화(툴팁) + Engine 도 거절,
+      측정 중·시작 준비 중에도 거절. 같은 이름으로 다시 측정하면 교체 확인('예전에 목록에서 지운 기준') 후 다시 보임.
+      되살리기 화면은 없음 (기록은 남아 있으니 필요하면 DB `hidden=0`)
 - [x] **기준 이름 단순화** (2026-11-15, 설계 결정 2): 시간대·요일 선택(10c5650)은 취소하고 되돌림 → 자유 이름 + 추천 이름,
       시간대·요일은 자동 기록, 같은 Wi-Fi·가까운 시간대·최근 순 자동 선택(시작 화면 드롭다운), 실험에 쓰인 기준 교체 막기
       (지금 5개: 집-새벽/오전/오후-주말, 핫스팟-오후/저녁-주말), 2차는 `--baseline` 필수. 같은 이름 재측정 때 기록된 시간대·장소도 갱신.

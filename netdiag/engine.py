@@ -88,7 +88,7 @@ class Engine:
                     raise ValueError(f"‘{name}’ 기준은 실험(세션 {', '.join(map(str, used))})에 쓰여서 교체할 수 없어요. "
                                      "다른 이름으로 측정해 주세요.")
                 if not confirm_replace:
-                    return {"needs_confirm": True, "name": name}
+                    return {"needs_confirm": True, "name": name, "hidden": bool(existing.get("hidden"))}
             probes = self.probe_factory()
             net = probes.network_info()
             sid = self.storage.create_session("baseline", self.cfg, place=place, net=dataclasses.asdict(net),
@@ -162,7 +162,27 @@ class Engine:
         return False
 
     def list_baselines(self):
-        return self.storage.list_baselines()
+        return self.storage.list_baselines(visible_only=True)
+
+    def hide_baseline(self, name):
+        """기준을 목록에서 지운다 (숨기기). 측정값·통계·진단 세션 연결은 그대로 두어 재생·보고서는 바뀌지 않는다.
+        숨긴 기준은 시작 화면 목록·드롭다운·자동 선택에서 빠지고, 같은 이름으로 다시 측정하면 다시 보인다.
+        실험에 쓰인 기준은 지우지 않는다 (교체 보호와 같은 이유). 측정 중·시작 준비 중에는 안 된다.
+        DB 한 줄만 바꾸므로 화면 스레드에서 바로 불러도 된다 (시작 명령이 잠금을 잡고 있으면 기다리지 않고 거절)."""
+        if not self._lock.acquire(blocking=False):
+            raise RuntimeError("지금은 측정을 준비하고 있어요. 잠시 후 다시 해 주세요.")
+        try:
+            self._require_idle()
+            b = self.storage.get_baseline(name)
+            if b is None or b.get("hidden"):
+                raise ValueError(f"‘{name}’ 이라는 기준이 없어요.")
+            used = self.storage.experiment_sessions(b["id"])
+            if used:
+                raise ValueError(f"‘{name}’ 기준은 실험(세션 {', '.join(map(str, used))})에 쓰여서 지울 수 없어요.")
+            self.storage.set_baseline_hidden(b["id"], True)
+            return b["id"]
+        finally:
+            self._lock.release()
 
     # ------------------------------------------------------------------ 읽기 전용 조회 (화면용)
     def request_network_info(self):
@@ -186,9 +206,9 @@ class Engine:
         threading.Thread(target=work, daemon=True, name="network-info").start()
 
     def baseline_overview(self):
-        """저장된 기준 목록 + 화면에 보일 요약 (DB 만 읽음)."""
+        """저장된 기준 목록 + 화면에 보일 요약 (DB 만 읽음). 목록에서 지운(숨긴) 기준은 뺀다."""
         out = []
-        for b in self.storage.list_baselines():
+        for b in self.storage.list_baselines(visible_only=True):
             s = self.storage.baseline_session(b["id"])
             out.append({
                 "id": b["id"], "name": b["name"], "place": b["place"], "ssid": b["ssid"],
@@ -206,7 +226,7 @@ class Engine:
         진단을 시작할 때 자동으로 고르는 규칙과 같다 (설계 결정 2):
           같은 Wi-Fi 의 기준만 후보 → 기록된 측정 시간대가 지금과 같은 것(없으면 가까운 것) → 그래도 여럿이면 최근 측정."""
         now = time.time() if now is None else now
-        cands = [b for b in self.storage.list_baselines() if net and net.ssid and b["ssid"] == net.ssid]
+        cands = [b for b in self.storage.list_baselines(visible_only=True) if net and net.ssid and b["ssid"] == net.ssid]
         if not cands:
             return {"baseline": None, "exact": False}
         slot = time_slot(now)
@@ -217,7 +237,7 @@ class Engine:
         """새 기준 이름 추천 (화면 입력칸에 미리 채움): 같은 Wi-Fi 의 최근 기준 장소 + 지금 시간대 → '집 오후'.
         같은 Wi-Fi 기준이 없으면 '새 장소 오후'. -> {"name": 추천 이름, "known": 장소를 아는지}"""
         now = time.time() if now is None else now
-        cands = [b for b in self.storage.list_baselines() if net and net.ssid and b["ssid"] == net.ssid]
+        cands = [b for b in self.storage.list_baselines(visible_only=True) if net and net.ssid and b["ssid"] == net.ssid]
         if not cands:
             return {"name": suggest_name(None, now), "known": False}
         recent = max(cands, key=lambda b: b["measured_at"] or b["updated_at"])
