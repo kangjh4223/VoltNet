@@ -268,6 +268,41 @@ def portal_login(src, start_url, pcfg, check=None):
     return False, steps
 
 
+def download_series(src, url_host, url_path, sec, timeout=4.0):
+    """sec 초 동안 받으며 [(첫 바이트 후 경과초, 누적 바이트)] 와 첫 바이트 시각(time.time()).
+    실패면 ([], None). wifi-bench 가 앞부분만 잘라 짧은 측정을 흉내 낼 때 씀."""
+    try:
+        c = http.client.HTTPSConnection(url_host, 443, timeout=timeout, source_address=(src, 0))
+        c.request("GET", url_path, headers={"User-Agent": "netdiag-experimental"})
+        r = c.getresponse()
+        if r.status != 200 or not r.read(16384):
+            c.close()
+            return [], None
+        t_first, t0 = time.time(), time.perf_counter()
+        got, series, last = 0, [], 0.0
+        while True:
+            el = time.perf_counter() - t0
+            if el >= sec:
+                break
+            b = r.read(65536)
+            if not b:  # 파일 끝(서버 한도 100MB 미만) → 같은 연결로 다시 요청해서 이어 받음
+                c.request("GET", url_path, headers={"User-Agent": "netdiag-experimental"})
+                r = c.getresponse()
+                if r.status != 200:
+                    break
+                continue
+            got += len(b)
+            el = time.perf_counter() - t0
+            if el - last >= 0.1:
+                series.append((round(el, 3), got))
+                last = el
+        series.append((round(time.perf_counter() - t0, 3), got))
+        c.close()
+        return series, t_first
+    except Exception:
+        return [], None
+
+
 def download_mbps(src, url_host, url_path, sec, timeout=4.0):
     """sec 초 동안만 받는다. 첫 바이트 이후 받은 양 / 시간. 실패면 None."""
     try:
@@ -433,6 +468,44 @@ def measure(src, gw, dns_server, cfg, download=True):
     if download and raw["internet"]:
         gwp.tag = exp.tag = "load"
         raw["dl_mbps"] = download_mbps(src, pc["dl_host"], pc["dl_path"], pc["dl_sec"])
+    gwp.stop()
+    exp.stop()
+    raw.update(gw_idle=gwp.samples.get("idle", []), gw_load=gwp.samples.get("load", []),
+               ext_idle=exp.samples.get("idle", []), ext_load=exp.samples.get("load", []),
+               dns=dns, tcp=tcp)
+    return raw
+
+
+def measure_long(src, gw, dns_server, cfg, idle_sec, dl_sec, dl_path=None, download=True):
+    """wifi-bench 용 긴 측정. measure() 와 같은 순서·간격(ping, DNS·TCP 는 probe.idle_sec/dns_count 마다)으로
+    idle_sec 재고 dl_sec 다운로드. 시각을 모두 남겨서 bench.slice_raw 로 앞부분만 잘라 쓸 수 있다."""
+    pc = cfg["probe"]
+    raw = {"internet": internet_ok(src)}
+    if not raw["internet"]:
+        raw["internet_retry"] = True
+        time.sleep(1.0)
+        raw["internet"] = internet_ok(src)
+    gwp = Pinger(src, gw, pc["gw_interval_sec"])
+    exp = Pinger(src, pc["ext_host"], pc["ext_interval_sec"])
+    iv = pc["idle_sec"] / pc["dns_count"]
+    gwp.start()
+    exp.start()
+    raw["t0"] = time.time()
+    t_end = time.perf_counter() + idle_sec
+    dns, tcp = [], []
+    while time.perf_counter() < t_end:
+        t_next = time.perf_counter() + iv
+        dns.append((time.time(), dns_query_ms(src, dns_server, pc["dns_name"])))
+        if raw["internet"]:
+            tcp.append((time.time(), tcp_connect_ms(src, pc["tcp_host"])))
+        rest = min(t_next, t_end) - time.perf_counter()
+        if rest > 0:
+            time.sleep(rest)
+    raw["t_load"], raw["t_first"], raw["dl_series"] = None, None, []
+    if download and raw["internet"]:
+        gwp.tag = exp.tag = "load"
+        raw["t_load"] = time.time()
+        raw["dl_series"], raw["t_first"] = download_series(src, pc["dl_host"], dl_path or pc["dl_path"], dl_sec)
     gwp.stop()
     exp.stop()
     raw.update(gw_idle=gwp.samples.get("idle", []), gw_load=gwp.samples.get("load", []),

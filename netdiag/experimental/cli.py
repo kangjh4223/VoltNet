@@ -434,6 +434,81 @@ def cmd_wifi_switch(args):
                            "switched": switched, "final_ssid": final.get("ssid"), "results": results})
 
 
+def cmd_wifi_bench(args):
+    """④ 짧은 측정이 긴 측정과 얼마나 같은지. 네트워크마다 길게 재고, 앞부분만 잘라 짧은 측정 점수와 비교.
+    라운드마다 순서를 뒤집어 반복 (먼저 잰 쪽이 유리한 효과를 줄임)."""
+    from netdiag.experimental import bench
+    cfg = load_switch_config(args.switch_config)
+    bc = cfg.get("bench", BENCH_DEFAULT)
+    cuts = [tuple(c) for c in bc["cuts"]]
+    if args.analyze:
+        with open(args.analyze, encoding="utf-8") as f:
+            data = json.load(f)
+        bc = data.get("bench", bc)
+        cuts = [tuple(c) for c in bc["cuts"]]
+        res = bench.analyze(data["records"], data.get("config", cfg), cuts)
+        print(bench.format_report(res, cuts, bc["idle_sec"], bc["dl_sec"]))
+        return
+    if sys.platform != "win32":
+        sys.exit("wifi-bench 는 Windows 에서만 돼요.")
+    from netdiag.experimental import probe_live as pl
+    args.probe_iface, args.no_download, args.open = None, False, False
+    rounds = args.rounds or bc["rounds"]
+    alias, orig_ssid, orig_profile, targets, route = _prepare(args, cfg)
+    per = bc["idle_sec"] + bc["dl_sec"] + 12
+    print(f"wifi-bench: {len(targets)}개 x {rounds}회, 네트워크마다 {bc['idle_sec']}+{bc['dl_sec']}초 "
+          f"(예상 약 {len(targets) * rounds * per / 60:.0f}분). 짧은 측정 흉내: "
+          + ", ".join(f"{i}+{d}초" for i, d in cuts) + "\n")
+    records = []
+    t_start = time.perf_counter()
+    try:
+        for rnd in range(1, rounds + 1):
+            order = targets if rnd % 2 else list(reversed(targets))
+            print(f"[{rnd}/{rounds}회]")
+            for r in order:
+                print(f"  {r['ssid']} 연결 중…", end="", flush=True)
+                already = pl.wifi_state(alias).get("ssid") == r["ssid"]
+                ok, csec, (ip, gw, dns), note = pl.connect(alias, r["profile"], r["ssid"],
+                                                           cfg["probe"]["connect_timeout_sec"])
+                rec = {"round": rnd, "ssid": r["ssid"], "connect_ok": ok, "connect_sec": round(csec, 2),
+                       "note": note, "time": time.time()}
+                records.append(rec)
+                if not ok:
+                    rec["raw"] = {"internet": False}
+                    print(f" 실패 ({note})")
+                    continue
+                print(f" {'이미 연결' if already else f'{csec:.1f}초'} · {bc['idle_sec'] + bc['dl_sec']}초 재는 중…",
+                      end="", flush=True)
+                raw = pl.measure_long(ip, gw, dns, cfg, bc["idle_sec"], bc["dl_sec"], bc.get("dl_path"),
+                                      download=not pl.is_metered(r["profile"]))
+                raw["wifi"] = pl.wifi_state(alias)
+                raw["connect_sec"] = None if already else round(csec, 2)
+                rec["raw"] = raw
+                ls, lm = bench.score_cut(raw, cfg)
+                ss, _ = bench.score_cut(raw, cfg, *cuts[0])
+                print(f" 긴 {_fmt(ls, nd=1)} · 짧은({cuts[0][0]}+{cuts[0][1]}초) {_fmt(ss, nd=1)} · "
+                      f"다운 {_fmt(lm['dl_mbps'], 'Mbps')} · 외부 {_fmt(lm['ext_p50'], 'ms')}")
+            if rnd < rounds:
+                _restore(alias, orig_profile, orig_ssid, cfg)
+                if args.gap:
+                    print(f"  {args.gap}초 쉬어요…")
+                    time.sleep(args.gap)
+    except KeyboardInterrupt:
+        print("\n중단했어요. 지금까지 잰 것만 정리해요.")
+    finally:
+        print()
+        _restore(alias, orig_profile, orig_ssid, cfg)
+    res = bench.analyze(records, cfg, cuts)
+    text = bench.format_report(res, cuts, bc["idle_sec"], bc["dl_sec"])
+    print(f"\n결과 (총 {(time.perf_counter() - t_start) / 60:.1f}분)\n" + text)
+    _save(args, "bench", {"time": time.time(), "interface": alias, "default_route": route, "config": cfg,
+                          "bench": bc, "orig_ssid": orig_ssid, "records": records, "analysis": res})
+
+
+BENCH_DEFAULT = {"idle_sec": 30, "dl_sec": 10, "dl_path": "/__down?bytes=90000000", "rounds": 3,
+                 "cuts": [[3, 2], [5, 2], [5, 5], [10, 5], [20, 10]]}
+
+
 def _common_args(s):
     s.add_argument("--iface", default="Wi-Fi", help="무선 인터페이스 이름 (netsh 의 이름, 기본 Wi-Fi)")
     s.add_argument("--probe-iface", default=None,
@@ -467,6 +542,19 @@ def add_parsers(sub):
     s.add_argument("--min-gain", type=float, default=None,
                    help="(실험) 지금보다 이 %% 이상 높을 때만 갈아타기 (기본 0 = 점수 최고로)")
     s.set_defaults(func=cmd_wifi_switch)
+
+    s = sub.add_parser("wifi-bench", help="(실험) 짧은 측정 vs 긴 측정 비교 (내장 어댑터로, 라운드 반복)")
+    s.add_argument("--iface", default="Wi-Fi")
+    s.add_argument("--profile", action="append", help="잴 프로필 (여러 번). 없으면 wifi-scan 후보")
+    s.add_argument("--max", type=int, default=None)
+    s.add_argument("--no-scan", action="store_true")
+    s.add_argument("--no-group", action="store_true")
+    s.add_argument("--rounds", type=int, default=None, help="반복 횟수 (기본 설정 파일 bench.rounds)")
+    s.add_argument("--gap", type=int, default=0, help="라운드 사이 쉬는 초 (원래 네트워크로 돌아가 있음)")
+    s.add_argument("--analyze", default=None, help="저장된 bench JSON 을 다시 분석만")
+    s.add_argument("--switch-config", default=None)
+    s.add_argument("--save", nargs="?", const="reports/experimental", default="reports/experimental")
+    s.set_defaults(func=cmd_wifi_bench)
 
     s = sub.add_parser("wifi-scan", help="(실험) 주변 Wi-Fi 연결 전 평가 · 후보 순위")
     s.add_argument("--interface", default=None, help="무선 인터페이스 (설명 일부, 외장 어댑터용)")

@@ -47,6 +47,14 @@
     "bloat_bad_ms": 100, "w_bloat": 15,
     "dns_good_ms": 15, "dns_bad_ms": 200, "w_dns": 5
   },
+  "bench": {
+    "_comment": "wifi-bench: 네트워크마다 idle_sec+dl_sec 길게 재고, cuts([평소초, 다운로드초]) 만큼 앞부분을 잘라 짧은 측정과 비교",
+    "idle_sec": 30,
+    "dl_sec": 10,
+    "dl_path": "/__down?bytes=90000000",
+    "rounds": 3,
+    "cuts": [[3, 2], [5, 2], [5, 5], [10, 5], [20, 10]]
+  },
   "switch": {
     "_comment": "기본은 측정 점수 최고로 갈아탐 (0, 0). 실험용: 지금보다 min_gain_pct % 이상 AND min_gain_abs 점 이상 높을 때만",
     "min_gain_pct": 0,
