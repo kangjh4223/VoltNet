@@ -112,7 +112,11 @@ def _ask_open(opens):
     if not sys.stdin.isatty():
         print("  → 물어볼 수 없어서 빼고 재요 (같이 재려면 --open)")
         return False
-    a = input("  같이 잴까요? 로그인 페이지의 동의 버튼은 자동으로 눌러요. 가장 좋으면 이 Wi-Fi 로 갈아탈 수 있어요 [y/N] ").strip().lower()
+    try:
+        a = input("  같이 잴까요? 로그인 페이지의 동의 버튼은 자동으로 눌러요. 가장 좋으면 이 Wi-Fi 로 갈아탈 수 있어요 [y/N] ").strip().lower()
+    except EOFError:
+        print("\n  → 입력이 없어서 빼고 재요")
+        return False
     return a in ("y", "yes", "ㅛ", "예", "네")
 
 

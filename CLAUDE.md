@@ -178,6 +178,7 @@ netdiag/
     probe.py           연결 후 측정 요약·점수(postscore), 갈아탈지(choose_switch: 점수 최고로, 실험용 min_gain),
                        열린 Wi-Fi 임시 프로필 XML, netsh 여러 인터페이스 나누기 (순수 함수)
     portal.py          캡티브 포털 페이지 해석: 자동 제출해도 되는 동의 form 고르기 / meta·JS 리다이렉트 (순수 함수)
+    elevate.py         외장 측정 어댑터 메트릭 보호 (UAC 1번, 끝나면/부모가 죽으면 자동 복구)
     probe_live.py      후보에 연결 → 그 인터페이스 IP 에 묶어서(source bind) 3초 ping(ICMP API 50ms)·DNS·TCP
                        + 2초 다운로드(사용 중 지연) → 원래 네트워크로. 외장 어댑터가 기본 경로면 내장을 끊어도 인터넷 유지
     설정: config/wifi_switch.json (thresholds.json 과 무관)
@@ -225,6 +226,11 @@ python -m netdiag wifi-switch [--dry-run] [-v]     # (실험) 같은 측정 후 
                                                    # 열린 Wi-Fi(신호 기준 이상)는 잴지 물어봄 (--open/--no-open). 임시 프로필(manual)은 끝나면 지움
                                                    # 로그인 페이지(캡티브 포털)는 동의 버튼만 있는 HTML form 이면 자동 제출
                                                    # (portal.py, 이름·전화·비밀번호 칸이 있거나 JS 전용이면 안 누름. --no-auto-portal)
+python -m netdiag wifi-probe --probe-iface "Wi-Fi 2" -v   # (실험) 외장 어댑터로 재고 내장(--iface) 연결은 안 끊음.
+                                                   # 내장 프로필을 외장에 복사(export → add user=current, manual, 끝나면 지움)
+                                                   # 재는 동안 외장 메트릭을 500 으로 (elevate.MetricGuard: UAC 요청 →
+                                                   # 숨은 PowerShell 도우미가 원래 값 저장·변경, 이 프로그램이 끝나면(강제 종료 포함) 원래대로.
+                                                   # --no-metric-guard). wifi-switch --probe-iface 는 외장으로 재고 내장을 갈아탐
 
 # 시뮬레이션 (어느 OS 든)
 python -m netdiag baseline --name 테스트 --sim
