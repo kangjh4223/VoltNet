@@ -399,6 +399,10 @@ LLM: 쓰지 않음 (설계 결정 1, 2026-11-18). 환경변수 `ANTHROPIC_API_KE
     숫자 카드 아래 `widgets/sparkline.py`: 지터 = 판정마다의 1분 값(카드 숫자와 같음), 배경 트래픽 = 1초 값, TCP = 5초 값,
     점선은 카드 설명 줄과 같은 값(`VM.card_refs`: 지터 평소 p90, TCP 평소 중앙값, 트래픽 '많음 기준'). 판정 경계를 화면에서
     다시 계산하지 않는다. 손실률 2개는 선 대신 최근 ping 60개 칸 띠(응답 하늘색, 손실 주황)
+  - **지표 설명 ⓘ** (2026-11-18): 큰 그래프 4개·숫자 카드 5개 제목 옆 ⓘ 에 마우스를 올리거나 누르면 쉬운 설명
+    (`text.METRIC_HELP`: 무엇을 재는지 + 나빠지면 무슨 뜻인지, 2문장). 아이콘은 직접 그림(`common.InfoIcon`).
+    DNS 실패율(`dns_fail_pct`)은 판정 지표지만 화면에 숫자로는 없음 (DNS 그래프의 주황 눈금·DNS 칸으로만 보임.
+    DNS 그래프 배지는 응답 시간만 봐서 실패율만 나쁠 때 판정과 어긋날 수 있음: 사용자가 나중으로 미룸)
 - [ ] **config-v2 → 3차 실험** (2026-11-17 태그): `experiment --plan plans/home_congestion.json --phase 3 --baseline <같은 Wi-Fi 기준>`
       최소 1회. 보고서에는 2차(v1) 주 결과 + '기준값 하나 고친 v2 의 확인 실험'으로 따로
 - [x] **기준값 민감도 분석** (2026-11-17, `python -m netdiag sensitivity --watch 30` → `reports/sensitivity.md`):

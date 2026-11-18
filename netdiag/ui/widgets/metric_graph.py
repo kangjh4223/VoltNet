@@ -8,7 +8,7 @@ from PySide6.QtGui import QColor, QFont
 from PySide6.QtWidgets import QHBoxLayout
 
 from netdiag.ui import theme
-from netdiag.ui.widgets.common import Badge, Card, FoldButton, label
+from netdiag.ui.widgets.common import Badge, Card, FoldButton, InfoIcon, label
 
 pg.setConfigOptions(antialias=True, background=theme.CARD, foreground=theme.MUTED)
 TICKS = [[(-180, "-3분"), (-120, "-2분"), (-60, "-1분"), (0, "지금")]]
@@ -18,11 +18,15 @@ Y_RANGE = {"rtt": (0, 80), "dns": (0, 60), "signal": (-90, -30)}
 class MetricGraph(Card):
     foldToggled = Signal(bool)          # 사용자가 ˄/˅ 를 눌렀을 때 (True = 접힘)
 
-    def __init__(self, title, subtitle, kind="rtt", unit="ms", horizon=180, compact=False):
+    def __init__(self, title, subtitle, kind="rtt", unit="ms", horizon=180, compact=False, help_text=None):
         super().__init__(margins=(24, 20, 24, 16), spacing=6)
         self.kind, self.unit, self.horizon = kind, unit, horizon
         top = QHBoxLayout()
+        top.setSpacing(6)
         top.addWidget(label(title, "h3"))
+        self.info = InfoIcon(help_text) if help_text else None
+        if self.info:
+            top.addWidget(self.info)
         top.addStretch(1)
         self.badge = Badge()
         top.addWidget(self.badge)

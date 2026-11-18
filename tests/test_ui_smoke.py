@@ -147,6 +147,19 @@ def test_graph_fold_each_and_all_and_remembered(app, tmp_path):
         w.close()
 
 
+def test_every_metric_has_info_tooltip(app):
+    """판정 지표마다 제목 옆 ⓘ + 쉬운 설명 (마우스를 올리거나 누르면)."""
+    from netdiag.ui import text as T
+    from netdiag.ui.screens.diagnosis import CARDS, GRAPHS, DiagnosisScreen
+    d = DiagnosisScreen(CFG, None, None)
+    widgets = {**{m: d.graphs[m] for m, _ in GRAPHS}, **{m: d.cards[m] for m in CARDS}}
+    assert set(widgets) == set(T.METRIC_HELP)
+    for m, w in widgets.items():
+        assert w.info is not None and T.METRIC_HELP[m] in w.info.toolTip()
+        assert T.METRIC_HELP[m].endswith("요.")                       # '~해요' 체
+    d.close()
+
+
 def test_diagnosis_screen_renders_own_traffic_as_my_usage(app):
     eng, ctl, win = _window(app)
     base = {"gw_rtt_p90": {"median": 3, "p10": 2, "p90": 6}, "ext_rtt_p90": {"median": 33, "p10": 30, "p90": 48},

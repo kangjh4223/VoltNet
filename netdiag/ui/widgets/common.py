@@ -1,8 +1,8 @@
 """공통 위젯: 카드, 상단 헤더, 배지, 버튼, 잠깐 뜨는 알림."""
 from PySide6.QtCore import QPropertyAnimation, Qt, QTimer
 from PySide6.QtGui import QColor, QIcon, QPainter, QPainterPath, QPen
-from PySide6.QtWidgets import (QFrame, QGraphicsOpacityEffect, QHBoxLayout, QLabel, QPushButton, QVBoxLayout,
-                               QWidget)
+from PySide6.QtWidgets import (QFrame, QGraphicsOpacityEffect, QHBoxLayout, QLabel, QPushButton, QToolTip,
+                               QVBoxLayout, QWidget)
 
 from netdiag.ui import theme
 
@@ -158,6 +158,31 @@ class StatusIcon(QWidget):
         else:
             p.drawLine(int(s * 0.5), int(s * 0.45), int(s * 0.5), int(s * 0.7))
             p.drawPoint(int(s * 0.5), int(s * 0.31))
+
+
+class InfoIcon(StatusIcon):
+    """제목 옆 ⓘ: 마우스를 올리면 설명 툴팁, 눌러도 같은 설명 (터치스크린은 '올리기'가 없어서)."""
+
+    def __init__(self, text, size=16):
+        super().__init__("info", size, theme.FAINT)
+        self.text = text
+        self.setToolTip(self.tooltip_html())
+        self.setCursor(Qt.PointingHandCursor)
+
+    def tooltip_html(self):
+        # 서식 있는 글(<p>)이어야 Qt 가 긴 설명을 줄바꿈해서 보여 준다
+        return f"<p style='margin: 2px; line-height: 140%'>{self.text}</p>"
+
+    def enterEvent(self, e):
+        self.set_kind("info", theme.MUTED)
+        super().enterEvent(e)
+
+    def leaveEvent(self, e):
+        self.set_kind("info", theme.FAINT)
+        super().leaveEvent(e)
+
+    def mousePressEvent(self, e):
+        QToolTip.showText(e.globalPosition().toPoint(), self.tooltip_html(), self)
 
 
 class Header(Card):

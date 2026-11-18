@@ -76,11 +76,14 @@ class DiagnosisScreen(QWidget):
 
         grid = QGridLayout()
         grid.setSpacing(18)
+        H = T.METRIC_HELP
         self.graphs = {
-            "gw_rtt_p90": MetricGraph("공유기 RTT", "노트북 ↔ 공유기 · 1초 간격", "rtt", "ms"),
-            "ext_rtt_p90": MetricGraph("외부 RTT", "노트북 ↔ 8.8.8.8 · 1초 간격", "rtt", "ms"),
-            "rssi_med": MetricGraph("Wi-Fi 신호 세기", "netsh 신호(%) → dBm 환산 · 5초 간격", "signal", "dBm"),
-            "dns_med": MetricGraph("DNS 응답 시간", "시스템 DNS 서버 직접 질의 · 5초 간격", "dns", "ms"),
+            "gw_rtt_p90": MetricGraph("공유기 RTT", "노트북 ↔ 공유기 · 1초 간격", "rtt", "ms", help_text=H["gw_rtt_p90"]),
+            "ext_rtt_p90": MetricGraph("외부 RTT", "노트북 ↔ 8.8.8.8 · 1초 간격", "rtt", "ms", help_text=H["ext_rtt_p90"]),
+            "rssi_med": MetricGraph("Wi-Fi 신호 세기", "netsh 신호(%) → dBm 환산 · 5초 간격", "signal", "dBm",
+                                    help_text=H["rssi_med"]),
+            "dns_med": MetricGraph("DNS 응답 시간", "시스템 DNS 서버 직접 질의 · 5초 간격", "dns", "ms",
+                                   help_text=H["dns_med"]),
         }
         for i, (m, _) in enumerate(GRAPHS):
             grid.addWidget(self.graphs[m], i // 2, i % 2, Qt.AlignTop)   # 한쪽만 접혀도 위로 붙게
@@ -92,7 +95,7 @@ class DiagnosisScreen(QWidget):
         self.cards = {}
         for m in CARDS:
             g = PingStrip() if m.endswith("loss_pct") else Sparkline(floor=SPARK_FLOOR[m])
-            self.cards[m] = MetricCard(T.METRIC_VIEW[m]["title"], g)
+            self.cards[m] = MetricCard(T.METRIC_VIEW[m]["title"], g, T.METRIC_HELP[m])
             crow.addWidget(self.cards[m], 1)
         col.addLayout(crow)
         self.refs = {}
