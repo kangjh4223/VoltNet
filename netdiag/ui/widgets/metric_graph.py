@@ -1,13 +1,14 @@
-"""그래프 하나: 최근 3분 1초 값(파랑), 평소 범위 회색 띠, 평소 값 점선, 판정 변경 세로선, 손실 눈금."""
+"""그래프 하나: 최근 3분 1초 값(파랑), 평소 범위 회색 띠, 평소 값 점선, 판정 변경 세로선, 손실 눈금.
+오른쪽 위 ˄/˅ 로 그래프만 접는다 (제목·배지·숫자·설명 줄은 남음)."""
 import time
 
 import pyqtgraph as pg
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QColor, QFont
 from PySide6.QtWidgets import QHBoxLayout
 
 from netdiag.ui import theme
-from netdiag.ui.widgets.common import Badge, Card, label
+from netdiag.ui.widgets.common import Badge, Card, FoldButton, label
 
 pg.setConfigOptions(antialias=True, background=theme.CARD, foreground=theme.MUTED)
 TICKS = [[(-180, "-3분"), (-120, "-2분"), (-60, "-1분"), (0, "지금")]]
@@ -15,6 +16,8 @@ Y_RANGE = {"rtt": (0, 80), "dns": (0, 60), "signal": (-90, -30)}
 
 
 class MetricGraph(Card):
+    foldToggled = Signal(bool)          # 사용자가 ˄/˅ 를 눌렀을 때 (True = 접힘)
+
     def __init__(self, title, subtitle, kind="rtt", unit="ms", horizon=180, compact=False):
         super().__init__(margins=(24, 20, 24, 16), spacing=6)
         self.kind, self.unit, self.horizon = kind, unit, horizon
@@ -23,7 +26,11 @@ class MetricGraph(Card):
         top.addStretch(1)
         self.badge = Badge()
         top.addWidget(self.badge)
+        self.fold = FoldButton()
+        self.fold.clicked.connect(lambda: self.foldToggled.emit(not self.collapsed))
+        top.addWidget(self.fold)
         self.lay.addLayout(top)
+        self.collapsed = False
         self.subtitle = label(subtitle, "muted")
         self.lay.addWidget(self.subtitle)
         vrow = QHBoxLayout()
@@ -70,6 +77,12 @@ class MetricGraph(Card):
         self.mark_items = []
         self.lay.addWidget(self.plot)
         self._base = None
+
+    def set_collapsed(self, collapsed):
+        """그래프만 숨김 (측정값은 화면이 계속 모으므로 다시 펴면 지난 3분이 그대로 보인다)."""
+        self.collapsed = bool(collapsed)
+        self.plot.setVisible(not self.collapsed)
+        self.fold.set_open(not self.collapsed)
 
     def set_header(self, value_text, badge, sub):
         self.value.setText(value_text)

@@ -81,7 +81,9 @@ def pick_font(candidates=FONT_CANDIDATES):
 
 
 # 드롭다운 화살표 (스타일시트로는 삼각형을 그릴 수 없어서 그림 파일. 색은 MUTED)
-ARROW_DOWN = os.path.join(os.path.dirname(os.path.abspath(__file__)), "assets", "chevron_down.svg").replace("\\", "/")
+ASSETS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "assets")
+ARROW_DOWN = os.path.join(ASSETS, "chevron_down.svg").replace("\\", "/")
+ARROW_UP = os.path.join(ASSETS, "chevron_up.svg").replace("\\", "/")
 
 
 def stylesheet(font, mono):
@@ -114,6 +116,8 @@ def stylesheet(font, mono):
                           font-size: 22px; font-weight: 400; min-width: 32px; min-height: 32px; padding: 0 0 3px 0; }}
     QPushButton#remove:hover {{ background: {ORANGE_SOFT}; color: {ORANGE}; }}
     QPushButton#remove:disabled {{ color: {DISABLED}; }}
+    QPushButton#fold {{ background: transparent; border: none; border-radius: 8px; min-width: 30px; min-height: 26px; }}
+    QPushButton#fold:hover {{ background: {GREY_SOFT}; }}
     QPushButton#link {{ background: transparent; border: none; color: {MUTED}; text-decoration: underline;
                         padding: 0; text-align: left; }}
     QLineEdit {{ background: {GREY_SOFT}; color: {TEXT}; border: 1px solid {LINE}; border-radius: 10px; padding: 12px 14px; font-size: 16px; }}

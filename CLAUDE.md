@@ -170,7 +170,7 @@ netdiag/
     controller.py      Engine.events 를 0.2초마다 비워 Qt 신호로, 느린 명령은 백그라운드, 알림(toast)
     main_window.py     화면 전환, 확인 대화상자, 측정 중 닫기(확인 → stop → stopped 기다린 뒤 닫기)
     screens/           first_run(①) home(②) baseline_run(기준 측정 중) diagnosis(③)
-    widgets/           카드·배지·아이콘, 판정 배너, 구간 4칸, 그래프(pyqtgraph), 숫자 카드, 설명, 판정 기록
+    widgets/           카드·배지·아이콘, 판정 배너, 구간 4칸, 그래프(pyqtgraph, 접기), 숫자 카드(+작은 그래프), 설명, 판정 기록
     capture.py         --capture: 정해진 흐름을 자동으로 돌리며 화면 저장 (docs/screenshots)
   tools/report.py      보고서용 표: 1차/2차 나눠서 실시간·재생(개인/고정) 정확도, 시나리오별, 정상 오탐률, 혼동 행렬 → md + csv
                        (맨 위: 개인 vs 고정 결과가 갈린 곳. 2차인데 기준과 다른 Wi-Fi 세션은 제외, Wi-Fi 바뀜·시계 점프 표시)
@@ -393,6 +393,12 @@ LLM: 쓰지 않음 (설계 결정 1, 2026-11-18). 환경변수 `ANTHROPIC_API_KE
     색은 `ui/theme.py` 상수로만 (화면 코드에 색 코드 직접 쓰지 않기). 드롭다운 화살표는 `ui/assets/chevron_down.svg`.
     `styleHints().setColorScheme(Dark)` 로 Windows 제목 표시줄·기본 대화상자도 어둡게 (Qt 6.8+). `docs/screenshots` 다시 캡처,
     `docs/mockups` 는 밝은 설계 목업 그대로
+  - **그래프 접기 + 숫자 카드 작은 그래프** (2026-11-18): 큰 그래프 4개는 오른쪽 위 ˄/˅ 로 그래프만 접음(제목·배지·숫자·설명 줄은
+    남음), 범례 줄 오른쪽 '그래프 모두 접기/펴기'(작은 그래프 포함). 접힌 상태는 `QSettings`(netdiag/netdiag-ui)에 기억
+    (실제 실행만. 테스트·`--capture` 는 늘 펼침). 접혀도 측정값은 계속 모으고 그리기만 쉼.
+    숫자 카드 아래 `widgets/sparkline.py`: 지터 = 판정마다의 1분 값(카드 숫자와 같음), 배경 트래픽 = 1초 값, TCP = 5초 값,
+    점선은 카드 설명 줄과 같은 값(`VM.card_refs`: 지터 평소 p90, TCP 평소 중앙값, 트래픽 '많음 기준'). 판정 경계를 화면에서
+    다시 계산하지 않는다. 손실률 2개는 선 대신 최근 ping 60개 칸 띠(응답 하늘색, 손실 주황)
 - [ ] **config-v2 → 3차 실험** (2026-11-17 태그): `experiment --plan plans/home_congestion.json --phase 3 --baseline <같은 Wi-Fi 기준>`
       최소 1회. 보고서에는 2차(v1) 주 결과 + '기준값 하나 고친 v2 의 확인 실험'으로 따로
 - [x] **기준값 민감도 분석** (2026-11-17, `python -m netdiag sensitivity --watch 30` → `reports/sensitivity.md`):

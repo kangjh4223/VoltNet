@@ -8,7 +8,7 @@ from netdiag.analysis.rules import (CONGESTION, DISCONNECTED, DNS, ISP, NORMAL, 
                                     WEAK_SIGNAL, Verdict, diagnose)
 from netdiag.analysis.status import evaluate
 from netdiag.config import load_config
-from netdiag.models import NetworkInfo, PingResult, SlowSample
+from netdiag.models import NetworkInfo, PingResult, SlowSample, TrafficSample
 from netdiag.ui import text as T
 from netdiag.ui import viewmodel as VM
 
@@ -226,3 +226,32 @@ def test_signal_label_limits_come_from_thresholds():
     T.configure(c2)
     assert T.signal_label(75) == "보통"
     T.configure(cfg)
+
+
+def test_live_series_card_graphs():
+    """숫자 카드 작은 그래프: 트래픽(수신+송신 Mbps, 판정과 같은 계산), TCP(실패는 손실 점), 지터(판정마다 1분 값),
+    손실률 칸 띠(최근 ping 60개)."""
+    now = time.time()
+    ls = VM.LiveSeries(horizon=180)
+    items = [TrafficSample(now - 3, 1500, 500), TrafficSample(now - 2, None, None),
+             SlowSample(now - 2, tcp_ms=45.0, tcp_ok=True), SlowSample(now - 1, tcp_ok=False)]
+    items += [PingResult("gw", i, now - 70 + i, None if i % 10 == 0 else 5.0) for i in range(70)]
+    items.append(PingResult("ext", 1, now, None))
+    ls.feed(items)
+    ls.feed_window(now, {"gw_jitter": 1.5})
+    ls.feed_window(now, {"gw_jitter": None})                   # 값 없으면 건너뜀
+    assert ls.s["bg_mbps"].xy(now)[1] == [2.0]                 # (1500+500)/1000, 둘 다 None 이면 안 그림
+    assert ls.s["tcp_med"].xy(now)[1] == [45.0] and len(ls.s["tcp_med"].loss_x(now)) == 1
+    assert ls.s["gw_jitter"].xy(now)[1] == [1.5]
+    assert len(ls.pings["gw"]) == VM.PING_STRIP and ls.pings["gw"].count(False) == 6   # 최근 60개만
+    assert list(ls.pings["ext"]) == [False]
+    ls.clear()
+    assert not ls.pings["gw"] and not ls.s["bg_mbps"].points
+
+
+def test_card_refs_match_card_text():
+    cfg = load_config()
+    base = {"gw_jitter": {"median": 1.0, "p90": 4.0}, "tcp_med": {"median": 40.0, "p90": 60.0}}
+    refs = VM.card_refs(base, cfg)
+    assert refs == {"gw_jitter": 4.0, "tcp_med": 40.0, "bg_mbps": cfg["metrics"]["bg_mbps"]["bad"]["value"]}
+    assert VM.card_refs({}, cfg)["gw_jitter"] is None

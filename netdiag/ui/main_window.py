@@ -10,7 +10,7 @@ from netdiag.ui.widgets.common import Toast
 
 
 class MainWindow(QMainWindow):
-    def __init__(self, controller, sim_scenarios=None):
+    def __init__(self, controller, sim_scenarios=None, settings=None):
         super().__init__()
         self.ctl = controller
         self.engine = controller.engine
@@ -25,7 +25,7 @@ class MainWindow(QMainWindow):
         self.home = HomeScreen(dur)
         T.configure(controller.cfg)
         self.base_run = BaselineRunScreen(controller.cfg.get("rssi_source", "signal_pct"))
-        self.diag = DiagnosisScreen(controller.cfg, sim_scenarios)
+        self.diag = DiagnosisScreen(controller.cfg, sim_scenarios, settings)
         self.stack = QStackedWidget()
         for w in (self.first, self.home, self.base_run, self.diag):
             self.stack.addWidget(w)

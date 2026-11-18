@@ -1,6 +1,6 @@
 """공통 위젯: 카드, 상단 헤더, 배지, 버튼, 잠깐 뜨는 알림."""
 from PySide6.QtCore import QPropertyAnimation, Qt, QTimer
-from PySide6.QtGui import QColor, QPainter, QPainterPath, QPen
+from PySide6.QtGui import QColor, QIcon, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import (QFrame, QGraphicsOpacityEffect, QHBoxLayout, QLabel, QPushButton, QVBoxLayout,
                                QWidget)
 
@@ -21,6 +21,20 @@ def button(text, kind="primary"):
     b.setObjectName(kind)
     b.setCursor(Qt.PointingHandCursor)
     return b
+
+
+class FoldButton(QPushButton):
+    """그래프 접기/펴기 (˄ / ˅ 그림). 글꼴에 없는 기호를 피하려고 그림 파일을 쓴다."""
+
+    def __init__(self):
+        super().__init__()
+        self.setObjectName("fold")
+        self.setCursor(Qt.PointingHandCursor)
+        self.set_open(True)
+
+    def set_open(self, is_open):
+        self.setIcon(QIcon(theme.ARROW_UP if is_open else theme.ARROW_DOWN))
+        self.setToolTip("그래프 접기" if is_open else "그래프 펴기")
 
 
 def scroll_page(max_width=None):

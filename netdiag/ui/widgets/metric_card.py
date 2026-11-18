@@ -1,11 +1,11 @@
-"""숫자 카드 (공유기 지터, 손실률, 배경 트래픽, TCP 연결)."""
+"""숫자 카드 (공유기 지터, 손실률, 배경 트래픽, TCP 연결) + 아래에 작은 그래프(선 또는 ping 칸 띠)."""
 from PySide6.QtWidgets import QHBoxLayout
 
 from netdiag.ui.widgets.common import Badge, Card, label
 
 
 class MetricCard(Card):
-    def __init__(self, title):
+    def __init__(self, title, graph=None):
         super().__init__(margins=(20, 16, 20, 16), spacing=6)
         top = QHBoxLayout()
         self.title = label(title, "muted")
@@ -19,6 +19,15 @@ class MetricCard(Card):
         self.lay.addWidget(self.value)
         self.sub = label("", "muted", wrap=True)
         self.lay.addWidget(self.sub)
+        self.graph = graph                       # Sparkline 또는 PingStrip (접기 = 숨김)
+        if graph is not None:
+            self.lay.addSpacing(4)
+            self.lay.addWidget(graph)
+        self.lay.addStretch(1)
+
+    def set_graph_visible(self, visible):
+        if self.graph is not None:
+            self.graph.setVisible(visible)
 
     def set(self, card):
         self.title.setText(card["title"])

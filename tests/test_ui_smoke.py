@@ -122,6 +122,31 @@ def test_home_remove_button_hides_baseline_after_confirm(app, monkeypatch):
     win.close()
 
 
+def test_graph_fold_each_and_all_and_remembered(app, tmp_path):
+    from PySide6.QtCore import QSettings
+    from netdiag.ui.screens.diagnosis import FOLD_KEY, SMALL, DiagnosisScreen
+    settings = QSettings(str(tmp_path / "ui.ini"), QSettings.IniFormat)
+    d = DiagnosisScreen(CFG, None, settings)
+    d.show()
+    g = d.graphs["gw_rtt_p90"]
+    assert not g.collapsed and d.fold_all.text() == "그래프 모두 접기"
+    g.fold.click()                                                    # 하나만 접기
+    assert g.collapsed and g.plot.isHidden() and d.folded == {"gw_rtt_p90"}
+    assert settings.value(FOLD_KEY) == "gw_rtt_p90"
+    d.fold_all.click()                                                # 모두 접기 (작은 그래프 포함)
+    assert all(x.collapsed for x in d.graphs.values()) and SMALL in d.folded
+    assert all(c.graph.isHidden() for c in d.cards.values()) and d.fold_all.text() == "그래프 모두 펴기"
+    d2 = DiagnosisScreen(CFG, None, settings)                         # 다음 실행: 접힌 상태 기억
+    assert all(x.collapsed for x in d2.graphs.values()) and d2.fold_all.text() == "그래프 모두 펴기"
+    d.fold_all.click()                                                # 모두 펴기
+    assert not d.folded and not any(x.collapsed for x in d.graphs.values())
+    assert not any(c.graph.isHidden() for c in d.cards.values())
+    d3 = DiagnosisScreen(CFG, None, None)                             # 기억 안 함 (테스트·캡처): 늘 펼침
+    assert not d3.folded
+    for w in (d, d2, d3):
+        w.close()
+
+
 def test_diagnosis_screen_renders_own_traffic_as_my_usage(app):
     eng, ctl, win = _window(app)
     base = {"gw_rtt_p90": {"median": 3, "p10": 2, "p90": 6}, "ext_rtt_p90": {"median": 33, "p10": 30, "p90": 48},

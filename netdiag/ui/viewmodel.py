@@ -10,7 +10,7 @@ from netdiag.analysis.rules import (CONGESTION, DISCONNECTED, DNS, ISP, NORMAL, 
                                     WEAK_SIGNAL)
 from netdiag.analysis.stats import rssi_value
 from netdiag.config import measured_label
-from netdiag.models import PingResult, SlowSample
+from netdiag.models import PingResult, SlowSample, TrafficSample
 from netdiag.ui import text as T
 
 # ---------------------------------------------------------------- 구간 4칸
@@ -226,6 +226,15 @@ def cards(stats, status, baseline, cfg, availability=None):
     return out
 
 
+def card_refs(baseline, cfg):
+    """숫자 카드 작은 그래프의 점선: 카드 설명 줄과 같은 값 -> {지표: 값 또는 None}.
+    판정 경계를 화면에서 다시 계산하지 않는다 (판정은 analysis/ 만). 지터 = 평소 보통(p90), TCP = 평소(중앙값),
+    배경 트래픽 = '많음 기준'(thresholds.json bg_mbps.bad.value)."""
+    return {"gw_jitter": _base(baseline, "gw_jitter").get("p90"),
+            "tcp_med": _base(baseline, "tcp_med").get("median"),
+            "bg_mbps": cfg["metrics"]["bg_mbps"]["bad"]["value"]}
+
+
 # ---------------------------------------------------------------- 조치 전후 비교
 def snapshot(result):
     """조치 전후 비교에 쓸 결과 요약."""
@@ -322,12 +331,19 @@ class Series:
         self.losses.clear()
 
 
+PING_STRIP = 60     # 손실률 카드의 칸 띠: 최근 ping 개수 (1분 윈도우에 약 60개)
+
+
 class LiveSeries:
-    """tick 이벤트의 측정값 -> 그래프 4개 (공유기·외부 RTT 는 응답마다, 신호·DNS 는 5초마다)."""
+    """tick 이벤트의 측정값 -> 큰 그래프 4개 (공유기·외부 RTT 는 응답마다, 신호·DNS 는 5초마다)
+    + 숫자 카드의 작은 그래프 (배경 트래픽 1초, TCP 5초, 공유기 지터는 판정마다의 1분 값)
+    + 손실률 카드의 칸 띠 (최근 ping 60개의 응답/손실)."""
 
     def __init__(self, rssi_src="signal_pct", horizon=180):
         self.rssi_src = rssi_src
-        self.s = {m: Series(horizon) for m in ("gw_rtt_p90", "ext_rtt_p90", "rssi_med", "dns_med")}
+        self.s = {m: Series(horizon) for m in ("gw_rtt_p90", "ext_rtt_p90", "rssi_med", "dns_med",
+                                                "gw_jitter", "bg_mbps", "tcp_med")}
+        self.pings = {"gw": deque(maxlen=PING_STRIP), "ext": deque(maxlen=PING_STRIP)}   # True = 응답, False = 손실
         self.marks = deque()            # (시각, 판정) 판정 변경 세로선
         self.horizon = horizon
 
@@ -335,12 +351,25 @@ class LiveSeries:
         for x in items:
             if isinstance(x, PingResult):
                 self.s["gw_rtt_p90" if x.target == "gw" else "ext_rtt_p90"].add(x.ts, x.rtt_ms)
+                if x.target in self.pings:
+                    self.pings[x.target].append(x.rtt_ms is not None)
             elif isinstance(x, SlowSample):
                 r = rssi_value(x, self.rssi_src)
                 if r is not None:
                     self.s["rssi_med"].add(x.ts, r)
                 if x.dns_ok is not None:
                     self.s["dns_med"].add(x.ts, x.dns_ms if x.dns_ok else None)
+                if x.tcp_ok is not None:
+                    self.s["tcp_med"].add(x.ts, x.tcp_ms if x.tcp_ok else None)
+            elif isinstance(x, TrafficSample):
+                if x.rx_kbps is not None or x.tx_kbps is not None:      # 판정의 bg_mbps 와 같은 계산 (수신+송신)
+                    self.s["bg_mbps"].add(x.ts, ((x.rx_kbps or 0) + (x.tx_kbps or 0)) / 1000.0)
+
+    def feed_window(self, ts, stats):
+        """5초 판정마다: 공유기 지터는 1초 값이 들쭉날쭉해서, 카드 숫자와 같은 '최근 1분 값'의 흐름을 그린다."""
+        v = (stats or {}).get("gw_jitter")
+        if v is not None:
+            self.s["gw_jitter"].add(ts, v)
 
     def mark(self, ts, verdict):
         self.marks.append((ts, verdict))
@@ -353,4 +382,6 @@ class LiveSeries:
     def clear(self):
         for s in self.s.values():
             s.clear()
+        for d in self.pings.values():
+            d.clear()
         self.marks.clear()

@@ -1,7 +1,7 @@
 """③ 진단 화면: 판정 배너 + 구간 4칸, 그래프 4개, 숫자 카드 5개, 설명, 판정 기록."""
 import time
 
-from PySide6.QtCore import QTimer, Signal
+from PySide6.QtCore import Qt, QTimer, Signal
 from PySide6.QtWidgets import QComboBox, QGridLayout, QHBoxLayout, QVBoxLayout, QWidget
 
 from netdiag.analysis.rules import NORMAL, WARMUP
@@ -14,11 +14,16 @@ from netdiag.ui.widgets.common import Header, button, label, scroll_page
 from netdiag.ui.widgets.explanation import ExplanationPanel
 from netdiag.ui.widgets.metric_card import MetricCard
 from netdiag.ui.widgets.metric_graph import MetricGraph
+from netdiag.ui.widgets.sparkline import PingStrip, Sparkline
 from netdiag.ui.widgets.timeline import Timeline
 from netdiag.ui.widgets.verdict_banner import VerdictBanner
 
 DEFAULT_ITEM = "일반 기준값 (정확도 낮음)"
 GRAPHS = (("gw_rtt_p90", "rtt"), ("ext_rtt_p90", "rtt"), ("rssi_med", "signal"), ("dns_med", "dns"))
+CARDS = ("gw_jitter", "gw_loss_pct", "ext_loss_pct", "bg_mbps", "tcp_med")
+SPARK_FLOOR = {"gw_jitter": 5.0, "bg_mbps": 4.0, "tcp_med": 60.0}     # 작은 그래프 세로 범위 최소값 (평온할 때 납작하게)
+SMALL = "small"                     # 접힘 상태 이름: 숫자 카드의 작은 그래프 전체
+FOLD_KEY = "diagnosis/collapsed"    # QSettings: 접어 둔 그래프 (다음 실행에도 기억)
 
 
 class DiagnosisScreen(QWidget):
@@ -28,7 +33,7 @@ class DiagnosisScreen(QWidget):
     discomfort = Signal()
     simScenario = Signal(str)
 
-    def __init__(self, cfg, sim_scenarios=None):
+    def __init__(self, cfg, sim_scenarios=None, settings=None):
         super().__init__()
         self.cfg = cfg
         self.window_sec = cfg["window_sec"]
@@ -58,10 +63,16 @@ class DiagnosisScreen(QWidget):
 
         self.banner = VerdictBanner()
         col.addWidget(self.banner)
-        col.addWidget(label(f"<span style='color:{theme.BLUE}'>━</span> 현재 값 (1초) &nbsp;&nbsp; "
-                            f"<span style='color:{theme.BAND}'>■</span> 평소 범위 &nbsp;&nbsp; "
-                            f"<span style='color:{theme.FAINT}'>- - -</span> 평소 값 &nbsp;&nbsp; "
-                            f"<span style='color:{theme.ORANGE}'>┃</span> 패킷 손실 · 판정 변경", "muted", rich=True))
+        legend = QHBoxLayout()
+        legend.addWidget(label(f"<span style='color:{theme.BLUE}'>━</span> 현재 값 (1초) &nbsp;&nbsp; "
+                               f"<span style='color:{theme.BAND}'>■</span> 평소 범위 &nbsp;&nbsp; "
+                               f"<span style='color:{theme.FAINT}'>- - -</span> 평소 값 &nbsp;&nbsp; "
+                               f"<span style='color:{theme.ORANGE}'>┃</span> 패킷 손실 · 판정 변경", "muted", rich=True))
+        legend.addStretch(1)
+        self.fold_all = button("그래프 모두 접기", "link")
+        self.fold_all.clicked.connect(self._toggle_all)
+        legend.addWidget(self.fold_all)
+        col.addLayout(legend)
 
         grid = QGridLayout()
         grid.setSpacing(18)
@@ -72,16 +83,23 @@ class DiagnosisScreen(QWidget):
             "dns_med": MetricGraph("DNS 응답 시간", "시스템 DNS 서버 직접 질의 · 5초 간격", "dns", "ms"),
         }
         for i, (m, _) in enumerate(GRAPHS):
-            grid.addWidget(self.graphs[m], i // 2, i % 2)
+            grid.addWidget(self.graphs[m], i // 2, i % 2, Qt.AlignTop)   # 한쪽만 접혀도 위로 붙게
+            self.graphs[m].foldToggled.connect(lambda c, m=m: self._set_folded({m}, c))
         col.addLayout(grid)
 
         crow = QHBoxLayout()
         crow.setSpacing(14)
         self.cards = {}
-        for m in ("gw_jitter", "gw_loss_pct", "ext_loss_pct", "bg_mbps", "tcp_med"):
-            self.cards[m] = MetricCard(T.METRIC_VIEW[m]["title"])
+        for m in CARDS:
+            g = PingStrip() if m.endswith("loss_pct") else Sparkline(floor=SPARK_FLOOR[m])
+            self.cards[m] = MetricCard(T.METRIC_VIEW[m]["title"], g)
             crow.addWidget(self.cards[m], 1)
         col.addLayout(crow)
+        self.refs = {}
+        self.settings = settings
+        self.folded = set()
+        saved = settings.value(FOLD_KEY, "") if settings is not None else ""
+        self._set_folded({k for k in str(saved or "").split(",") if k}, True, save=False)
 
         brow = QHBoxLayout()
         brow.setSpacing(18)
@@ -119,6 +137,7 @@ class DiagnosisScreen(QWidget):
         base = (info or {}).get("baseline_stats") or {}
         for m, _ in GRAPHS:
             self.graphs[m].set_baseline(base.get(m))
+        self.refs = VM.card_refs(base, self.cfg)
         self.explain.reset()
         self.explain.set_compare(None)
         self.explain.btn_recheck.setEnabled(True)
@@ -160,6 +179,7 @@ class DiagnosisScreen(QWidget):
             self._render_graphs()
         elif t == "window":
             self.result = d["result"]
+            self.series.feed_window(self.result.ts, self.result.stats)
             self._render(self.result)
             if self.before and self.result.changed and self.result.verdict != WARMUP:
                 self.explain.set_compare(VM.before_after(self.before, VM.snapshot(self.result)))
@@ -221,6 +241,38 @@ class DiagnosisScreen(QWidget):
         now = time.time()
         marks = self.series.marks_x(now)
         for m, _ in GRAPHS:
+            if m in self.folded:                 # 접힌 그래프는 그리기만 쉼 (측정값은 계속 모음)
+                continue
             s = self.series.s[m]
             xs, ys = s.xy(now)
             self.graphs[m].update_data(xs, ys, s.loss_x(now), marks, now)
+        if SMALL in self.folded:
+            return
+        for m in CARDS:
+            g = self.cards[m].graph
+            if m.endswith("loss_pct"):
+                g.set_data(self.series.pings["gw" if m.startswith("gw") else "ext"])
+            else:
+                s = self.series.s[m]
+                xs, ys = s.xy(now)
+                g.set_data(xs, ys, s.loss_x(now), self.refs.get(m))
+
+    # ------------------------------------------------------------------ 그래프 접기
+    def _set_folded(self, keys, collapsed, save=True):
+        """keys: 큰 그래프 지표 이름들 또는 SMALL(숫자 카드의 작은 그래프 전체)."""
+        keys = {k for k in keys if k in self.graphs or k == SMALL}
+        self.folded = (self.folded | keys) if collapsed else (self.folded - keys)
+        for m in keys & set(self.graphs):
+            self.graphs[m].set_collapsed(collapsed)
+        if SMALL in keys:
+            for c in self.cards.values():
+                c.set_graph_visible(not collapsed)
+        self.fold_all.setText("그래프 모두 펴기" if self.folded >= set(self.graphs) | {SMALL} else "그래프 모두 접기")
+        if save and self.settings is not None:
+            self.settings.setValue(FOLD_KEY, ",".join(sorted(self.folded)))
+        if not collapsed:
+            self._render_graphs()                # 다시 펴면 지난 3분을 바로 그림
+
+    def _toggle_all(self):
+        everything = set(self.graphs) | {SMALL}
+        self._set_folded(everything, not self.folded >= everything)

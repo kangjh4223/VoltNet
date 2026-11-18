@@ -25,15 +25,20 @@ def make_app():
     return app
 
 
-def build(engine, cfg, sim=False, baseline_sec=None):
+def build(engine, cfg, sim=False, baseline_sec=None, settings=None):
+    """settings: 화면 설정(그래프 접힘 등)을 기억할 QSettings. None 이면 기억 안 함 (테스트·캡처)."""
     ctl = AppController(engine, cfg, sim=sim, baseline_sec=baseline_sec)
-    win = MainWindow(ctl, sim_scenarios=SIM_SCENARIOS if sim else None)
+    win = MainWindow(ctl, sim_scenarios=SIM_SCENARIOS if sim else None, settings=settings)
     return ctl, win
 
 
 def run(engine, cfg, sim=False, baseline_sec=None, capture=None):
     app = make_app()
-    ctl, win = build(engine, cfg, sim, baseline_sec)
+    settings = None
+    if not capture:                          # 캡처는 늘 같은 화면(전부 펼침)이어야 해서 기억한 상태를 안 씀
+        from PySide6.QtCore import QSettings
+        settings = QSettings("netdiag", "netdiag-ui")
+    ctl, win = build(engine, cfg, sim, baseline_sec, settings)
     win.show()
     flow = None
     if capture:
