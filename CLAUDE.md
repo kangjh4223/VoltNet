@@ -415,6 +415,7 @@ LLM: 쓰지 않음 (설계 결정 1, 2026-11-18). 환경변수 `ANTHROPIC_API_KE
     (`theme.SPAN_ALPHA` 0.14, 빨강 아님: 파랑/주황 원칙). 문제→다른 문제는 이어지고, 아직 문제면 '지금'까지
     (`LiveSeries.verdict`/`spans_x`). 판정은 전체 하나라 모든 그래프에 같은 구간 (지표별 나쁨 구간이 아님,
     어느 지표가 나빴는지는 배지·선). 범례 '■ 문제 판정 구간'. 손실률 칸 띠는 시간 축이 아니라 안 칠함
+    판정 변경 라벨은 겹치면 최근 것만 (세로선은 모두 남음, 지난 판정은 '판정 기록'에)
 - [ ] **config-v2 → 3차 실험** (2026-11-17 태그): `experiment --plan plans/home_congestion.json --phase 3 --baseline <같은 Wi-Fi 기준>`
       최소 1회. 보고서에는 2차(v1) 주 결과 + '기준값 하나 고친 v2 의 확인 실험'으로 따로
 - [x] **기준값 민감도 분석** (2026-11-17, `python -m netdiag sensitivity --watch 30` → `reports/sensitivity.md`):

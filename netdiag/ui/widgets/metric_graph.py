@@ -5,7 +5,7 @@ import time
 
 import pyqtgraph as pg
 from PySide6.QtCore import Qt, Signal
-from PySide6.QtGui import QColor, QFont
+from PySide6.QtGui import QColor, QFont, QFontMetricsF
 from PySide6.QtWidgets import QHBoxLayout
 
 from netdiag.ui import theme
@@ -135,14 +135,24 @@ class MetricGraph(Card):
             pi.removeItem(it)
         self.mark_items = []
         now = now or time.time()
-        for x, verdict in marks:
+        font = QFont("", 8)
+        fm = QFontMetricsF(font)
+        # 라벨 폭을 초 단위로 바꾸는 비율 (그래프 가로 = horizon + 양 끝 여유 8초)
+        sec_per_px = (self.horizon + 8) / max(1.0, pi.getViewBox().width())
+        placed = []                              # 이미 놓은 라벨의 [시작, 끝] (초)
+        for x, verdict in sorted(marks, key=lambda m: m[0], reverse=True):     # 최근 것부터
             ln = pg.InfiniteLine(pos=x, angle=90, pen=pg.mkPen(theme.ORANGE, width=2))
             pi.addItem(ln)
             self.mark_items.append(ln)
+            text = f"{verdict} {time.strftime('%H:%M:%S', time.localtime(now + x))}"
             right = x > -self.horizon * 0.3          # 오른쪽 끝 근처면 선의 왼쪽에 라벨
-            txt = pg.TextItem(f"{verdict} {time.strftime('%H:%M:%S', time.localtime(now + x))}",
-                              color=theme.ORANGE, anchor=(1, 0) if right else (0, 0))
-            txt.setFont(QFont("", 8))
+            tw = (fm.horizontalAdvance(text) + 12) * sec_per_px
+            span = (x - 1 - tw, x - 1) if right else (x + 1, x + 1 + tw)
+            if any(span[0] < b and a < span[1] for a, b in placed):
+                continue                         # 겹치면 오래된 라벨은 생략 (세로선·구간은 남고, 내용은 '판정 기록'에)
+            placed.append(span)
+            txt = pg.TextItem(text, color=theme.ORANGE, anchor=(1, 0) if right else (0, 0))
+            txt.setFont(font)
             txt.setPos(x - 1 if right else x + 1, hi)
             pi.addItem(txt)
             self.mark_items.append(txt)
