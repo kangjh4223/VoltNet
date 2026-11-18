@@ -231,6 +231,9 @@ python -m netdiag wifi-probe --probe-iface "Wi-Fi 2" -v   # (실험) 외장 어�
                                                    # 재는 동안 외장 메트릭을 500 으로 (elevate.MetricGuard: UAC 요청 →
                                                    # 숨은 PowerShell 도우미가 원래 값 저장·변경, 이 프로그램이 끝나면(강제 종료 포함) 원래대로.
                                                    # --no-metric-guard). wifi-switch --probe-iface 는 외장으로 재고 내장을 갈아탐
+python -m netdiag wifi-bench [--rounds 3] [--gap 0]   # (실험) 짧은 측정 신뢰도: 네트워크마다 긴 측정(30+10초) 한 번에서 앞부분을
+                                                   # 잘라 짧은 측정(3+2 ~ 20+10초)과 비교 (bench.py). 점수차·1등 일치·지표별 오차·
+                                                   # 라운드 간 범위 → reports/experimental/bench-*.json. --analyze FILE 로 다시 분석
 
 # 시뮬레이션 (어느 OS 든)
 python -m netdiag baseline --name 테스트 --sim
