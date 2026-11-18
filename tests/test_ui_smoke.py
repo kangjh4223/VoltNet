@@ -161,6 +161,28 @@ def test_every_metric_has_info_tooltip(app):
     d.close()
 
 
+def test_home_table_shows_five_then_more(app):
+    from netdiag.models import NetworkInfo
+    eng, ctl, win = _window(app)
+    h = win.home
+    now = time.time()
+    ov = [{"name": f"기준 {i}", "ssid": "Home" if i == 7 else "Other", "measured_at": now - i * 3600,
+           "time_slot": "오후", "stats": {}} for i in range(8)]
+    match = {"baseline": {"name": "기준 7", "measured_at": (now - 7 * 3600) * 1000, "time_slot": "오후"}, "exact": True}
+    h.refresh(ov, match, NetworkInfo(ssid="Home"), None, None)
+    assert len(h.remove_btns) == 5 and h.more.isVisibleTo(h) and h.more.text() == "더 보기 (3개)"
+    assert h.combo.count() == 8                                          # 드롭다운은 전부
+    h.more.click()
+    assert len(h.remove_btns) == 8 and h.more.text() == "접기"
+    h.refresh(ov, match, NetworkInfo(ssid="Home"), None, None)           # 새로 그려도 펼친 상태 유지
+    assert len(h.remove_btns) == 8
+    h.more.click()
+    assert len(h.remove_btns) == 5
+    h.refresh(ov[:3], match, NetworkInfo(ssid="Home"), None, None)       # 5개 이하면 링크 없음
+    assert len(h.remove_btns) == 3 and not h.more.isVisibleTo(h)
+    win.close()
+
+
 def test_diagnosis_screen_renders_own_traffic_as_my_usage(app):
     eng, ctl, win = _window(app)
     base = {"gw_rtt_p90": {"median": 3, "p10": 2, "p90": 6}, "ext_rtt_p90": {"median": 33, "p10": 30, "p90": 48},

@@ -87,6 +87,11 @@ class HomeScreen(QWidget):
         self.grid.setHorizontalSpacing(0)
         self.grid.setVerticalSpacing(0)
         table.lay.addWidget(self.grid_box)
+        self.rows, self.expanded = [], False      # 기준이 많으면 최근 5개만 + '더 보기'
+        self.more = button("", "link")
+        self.more.clicked.connect(self._toggle_more)
+        self.more.hide()
+        table.lay.addWidget(self.more)
         col.addWidget(table)
         self.recent = label("", "muted")
         col.addWidget(self.recent)
@@ -123,7 +128,8 @@ class HomeScreen(QWidget):
             self.diag_desc.setText("인터넷이 느리거나 끊긴다고 느껴질 때 눌러 주세요. 이 네트워크의 기준이 없어서 "
                                    "<b>일반 기준값</b>과 비교해요 (정확도가 낮아요).")
         self._fill_combo(VM.baseline_choices(overview, self.match_name, info.ssid if info else None))
-        self._fill_table(VM.baseline_rows(overview, self.match_name))
+        self.rows = VM.baseline_rows(overview, self.match_name)
+        self._fill_table()
         if recent:
             self.recent.setText(f"최근 진단: {T.stamp(recent['started_at'])} · {recent['place'] or '-'} · "
                                 f"{recent['verdict'] or '판정 없음'}")
@@ -150,7 +156,17 @@ class HomeScreen(QWidget):
                                f"어느 구간이 문제인지 알려드려요." if name else
                                "인터넷이 느리거나 끊긴다고 느껴질 때 눌러 주세요. <b>일반 기준값</b>과 비교해요 (정확도가 낮아요).")
 
-    def _fill_table(self, rows):
+    def _toggle_more(self):
+        self.expanded = not self.expanded
+        self._fill_table()
+
+    def _fill_table(self):
+        rows, rest = VM.limit_rows(self.rows, expanded=self.expanded)
+        if rest:
+            self.more.setText(f"더 보기 ({rest}개)")
+        elif self.expanded and len(self.rows) > VM.HOME_ROWS:
+            self.more.setText("접기")
+        self.more.setVisible(len(self.rows) > VM.HOME_ROWS)
         while self.grid.count():
             w = self.grid.takeAt(0).widget()
             if w:

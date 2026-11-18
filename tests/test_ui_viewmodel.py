@@ -275,3 +275,16 @@ def test_problem_spans():
     assert ls2.spans_x(now) == []            # 판정 중·정상은 칠하지 않음
     ls.clear()
     assert ls.spans_x(now) == []
+
+
+def test_limit_rows_keeps_current():
+    rows = [{"name": f"b{i}", "current": i == 6} for i in range(8)]       # 최근 순, '현재 위치'는 7번째
+    shown, rest = VM.limit_rows(rows, 5)
+    assert [r["name"] for r in shown] == ["b0", "b1", "b2", "b3", "b6"] and rest == 3
+    shown, rest = VM.limit_rows(rows, 5, expanded=True)
+    assert len(shown) == 8 and rest == 0
+    shown, rest = VM.limit_rows(rows[:5], 5)                            # 5개 이하는 그대로
+    assert len(shown) == 5 and rest == 0
+    rows[6]["current"] = False
+    rows[1]["current"] = True                                           # 이미 위 5개 안이면 그대로
+    assert [r["name"] for r in VM.limit_rows(rows, 5)[0]] == ["b0", "b1", "b2", "b3", "b4"]

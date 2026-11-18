@@ -275,6 +275,21 @@ def baseline_rows(overview, current_name=None):
     return rows
 
 
+HOME_ROWS = 5      # 시작 화면 '저장된 기준' 표에 처음 보이는 줄 수 (나머지는 '더 보기')
+
+
+def limit_rows(rows, limit=HOME_ROWS, expanded=False):
+    """-> (보일 줄, 접힌 줄 수). 최근 측정 limit 개만 보이되, '현재 위치' 기준은 오래됐어도 항상 보이게
+    (limit 번째 자리에 넣음). expanded 거나 limit 개 이하면 전부."""
+    if expanded or len(rows) <= limit:
+        return list(rows), 0
+    shown = list(rows[:limit])
+    cur = next((r for r in rows if r.get("current")), None)
+    if cur is not None and cur not in shown:
+        shown = shown[:limit - 1] + [cur]
+    return shown, len(rows) - len(shown)
+
+
 def baseline_choices(overview, auto_name=None, ssid=None):
     """시작 화면 '비교 기준' 드롭다운: [(표시 문구, 기준 이름 또는 None)].
     같은 Wi-Fi 기준 먼저 (자동으로 고른 것에 '자동' 표시), 다른 Wi-Fi 기준은 뒤에 '다른 Wi-Fi' 표시.
