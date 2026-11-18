@@ -411,6 +411,10 @@ LLM: 쓰지 않음 (설계 결정 1, 2026-11-18). 환경변수 `ANTHROPIC_API_KE
     (화면 제목·창 제목·CLI 도움말·README·이 문서). 앱 아이콘은 심박선 → 청록 둥근 사각형 안 흰 Wi-Fi 부채꼴
     (`common.paint_app_icon`, 직접 그림). 같은 그림을 창·작업 표시줄 아이콘으로도 (`app_icon()`, AppUserModelID 'netdiag.ui').
     `docs/mockups/` 와 `docs/architecture.svg`(사용자 파일)에는 예전 이름·아이콘이 남아 있음
+  - **문제 판정 구간** (2026-11-18): 확정 판정이 문제(정상·판정 중 말고)인 기간을 큰 그래프·작은 그래프 배경에 옅은 주황
+    (`theme.SPAN_ALPHA` 0.14, 빨강 아님: 파랑/주황 원칙). 문제→다른 문제는 이어지고, 아직 문제면 '지금'까지
+    (`LiveSeries.verdict`/`spans_x`). 판정은 전체 하나라 모든 그래프에 같은 구간 (지표별 나쁨 구간이 아님,
+    어느 지표가 나빴는지는 배지·선). 범례 '■ 문제 판정 구간'. 손실률 칸 띠는 시간 축이 아니라 안 칠함
 - [ ] **config-v2 → 3차 실험** (2026-11-17 태그): `experiment --plan plans/home_congestion.json --phase 3 --baseline <같은 Wi-Fi 기준>`
       최소 1회. 보고서에는 2차(v1) 주 결과 + '기준값 하나 고친 v2 의 확인 실험'으로 따로
 - [x] **기준값 민감도 분석** (2026-11-17, `python -m netdiag sensitivity --watch 30` → `reports/sensitivity.md`):

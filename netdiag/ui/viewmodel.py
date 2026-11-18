@@ -345,6 +345,7 @@ class LiveSeries:
                                                 "gw_jitter", "bg_mbps", "tcp_med")}
         self.pings = {"gw": deque(maxlen=PING_STRIP), "ext": deque(maxlen=PING_STRIP)}   # True = 응답, False = 손실
         self.marks = deque()            # (시각, 판정) 판정 변경 세로선
+        self.changes = deque()          # (시각, 문제인지) 확정 판정이 바뀐 시각 -> 문제 판정 구간
         self.horizon = horizon
 
     def feed(self, items):
@@ -379,9 +380,31 @@ class LiveSeries:
             self.marks.popleft()
         return [(t - now, v) for t, v in self.marks]
 
+    def verdict(self, ts, verdict):
+        """확정 판정이 바뀔 때마다. '정상'(신호 경고 포함)·'판정 중'이 아니면 문제."""
+        self.changes.append((ts, verdict not in (NORMAL, WARMUP)))
+
+    def spans_x(self, now):
+        """문제 판정 구간 [(시작, 끝)] (지금 기준 초, -horizon..0). 문제에서 다른 문제로 바뀌면 이어지고,
+        아직 문제면 '지금'(0)까지. 그래프 왼쪽 끝 이전에 시작한 구간은 왼쪽 끝부터."""
+        lo = now - self.horizon
+        while len(self.changes) > 1 and self.changes[1][0] <= lo:   # 왼쪽 끝 직전 상태 하나는 남김
+            self.changes.popleft()
+        spans, start = [], None
+        for t, problem in self.changes:
+            if problem and start is None:
+                start = t
+            elif not problem and start is not None:
+                spans.append((start, t))
+                start = None
+        if start is not None:
+            spans.append((start, now))
+        return [(max(a, lo) - now, b - now) for a, b in spans if b > lo]
+
     def clear(self):
         for s in self.s.values():
             s.clear()
         for d in self.pings.values():
             d.clear()
         self.marks.clear()
+        self.changes.clear()

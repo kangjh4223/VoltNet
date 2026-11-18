@@ -79,7 +79,8 @@ class DiagnosisScreen(QWidget):
         legend.addWidget(label(f"<span style='color:{theme.BLUE}'>━</span> 현재 값 (1초) &nbsp;&nbsp; "
                                f"<span style='color:{theme.BAND}'>■</span> 평소 범위 &nbsp;&nbsp; "
                                f"<span style='color:{theme.FAINT}'>- - -</span> 평소 값 &nbsp;&nbsp; "
-                               f"<span style='color:{theme.ORANGE}'>┃</span> 패킷 손실 · 판정 변경", "muted", rich=True))
+                               f"<span style='color:{theme.ORANGE}'>┃</span> 패킷 손실 · 판정 변경 &nbsp;&nbsp; "
+                               f"<span style='color:{theme.blend(theme.ORANGE, theme.BG, 0.45)}'>■</span> 문제 판정 구간", "muted", rich=True))
         legend.addStretch(1)
         self.fold_all = button("그래프 모두 접기", "link")
         self.fold_all.clicked.connect(self._toggle_all)
@@ -195,6 +196,7 @@ class DiagnosisScreen(QWidget):
             first = r.previous is None
             if not (first and r.verdict == NORMAL):
                 self.series.mark(r.ts, VM.mark_label(r.verdict))
+            self.series.verdict(r.ts, r.verdict)
             sub = "첫 판정 (평소와 비교할 측정값을 모은 뒤)" if first else (f"확신도 {r.confidence}" if r.confidence else "")
             self.timeline.add(r.verdict, sub, problem=r.verdict != NORMAL, ts=r.ts)
             if r.verdict == NORMAL:
@@ -246,12 +248,13 @@ class DiagnosisScreen(QWidget):
     def _render_graphs(self):
         now = time.time()
         marks = self.series.marks_x(now)
+        spans = self.series.spans_x(now)
         for m, _ in GRAPHS:
             if m in self.folded:                 # 접힌 그래프는 그리기만 쉼 (측정값은 계속 모음)
                 continue
             s = self.series.s[m]
             xs, ys = s.xy(now)
-            self.graphs[m].update_data(xs, ys, s.loss_x(now), marks, now)
+            self.graphs[m].update_data(xs, ys, s.loss_x(now), marks, now, spans)
         if SMALL in self.folded:
             return
         for m in CARDS:
@@ -261,7 +264,7 @@ class DiagnosisScreen(QWidget):
             else:
                 s = self.series.s[m]
                 xs, ys = s.xy(now)
-                g.set_data(xs, ys, s.loss_x(now), self.refs.get(m))
+                g.set_data(xs, ys, s.loss_x(now), self.refs.get(m), spans)
 
     # ------------------------------------------------------------------ 그래프 접기
     def _set_folded(self, keys, collapsed, save=True):

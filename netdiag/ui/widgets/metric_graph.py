@@ -1,4 +1,5 @@
-"""그래프 하나: 최근 3분 1초 값(파랑), 평소 범위 회색 띠, 평소 값 점선, 판정 변경 세로선, 손실 눈금.
+"""그래프 하나: 최근 3분 1초 값(파랑), 평소 범위 띠, 평소 값 점선, 판정 변경 세로선, 손실 눈금,
+문제 판정 구간(옅은 주황 배경).
 오른쪽 위 ˄/˅ 로 그래프만 접는다 (제목·배지·숫자·설명 줄은 남음)."""
 import time
 
@@ -79,6 +80,7 @@ class MetricGraph(Card):
         self.loss = pg.ScatterPlotItem(symbol="s", size=4, brush=pg.mkBrush(theme.ORANGE), pen=pg.mkPen(None))
         pi.addItem(self.loss)
         self.mark_items = []
+        self.span_items = []
         self.lay.addWidget(self.plot)
         self._base = None
 
@@ -107,8 +109,19 @@ class MetricGraph(Card):
         else:
             self.median.hide()
 
-    def update_data(self, xs, ys, loss_x=(), marks=(), now=None):
+    def update_data(self, xs, ys, loss_x=(), marks=(), now=None, spans=()):
         pi = self.plot.getPlotItem()
+        for it in self.span_items:
+            pi.removeItem(it)
+        self.span_items = []
+        fill = QColor(theme.ORANGE)
+        fill.setAlphaF(theme.SPAN_ALPHA)
+        for a, b in spans:                        # 문제 판정 구간: 평소 범위 띠보다 뒤에 깔림
+            it = pg.LinearRegionItem(values=(a, b), orientation="vertical", movable=False,
+                                     brush=pg.mkBrush(fill), pen=pg.mkPen(None))
+            it.setZValue(-20)
+            pi.addItem(it)
+            self.span_items.append(it)
         self.curve.setData(xs, ys)
         lo, hi = Y_RANGE.get(self.kind, (0, 80))
         if self.kind != "signal":

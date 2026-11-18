@@ -255,3 +255,23 @@ def test_card_refs_match_card_text():
     refs = VM.card_refs(base, cfg)
     assert refs == {"gw_jitter": 4.0, "tcp_med": 40.0, "bg_mbps": cfg["metrics"]["bg_mbps"]["bad"]["value"]}
     assert VM.card_refs({}, cfg)["gw_jitter"] is None
+
+
+def test_problem_spans():
+    """문제 판정 구간: 정상→문제 시작, 문제→다른 문제는 이어짐, 문제→정상 끝, 아직 문제면 지금까지, 왼쪽 끝에서 자름."""
+    now = 1000.0
+    ls = VM.LiveSeries(horizon=180)
+    ls.verdict(700, NORMAL)                  # 왼쪽 끝(820) 전부터 정상
+    ls.verdict(800, ISP)                     # 왼쪽 끝 전에 시작한 문제
+    ls.verdict(850, CONGESTION)              # 문제 → 다른 문제: 이어짐
+    ls.verdict(900, NORMAL)
+    ls.verdict(950, NORMAL)                  # 정상 → 정상 (신호 경고 등): 구간 없음
+    ls.verdict(970, OWN_TRAFFIC)             # 아직 문제: 지금까지
+    assert ls.spans_x(now) == [(-180, -100), (-30, 0)]
+    assert len(ls.changes) == 5              # 왼쪽 끝 직전 상태 하나(800)만 남기고 버림
+    ls2 = VM.LiveSeries(horizon=180)
+    ls2.verdict(990, WARMUP)
+    ls2.verdict(995, NORMAL)
+    assert ls2.spans_x(now) == []            # 판정 중·정상은 칠하지 않음
+    ls.clear()
+    assert ls.spans_x(now) == []

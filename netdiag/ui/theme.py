@@ -14,6 +14,7 @@ BLUE = "#38C6F4"          # 정상·현재 값 (어두운 배경에서 보이게
 BLUE_SOFT = "#13284A"
 BLUE_LINE = "#1F5E86"
 ORANGE = "#FF9B5E"        # 문제
+SPAN_ALPHA = 0.14         # 그래프의 '문제 판정 구간' = ORANGE 를 이만큼만 (옅게 깔아서 선이 잘 보이게)
 ORANGE_SOFT = "#3B1F2E"
 ORANGE_LINE = "#8A4A3C"
 GREY_SOFT = "#241B40"     # 배지·안내 상자 배경
@@ -25,6 +26,13 @@ DARK = ACCENT             # 예전 이름 (밝은 테마에서 '검정 버튼'�
 
 FONT_CANDIDATES = ("Pretendard", "Pretendard Variable", "Malgun Gothic", "Apple SD Gothic Neo", "Noto Sans KR")
 MONO_CANDIDATES = ("Cascadia Mono", "Consolas", "D2Coding", "Menlo", "monospace")
+
+def blend(fg, bg, alpha):
+    """fg 를 bg 위에 alpha 만큼 겹친 색 (서식 글처럼 투명도를 못 쓰는 곳용)."""
+    f = [int(fg[i:i + 2], 16) for i in (1, 3, 5)]
+    b = [int(bg[i:i + 2], 16) for i in (1, 3, 5)]
+    return "#" + "".join(f"{round(x * alpha + y * (1 - alpha)):02X}" for x, y in zip(f, b))
+
 
 # 배지·구간 색 (tone -> (글자, 배경, 테두리))
 TONES = {

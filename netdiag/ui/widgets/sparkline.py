@@ -13,12 +13,12 @@ class Sparkline(QWidget):
     def __init__(self, horizon=180, floor=1.0, height=44):
         super().__init__()
         self.horizon, self.floor = horizon, floor      # floor: 값이 아주 작아도 세로 범위가 너무 좁아지지 않게
-        self.xs, self.ys, self.fails, self.ref = [], [], [], None
+        self.xs, self.ys, self.fails, self.ref, self.spans = [], [], [], None, []
         self.setFixedHeight(height)
         self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
 
-    def set_data(self, xs, ys, fails=(), ref=None):
-        self.xs, self.ys, self.fails, self.ref = list(xs), list(ys), list(fails), ref
+    def set_data(self, xs, ys, fails=(), ref=None, spans=()):
+        self.xs, self.ys, self.fails, self.ref, self.spans = list(xs), list(ys), list(fails), ref, list(spans)
         self.update()
 
     def _top(self):
@@ -38,6 +38,14 @@ class Sparkline(QWidget):
         def Y(v):
             return h - pad - (v / top) * (h - 2 * pad)
 
+        if self.spans:                                                         # 문제 판정 구간
+            fill = QColor(theme.ORANGE)
+            fill.setAlphaF(theme.SPAN_ALPHA)
+            p.setPen(Qt.NoPen)
+            p.setBrush(fill)
+            for a, b in self.spans:
+                p.drawRect(QRectF(X(a), 0, max(1.0, X(b) - X(a)), h))
+            p.setBrush(Qt.NoBrush)
         p.setPen(QPen(QColor(theme.BORDER), 1))
         p.drawLine(QPointF(pad, h - pad), QPointF(w - pad, h - pad))           # 바닥선
         if self.ref is not None:
