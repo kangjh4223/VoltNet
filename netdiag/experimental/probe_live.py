@@ -345,7 +345,18 @@ def delete_profile(alias, name):
 
 
 def profile_names(alias):
+    """alias 인터페이스의 저장된 프로필. WLAN API 로 읽고(한글 이름 안 깨짐), 안 되면 netsh."""
     from netdiag.experimental.probe import parse_profile_names
+    desc = wifi_state(alias).get("description")
+    if desc:
+        try:
+            from netdiag.experimental import wlanapi
+            with wlanapi.Wlan() as w:
+                for it in w.interfaces():
+                    if it["description"] == desc:
+                        return wlanapi.profile_list(w, it["guid"])
+        except Exception:
+            pass
     return parse_profile_names(run(["netsh", "wlan", "show", "profiles", f"interface={alias}"]))
 
 

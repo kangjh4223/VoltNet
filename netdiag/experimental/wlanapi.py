@@ -211,6 +211,28 @@ class Wlan:
             self._free(p)
 
 
+class WLAN_PROFILE_INFO(ctypes.Structure):
+    _fields_ = [("strProfileName", ctypes.c_wchar * 256), ("dwFlags", wintypes.DWORD)]
+
+
+class WLAN_PROFILE_INFO_LIST(ctypes.Structure):
+    _fields_ = [("dwNumberOfItems", wintypes.DWORD), ("dwIndex", wintypes.DWORD),
+                ("ProfileInfo", WLAN_PROFILE_INFO * 1)]
+
+
+def profile_list(wlan, guid):
+    """인터페이스에 저장된 프로필 이름 (유니코드 그대로. netsh 는 로캘에 따라 한글이 깨짐)."""
+    p = ctypes.POINTER(WLAN_PROFILE_INFO_LIST)()
+    rc = wlan.dll.WlanGetProfileList(wlan.handle, ctypes.byref(guid), None, ctypes.byref(p))
+    if rc != ERROR_SUCCESS:
+        raise WlanError("WlanGetProfileList", rc)
+    try:
+        head = p.contents
+        return [it.strProfileName for it in _array_at(head, "ProfileInfo", WLAN_PROFILE_INFO, head.dwNumberOfItems)]
+    finally:
+        wlan._free(p)
+
+
 def pick_interface(ifaces, want=None):
     """want(설명 일부나 GUID 일부)와 맞는 인터페이스. 없으면 연결된 것, 그것도 없으면 첫 번째.
     외장 어댑터를 붙이면 --interface 로 고른다."""
