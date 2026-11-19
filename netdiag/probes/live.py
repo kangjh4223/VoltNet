@@ -1,17 +1,21 @@
 """실제 측정 (Windows 전용).
 
+config-v3 (2026-11-19): 셸 명령(ping -t, netsh, PowerShell) 출력 파싱을 Windows API 직접 호출로 바꿨다
+(`probes/winapi.py`). 한국어 Windows 에서 netsh 출력 인코딩 때문에 신호 %·연결 상태를 못 읽던 문제 해결.
+ping 은 ping.exe 가 내부에서 쓰는 ICMP API(IcmpSendEcho) 를 같은 규칙(32바이트, 시간 초과 1초, 응답이면 1초 간격·
+손실이면 2초 간격, RTT 0 → 0.5ms)으로 불러서 측정 특성을 그대로 유지한다.
+
 스레드 구성
-  - 공유기 ping 리더, 외부 ping 리더: `ping -t` 를 한 번 실행해 두고 출력을 한 줄씩 읽는다.
-    (1초마다 ping.exe 를 새로 띄우지 않는다)
-  - 느린 프로브: 5초마다 netsh(Wi-Fi), DNS 질의, TCP 연결
+  - 공유기 ping, 외부 ping: 대상마다 스레드 하나가 ICMP echo 를 보내고 응답 하나마다 PingResult 를 낸다
+  - 느린 프로브: 5초마다 Wi-Fi(WLAN API), DNS 질의, TCP 연결
   - 트래픽: 1초마다 기본 인터페이스의 송수신 바이트 차이
 
+Wi-Fi 는 기본 경로 어댑터의 것을 읽는다 (외장 어댑터를 꽂아도 실제로 인터넷이 나가는 쪽).
+예전 netsh 방식은 '첫 번째 무선 인터페이스' 를 읽어서 어댑터가 둘이면 다른 쪽을 읽을 수 있었다.
+
 1일차 검증 (2026-11-13, Win11 영어 로캘 노트북. 자세한 내용은 CLAUDE.md 진행 상황)
-  [x] `ping -t` 를 파이프로 읽을 때 한 줄씩 바로 나오는가 → 예 (평균 1.01초, 손실이면 2초 간격)
-  [x] netsh 출력에 'Rssi' 줄이 있는가 → 예 (없는 PC 면 신호 % 환산 사용)
-  [x] Wi-Fi 정보가 비어 있으면: 설정 > 개인 정보 및 보안 > 위치 권한 → 이 PC 는 권한 없이 나옴
-  [x] psutil.net_io_counters(pernic=True) 의 키가 PowerShell InterfaceAlias 와 같은가 → 예 ('Wi-Fi')
-  [ ] 한국어 로캘 Windows 에서 ping/netsh 출력 실기 확인
+  [x] ping 응답 간격 평균 1.01초, 손실이면 2초 간격 (ICMP API 로도 같은 규칙)
+  [x] psutil.net_io_counters(pernic=True) 의 키가 인터페이스 별칭과 같은가 → 예 ('Wi-Fi')
   [x] 외부 ping(8.8.8.8)이 막힌 네트워크면 1.1.1.1 로 바꿔 보기
       → 처음 15개가 연속 실패하고 TCP 연결은 되면 1.1.1.1 로 한 번 바꾼다 (LiveProbeSet._on_ext_initial_fail)
 
@@ -25,69 +29,36 @@
   - 진단은 기준의 ext_target 으로 시작한다 (set_ext_target). 기준이 1.1.1.1 이면 대체 대상은 8.8.8.8.
     진단 중에 바뀌어 기준과 달라지면 Engine 이 외부 ping 지표를 '모름'으로 돌린다.
 """
-import codecs
-import locale
 import random
 import socket
 import struct
-import subprocess
 import threading
 import time
 
 from netdiag.models import NetworkInfo, PingResult, ProbeNote, SlowSample, TrafficSample
-from netdiag.probes.parsers import classify_ping_line, parse_netsh_wlan
+from netdiag.probes import winapi
 
 try:
     import psutil
 except ImportError:          # 없으면 배경 트래픽은 None
     psutil = None
 
-def _console_encoding():
-    """ping/netsh/powershell 이 파이프로 내보내는 인코딩 = OEM 코드페이지.
-
-    한국어 Windows 는 ANSI·OEM 둘 다 949 라 같지만, 시스템 로캘이 영어인 PC 는
-    ANSI 1252 / OEM 437 로 서로 다르다. 'oem' 코덱은 Windows 에만 있다.
-    (chcp 65001 로 UTF-8 출력을 시도해 봤지만 출력이 달라지지 않아 쓰지 않음)
-    """
-    try:
-        codecs.lookup("oem")
-        return "oem"
-    except LookupError:
-        return locale.getpreferredencoding(False) or "utf-8"
-
-
-ENC = _console_encoding()
-NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
-
-
-def run(cmd, timeout=15):
-    try:
-        out = subprocess.run(cmd, capture_output=True, timeout=timeout, creationflags=NO_WINDOW)
-        return out.stdout.decode(ENC, errors="replace")
-    except Exception:
-        return ""
+PING_TIMEOUT_MS = 1000       # 예전 `ping -t -w 1000` 과 같음
+PING_INTERVAL = 1.0          # 응답이면 보낸 시각부터 1초 간격, 손실이면 결과 뒤 1초 더 쉼 (ping.exe 와 같음:
+                             # 2026-11-19 나란히 비교에서 ping.exe 응답 간격 1.006초, 손실이면 2초)
 
 
 def get_route_info():
-    """기본 경로의 게이트웨이, DNS 서버, 인터페이스 이름 (PowerShell, 언어 설정과 무관)."""
-    script = (
-        "$r = Get-NetRoute -DestinationPrefix 0.0.0.0/0 -ErrorAction SilentlyContinue | "
-        "Sort-Object RouteMetric | Select-Object -First 1; "
-        "if ($r) { $d = (Get-DnsClientServerAddress -InterfaceIndex $r.ifIndex "
-        "-AddressFamily IPv4 -ErrorAction SilentlyContinue).ServerAddresses; "
-        "\"$($r.NextHop)|$($d -join ',')|$($r.InterfaceAlias)\" }"
-    )
-    out = run(["powershell", "-NoProfile", "-NonInteractive", "-Command", script]).strip()
-    parts = out.split("|") if out else []
-    return NetworkInfo(
-        gateway=parts[0].strip() if len(parts) > 0 and parts[0].strip() else None,
-        dns_server=parts[1].split(",")[0].strip() if len(parts) > 1 and parts[1].strip() else None,
-        interface=parts[2].strip() if len(parts) > 2 and parts[2].strip() else None,
-    )
+    """기본 경로의 게이트웨이, DNS 서버, 인터페이스 이름 (IP Helper API)."""
+    r = winapi.default_route()
+    return NetworkInfo(gateway=r.get("gateway"), dns_server=r.get("dns_server"), interface=r.get("interface"))
 
 
-def get_wifi():
-    return parse_netsh_wlan(run(["netsh", "wlan", "show", "interfaces"]))
+def get_wifi(guid=None):
+    """Wi-Fi 상태 dict (WLAN API). guid 를 안 주면 기본 경로 어댑터의 것."""
+    if guid is None:
+        guid = winapi.default_route().get("guid")
+    return winapi.wifi_status(guid)
 
 
 def dns_query_ms(server, name, timeout=2.0):
@@ -131,7 +102,7 @@ def tcp_connect_ms(host, port, timeout=3.0):
 
 
 class PingStream(threading.Thread):
-    """`ping -t host` 를 계속 돌리며 응답 하나마다 PingResult 를 낸다.
+    """ICMP echo 를 계속 보내며 응답 하나마다 PingResult 를 낸다 (예전 `ping -t host` 와 같은 간격).
 
     hold_until_reply=N (>0) 이면 첫 응답이 올 때까지 결과를 붙잡아 둔다.
       - 응답이 오면 붙잡아 둔 결과를 원래 시각 그대로 내보내고, 이후로는 바로바로 낸다.
@@ -150,32 +121,27 @@ class PingStream(threading.Thread):
         self._holding = hold_until_reply > 0
         self._held = []                    # [(ts, rtt)]
         self._lock = threading.Lock()
-        self._header_skipped = False
         self._stop_evt = threading.Event()
-        self.proc = None
 
     def run(self):
+        pinger = winapi.Pinger(self.host)
+        if not pinger.ok:                  # 프로브는 죽지 않는다 (ICMP 를 못 쓰면 결과 없음)
+            return
         try:
-            self.proc = subprocess.Popen(["ping", "-t", "-w", "1000", self.host],
-                                         stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-                                         creationflags=NO_WINDOW)
-        except Exception:                  # 프로브는 죽지 않는다 (ping 이 없으면 결과 없음)
-            return
-        for raw in iter(self.proc.stdout.readline, b""):
-            if self._stop_evt.is_set():
-                break
-            self.feed_line(raw.decode(ENC, errors="replace"))
-        self._kill()
+            while not self._stop_evt.is_set():
+                t0 = time.perf_counter()
+                rtt = pinger.echo(PING_TIMEOUT_MS)
+                if self._stop_evt.is_set():
+                    break
+                self.feed(rtt)
+                wait = PING_INTERVAL if rtt is None else PING_INTERVAL - (time.perf_counter() - t0)
+                self._stop_evt.wait(max(0.0, wait))
+        finally:
+            pinger.close()
 
-    def feed_line(self, line, ts=None):
-        """ping 출력 한 줄 처리. (프로세스 없이 테스트할 수 있게 run 에서 분리)"""
-        if self._stop_evt.is_set() or not line.strip():
-            return
-        if not self._header_skipped:       # 'Ping 8.8.8.8 32바이트 데이터 사용:'
-            self._header_skipped = True
-            return
-        kind, rtt = classify_ping_line(line)
-        if kind == "ignore":
+    def feed(self, rtt, ts=None):
+        """echo 결과 하나 처리 (rtt=None 이면 손실). 네트워크 없이 테스트할 수 있게 run 에서 분리."""
+        if self._stop_evt.is_set():
             return
         ts = time.time() if ts is None else ts
         with self._lock:
@@ -212,14 +178,6 @@ class PingStream(threading.Thread):
         self._stop_evt.set()
         with self._lock:
             self._release_locked()
-        self._kill()
-
-    def _kill(self):
-        if self.proc and self.proc.poll() is None:
-            try:
-                self.proc.terminate()
-            except Exception:
-                pass
 
 
 class LiveProbeSet:
@@ -236,6 +194,7 @@ class LiveProbeSet:
         self._streams_lock = threading.RLock()
         self._stop_evt = threading.Event()
         self.info = NetworkInfo()
+        self._wifi_guid = None          # 기본 경로 어댑터 GUID (Wi-Fi 정보를 이 어댑터에서 읽음)
 
     @property
     def ext_target(self):
@@ -249,10 +208,11 @@ class LiveProbeSet:
             self.ext_host = host
 
     def network_info(self):
-        route = get_route_info()
-        wifi = get_wifi()
-        self.info = NetworkInfo(gateway=route.gateway, dns_server=route.dns_server,
-                                interface=route.interface, ssid=wifi.get("ssid"),
+        route = winapi.default_route()
+        self._wifi_guid = route.get("guid")
+        wifi = get_wifi(self._wifi_guid) if self._wifi_guid else {}
+        self.info = NetworkInfo(gateway=route.get("gateway"), dns_server=route.get("dns_server"),
+                                interface=route.get("interface"), ssid=wifi.get("ssid"),
                                 bssid=wifi.get("bssid"), band=wifi.get("band"),
                                 channel=wifi.get("channel"))
         return self.info
@@ -322,10 +282,12 @@ class LiveProbeSet:
         last_key = (self.info.ssid, self.info.bssid)
         while not self._stop_evt.is_set():
             t0 = time.time()
-            wifi = get_wifi()
+            if not self._wifi_guid:          # 시작할 때 경로가 없었으면 (연결 안 됨) 다시 찾아본다
+                self._wifi_guid = winapi.default_route().get("guid")
+            wifi = get_wifi(self._wifi_guid) if self._wifi_guid else {}
             key = (wifi.get("ssid"), wifi.get("bssid"))
             if key != last_key:
-                # Wi-Fi 가 바뀌었을 때만 PowerShell 로 경로를 다시 확인 (느리니까)
+                # Wi-Fi 가 바뀌었을 때만 경로를 다시 확인 (기본 경로 어댑터가 바뀌었을 수도 있음)
                 last_key = key
                 old_gw = self.info.gateway
                 self.network_info()
