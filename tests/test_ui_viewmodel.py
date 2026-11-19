@@ -142,7 +142,7 @@ def test_baseline_rows_and_match_text():
     ov = [{"name": "도서관-오후-평일", "ssid": "LIB_WiFi", "duration_sec": 599, "measured_at": ts, "time_slot": "오후",
            "stats": BASE, "experiment_sessions": [15]}]
     [row] = VM.baseline_rows(ov, current_name="도서관-오후-평일")
-    assert row["measured"] == "11/15 오후 측정 · 10분" and row["usual"] == "3.0ms / 33ms" and row["current"]
+    assert row["measured"] == "11/15 오후 측정" and row["usual"] == "3.0ms / 33ms" and row["current"]
     assert row["locked"] is True
     info = NetworkInfo(ssid="LIB_WiFi")
     assert VM.match_text({"baseline": {"name": "도서관-오후-평일"}, "exact": True}, info)[1] == \

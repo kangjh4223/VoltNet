@@ -274,11 +274,10 @@ def baseline_rows(overview, current_name=None):
     """시작 화면 표의 줄. 즐겨찾기(그 안은 최근 순) → '현재 위치' 기준 → 나머지(최근 순)."""
     rows = []
     for b in overview:
-        mins = round((b.get("duration_sec") or 600) / 60)
         gw = (b["stats"].get("gw_rtt_p90") or {}).get("median")
         ext = (b["stats"].get("ext_rtt_p90") or {}).get("median")
         rows.append({"name": b["name"], "current": b["name"] == current_name, "favorite": bool(b.get("favorite")),
-                     "measured": f"{measured_label(b.get('measured_at'), b.get('time_slot'))} · {mins}분",
+                     "measured": measured_label(b.get("measured_at"), b.get("time_slot")),   # '· 10분' 은 늘 같아서 뺌
                      "locked": bool(b.get("experiment_sessions")),     # 실험에 쓰인 기준: 교체·지우기 안 됨
                      "usual": f"{T.with_unit(gw, 'ms')} / {T.with_unit(ext, 'ms')}",
                      "wifi": b.get("ssid") or "-"})

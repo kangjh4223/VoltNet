@@ -7,7 +7,7 @@ from netdiag.ui import theme
 from netdiag.ui import viewmodel as VM
 from netdiag.ui.widgets.common import Card, Header, StarButton, StatusIcon, button, label, scroll_page
 
-COLS = ("기준 이름", "측정", "평소 공유기 / 외부 RTT", "Wi-Fi", "")     # 마지막 칸: 지우기(X)
+COLS = ("기준 이름", "측정 시각", "평소 공유기 / 외부 RTT", "Wi-Fi", "")     # 마지막 칸: 지우기(X)
 
 
 class HomeScreen(QWidget):
@@ -27,7 +27,7 @@ class HomeScreen(QWidget):
         lay.addWidget(area)
 
         self.header = Header("Wi-Fi 확인하는 중…")
-        self.count = self.header.add_right(label("저장된 기준 0개", "muted"))
+        self.count = self.header.add_right(label("기준 데이터 0개", "muted"))
         col.addWidget(self.header)
 
         self.match_box = QWidget()
@@ -64,7 +64,7 @@ class HomeScreen(QWidget):
         r1.addStretch(1)
         c1.lay.addLayout(r1)
         c2 = Card(margins=(36, 32, 36, 32), spacing=14)
-        c2.lay.addWidget(label("새 기준 측정", "h2"))
+        c2.lay.addWidget(label("새 기준 데이터 측정", "h2"))
         c2.lay.addWidget(label("새로운 장소에 왔거나, 같은 장소의 기준을 새로 만들고 싶을 때 써요. 이름은 자유롭게 정할 수 "
                                "있어요. 같은 이름으로 측정하면 측정이 끝난 뒤 이전 기록은 삭제되고 새 기준으로 바뀌어요 "
                                "(실험에 쓰인 기준은 바뀌지 않아요).", "muted", wrap=True))
@@ -81,7 +81,7 @@ class HomeScreen(QWidget):
         col.addLayout(cards)
 
         table = Card(margins=(32, 26, 32, 26), spacing=10)
-        table.lay.addWidget(label("저장된 기준", "h2"))
+        table.lay.addWidget(label("저장된 기준 데이터", "h2"))
         self.grid_box = QWidget()
         self.grid = QGridLayout(self.grid_box)
         self.grid.setContentsMargins(0, 6, 0, 0)
@@ -113,7 +113,7 @@ class HomeScreen(QWidget):
         self.diag_btn.setText("준비 중…" if busy else "진단 시작")
 
     def refresh(self, overview, match, info, wifi, recent):
-        self.count.setText(f"저장된 기준 {len(overview)}개")
+        self.count.setText(f"기준 데이터 {len(overview)}개")
         self.header.subtitle.setText(f"Wi-Fi · {T.network_line(info, wifi)}" if info else "Wi-Fi 확인하는 중…")
         tone, text = VM.match_text(match, info) if info else ("none", "지금 연결된 Wi-Fi 를 확인하고 있어요…")
         bg, line, fg = {"ok": (theme.BLUE_SOFT, theme.BLUE_LINE, theme.TEXT),
@@ -223,7 +223,7 @@ class HomeScreen(QWidget):
         for c in range(len(COLS)):
             self.grid.setColumnStretch(c, (3, 3, 3, 2, 0)[c])
         if not rows:
-            self.grid.addWidget(label("저장된 기준이 없어요.", "muted"), 1, 0)
+            self.grid.addWidget(label("저장된 기준 데이터가 없어요.", "muted"), 1, 0)
         for r in range(self.grid.rowCount() + 1):
             self.grid.setRowStretch(r, 0)
         self.grid.setRowStretch(len(rows) + 1, 1)    # 줄이 적은 페이지는 위로 붙고 아래가 빔
