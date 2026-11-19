@@ -97,7 +97,7 @@
   규칙·기준값·정답 정의를 바꾸지 않는다 (바꾸면 그 결과는 다시 조정용 데이터가 되고, 새 실험이 필요하다).
 - 통제하지 않은 실제 사건(예: 정상 단계 중 휴대폰 회선 지연)이 생긴 구간도 라벨을 고치거나 빼지 않는다. 그대로 두고 기록에 남긴다.
 
-## 동결 규칙 (config-v1 2026-11-14 → config-v2 2026-11-17 → **config-v3 (측정 Windows API, 태그는 main 에 합친 뒤)**, 지금은 v3)
+## 동결 규칙 (config-v1 2026-11-14 → config-v2 2026-11-17 → **config-v3 2026-11-19 (측정 Windows API)**, 지금은 v3)
 - **고쳐도 되는 것**: `ui/`, 콘솔 출력, 안내 문구(`explain/fallback.py`, LLM 프롬프트), 판정과 무관한 버그,
   실험·보고 도구의 기록 기능(`experiment --phase`, `tools/report.py`. 판정·정답 계산 방식은 그대로)
 - **고치면 안 되는 것**: `analysis/`, `config/thresholds.json`, `probes/` 측정 방식, `baseline/` 계산
@@ -128,9 +128,9 @@
   세션 메모 'N차(태그) @ 커밋' → report 가 1차/2차/3차로 나눔. report 의 재생은 동결 실험 세션이면 그 세션이 실제로 쓴
   설정(`sessions.config_json`)으로 해서, v2 로 바꿔도 2차(v1) 재생 결과가 안 바뀐다 (바꾼 뒤 report 숫자 같음 확인).
   `reports/sensitivity.md` 는 v1 기준으로 만든 스냅샷(v2 의 근거)이라 다시 만들지 않았다.
-- 확인: `git diff config-v2 -- netdiag/analysis config/thresholds.json netdiag/probes netdiag/baseline netdiag/tools/replay.py`
-  가 비어 있어야 한다. `experiment --phase 3` 은 시작할 때 이걸 확인해서 다르면 경고하고 세션 메모에 남긴다.
-  (`--phase 2` 는 config-v1 과 비교하므로 지금 코드로는 경고가 뜬다. 새 실험은 --phase 3)
+- 확인: `git diff config-v3 -- netdiag/analysis config/thresholds.json netdiag/probes netdiag/baseline netdiag/tools/replay.py`
+  가 비어 있어야 한다. `experiment --phase 4` 는 시작할 때 이걸 확인해서 다르면 경고하고 세션 메모에 남긴다.
+  (`--phase 2`·`--phase 3` 은 config-v1·v2 와 비교하므로 지금 코드로는 경고가 뜬다(probes/ 가 바뀜). 새 실험은 --phase 4)
 - **혼잡은 실측 근거 없이 동결했다.** 집에서는 다른 기기(휴대폰) 트래픽으로도 공유기 RTT 가 14→19ms 수준만 올라서
   'Wi-Fi 혼잡·간섭' 판정이 한 번도 나오지 않았다. 혼잡 규칙과 지터(trim10)의 실제 혼잡 민감도는 시뮬레이션·테스트로만 확인 (보고서 한계).
 
@@ -215,9 +215,9 @@ python -m netdiag evaluate --session 3 --settle          # --settle: 정답 구�
 python -m netdiag experiment --plan plans/home_basic.json # 단계별 안내, Enter 로 단계 시작, 라벨 자동, 끝나면 정확도
 python -m netdiag recompute-baselines                     # rssi_source 등 측정 계산을 바꾼 뒤 기준 통계 다시 계산
 python -m netdiag replay --session 6 --compare --settle --recheck   # --recheck: 재현 여부를 지금 설정으로 다시 확인
-python -m netdiag experiment --plan plans/home_congestion.json --phase 3 --baseline "집1115"  # 3차(config-v2): 기준 지정 필수,
-                                                          # config-v2 동결 확인 + 같은 Wi-Fi 기준 확인, 메모 "3차(config-v2) @ 커밋"
-                                                          # (2차 = --phase 2 = config-v1, 끝남)
+python -m netdiag experiment --plan plans/home_congestion.json --phase 4 --baseline "집1115"  # 4차(config-v3): 기준 지정 필수,
+                                                          # config-v3 동결 확인 + 같은 Wi-Fi 기준 확인, 메모 "4차(config-v3) @ 커밋"
+                                                          # (2차 = --phase 2 = config-v1, 3차 = --phase 3 = config-v2)
 python -m netdiag sensitivity --watch 30                  # 기준값 민감도 분석 (reports/sensitivity.md). 기준값을 고르는 용도 아님
 python -m netdiag report                                  # reports/ 에 report.md, steps.csv, summary.csv, confusion.csv (1차/2차 나눔)
 
@@ -401,20 +401,6 @@ LLM: 쓰지 않음 (설계 결정 1, 2026-11-18). 환경변수 `ANTHROPIC_API_KE
   - [조치 후 다시 확인] = 같은 기준으로 새 진단 + 조치 전후 한 줄. 진단 중 기준 변경 = 확인 후 새 진단
   - error / network_change / clock_jump / 버튼 확인은 위쪽에 잠깐 뜨는 알림, 시작 준비 중에는 버튼 비활성화 + '준비 중…'
   - offscreen(화면 없이)에서는 시스템 글꼴 목록을 못 읽어서 맑은 고딕·Consolas 파일을 직접 등록 (`theme.pick_font`)
-- [x] **측정을 Windows API 로 전환 (config-v3)** — 2026-11-19, 브랜치 `q09009-winapi-probes` (main 에 합친 뒤 `config-v3` 태그)
-  - `probes/winapi.py`(ctypes): ICMP `IcmpSendEcho`, WLAN `WlanQueryInterface`, IP Helper `GetBestInterface`·`GetAdaptersAddresses`.
-    `live.py` 는 셸 명령을 하나도 띄우지 않는다. `analysis/`·`thresholds.json`·`baseline/` 은 그대로
-  - 같은 시간 나란히 비교 (`scratch/compare_winapi.py`, 한국어 로캘 PC, 집 5GHz, 외장 어댑터도 연결된 상태, 3분):
-    Wi-Fi 36번 SSID·BSSID·신호 %·수신/송신 속도·채널·연결 상태 모두 36/36 같음, RSSI 도 같은 값.
-    공유기 ping: 개수 179/179, 간격 1.010/1.010초, 중앙값 1.0/1.0ms. 외부 ping: 개수 174/176, 간격 1.040/1.023초,
-    중앙값 32/32ms, p90 87.3/88.6ms, 손실 6/3 (서로 다른 순간에 보낸 ping 이라 손실은 우연 차이. 1차 비교에서는 1/3)
-  - 첫 비교에서 간격이 달랐음(외부 1.055 vs 1.015초): ping.exe 는 응답이면 '보낸 시각부터' 1초 간격이었다 → 맞춤 (손실이면 2초는 그대로)
-  - 덤으로 고쳐진 것: 예전 파서는 어댑터가 둘이면 '첫 번째 무선 인터페이스'를 읽었고, 한국어 로캘에서는 '이름' 줄을 못 알아봐서
-    마지막 인터페이스(외장, 다른 SSID) 값으로 덮어썼다 (2026-11-19 확인: 예전 `get_wifi()` 가 외장 SSID·Rssi 를 돌려줌).
-    이제 실제로 인터넷이 나가는 기본 경로 어댑터를 읽는다
-  - 측정값이 같아서 기존 기준을 그대로 써도 비교 조건이 깨지지 않는다. 4차 보고에는 v3 로 새로 잰 기준을 권장
-- [ ] **4차 실험 (config-v3)**: `experiment --plan plans/home_congestion.json --phase 4 --baseline <같은 Wi-Fi 기준>` 최소 1회.
-      (3차(config-v2)는 한국어 로캘 PC 에서는 측정이 깨져서 할 수 없음)
   - **어두운 테마만** (2026-11-18, 사용자 결정): 진한 보라빛 남색 배경(`#0E0A1C`) + 카드(`#1A1330`), 강조·기본 버튼 청록(`#1595C2`),
     정상·현재 값 밝은 하늘색(`#38C6F4`), 문제 밝은 주황(`#FF9B5E`). 파랑/주황 원칙(빨강·초록 안 씀)은 그대로. 밝은 테마 옵션은 없음.
     색은 `ui/theme.py` 상수로만 (화면 코드에 색 코드 직접 쓰지 않기). 드롭다운 화살표는 `ui/assets/chevron_down.svg`.
@@ -449,6 +435,20 @@ LLM: 쓰지 않음 (설계 결정 1, 2026-11-18). 환경변수 `ANTHROPIC_API_KE
     `baselines.favorite`(마이그레이션), `Engine.set_favorite`(측정 중에도 됨, 숨긴 기준은 안 됨). 즐겨찾기 먼저(그 안은
     최근 순), 즐겨찾기·현재 위치는 5개 제한과 상관없이 항상 보임. 드롭다운은 같은/다른 Wi-Fi 묶음 안에서만 즐겨찾기 먼저.
     **보이는 순서에만 쓰고 진단 기준 자동 선택(`match_baseline`, 설계 결정 2)에는 안 씀**. 교체 재측정해도 유지
+- [x] **측정을 Windows API 로 전환 (config-v3)** — 2026-11-19, 브랜치 `q09009-winapi-probes` → PR #1 로 main 에 합침(eb3a1f3) → `config-v3` 태그
+  - `probes/winapi.py`(ctypes): ICMP `IcmpSendEcho`, WLAN `WlanQueryInterface`, IP Helper `GetBestInterface`·`GetAdaptersAddresses`.
+    `live.py` 는 셸 명령을 하나도 띄우지 않는다. `analysis/`·`thresholds.json`·`baseline/` 은 그대로
+  - 같은 시간 나란히 비교 (`scratch/compare_winapi.py`, 한국어 로캘 PC, 집 5GHz, 외장 어댑터도 연결된 상태, 3분):
+    Wi-Fi 36번 SSID·BSSID·신호 %·수신/송신 속도·채널·연결 상태 모두 36/36 같음, RSSI 도 같은 값.
+    공유기 ping: 개수 179/179, 간격 1.010/1.010초, 중앙값 1.0/1.0ms. 외부 ping: 개수 174/176, 간격 1.040/1.023초,
+    중앙값 32/32ms, p90 87.3/88.6ms, 손실 6/3 (서로 다른 순간에 보낸 ping 이라 손실은 우연 차이. 1차 비교에서는 1/3)
+  - 첫 비교에서 간격이 달랐음(외부 1.055 vs 1.015초): ping.exe 는 응답이면 '보낸 시각부터' 1초 간격이었다 → 맞춤 (손실이면 2초는 그대로)
+  - 덤으로 고쳐진 것: 예전 파서는 어댑터가 둘이면 '첫 번째 무선 인터페이스'를 읽었고, 한국어 로캘에서는 '이름' 줄을 못 알아봐서
+    마지막 인터페이스(외장, 다른 SSID) 값으로 덮어썼다 (2026-11-19 확인: 예전 `get_wifi()` 가 외장 SSID·Rssi 를 돌려줌).
+    이제 실제로 인터넷이 나가는 기본 경로 어댑터를 읽는다
+  - 측정값이 같아서 기존 기준을 그대로 써도 비교 조건이 깨지지 않는다. 4차 보고에는 v3 로 새로 잰 기준을 권장
+- [ ] **4차 실험 (config-v3)**: `experiment --plan plans/home_congestion.json --phase 4 --baseline <같은 Wi-Fi 기준>` 최소 1회.
+      (3차(config-v2)는 한국어 로캘 PC 에서는 측정이 깨져서 할 수 없음)
 - [ ] **config-v2 → 3차 실험** (2026-11-17 태그): `experiment --plan plans/home_congestion.json --phase 3 --baseline <같은 Wi-Fi 기준>`
       최소 1회. 보고서에는 2차(v1) 주 결과 + '기준값 하나 고친 v2 의 확인 실험'으로 따로
 - [x] **기준값 민감도 분석** (2026-11-17, `python -m netdiag sensitivity --watch 30` → `reports/sensitivity.md`):
