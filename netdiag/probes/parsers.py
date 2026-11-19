@@ -1,4 +1,5 @@
-"""Windows 명령 출력 파서 (순수 함수, 한국어/영어 Windows 모두 지원)."""
+"""Windows 명령 출력 파서 (순수 함수, 한국어/영어 Windows). config-v3 부터 측정에는 안 쓴다 (probes/winapi.py).
+예전 세션(config-v2 까지)의 측정 방식 기록과 비교 확인용으로 남겨 둔다."""
 import re
 
 _RTT_RE = re.compile(r"([=<])\s*(\d+)\s*ms", re.IGNORECASE)

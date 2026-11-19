@@ -43,7 +43,8 @@
     외부 ping 이 처음 15개 연속 실패 + TCP 성공이면 세션당 한 번 다른 대상(1.1.1.1 ↔ 8.8.8.8)으로 교체.
     진단 중 교체되어 기준과 달라지면 이후 `ext_rtt_p90`·`ext_loss_pct` 는 '모름', TCP 연결 시간으로 대신 판정(결정 9와 같은 방식).
     재생(replay)도 세션과 기준의 ext_target 이 다르면 같은 처리.
-15. **판정용 신호 세기(rssi_med)는 netsh 신호 % 환산값**(signal_pct/2 - 100)으로 계산한다. netsh `Rssi` 줄은 저장만 하고 판정에 안 쓴다.
+15. **판정용 신호 세기(rssi_med)는 신호 % 환산값**(signal_pct/2 - 100)으로 계산한다. RSSI 값은 저장만 하고 판정에 안 쓴다.
+    (config-v3 부터 신호 % = WLAN API `wlanSignalQuality`, RSSI = `wlan_intf_opcode_rssi`. 둘 다 netsh 가 보여 주던 값과 같다)
     이 PC 드라이버는 Rssi 를 가끔만 갱신해서 멀어져도 -39 에 멈춰 있었고(WLAN API 로 읽어도 같은 값), 신호 % 는 95→50~60% 로 따라왔다.
     `thresholds.json` 의 `rssi_source`(기본 `signal_pct`, 예전 방식 `netsh_rssi`). 신호 % 가 없는 측정값(시뮬레이션)은 rssi_dbm.
     실시간·기준·재생·재현 확인 모두 `stats.window_stats(w, rssi_source(cfg))` 를 거친다. 소스를 바꾸면 `recompute-baselines`.
@@ -96,7 +97,7 @@
   규칙·기준값·정답 정의를 바꾸지 않는다 (바꾸면 그 결과는 다시 조정용 데이터가 되고, 새 실험이 필요하다).
 - 통제하지 않은 실제 사건(예: 정상 단계 중 휴대폰 회선 지연)이 생긴 구간도 라벨을 고치거나 빼지 않는다. 그대로 두고 기록에 남긴다.
 
-## 동결 규칙 (config-v1 2026-11-14 → **config-v2 2026-11-17**, 지금은 v2)
+## 동결 규칙 (config-v1 2026-11-14 → config-v2 2026-11-17 → **config-v3 (측정 Windows API, 태그는 main 에 합친 뒤)**, 지금은 v3)
 - **고쳐도 되는 것**: `ui/`, 콘솔 출력, 안내 문구(`explain/fallback.py`, LLM 프롬프트), 판정과 무관한 버그,
   실험·보고 도구의 기록 기능(`experiment --phase`, `tools/report.py`. 판정·정답 계산 방식은 그대로)
 - **고치면 안 되는 것**: `analysis/`, `config/thresholds.json`, `probes/` 측정 방식, `baseline/` 계산
@@ -112,7 +113,18 @@
     평가하지 않고 **3차 실험(`experiment --phase 3`)으로만** 평가한다. 2차(v1) 결과 99% 는 그대로 주 결과로 보고한다.
   - 3차 최소: 집 `home_congestion` 1회 (다른 기기 다운로드의 외부 손실을 v2 도 잡는지). 가능하면 빠른 회선에서 노트북
     대용량 다운로드 단계(기대 '정상', 실험 전에 plan 에 정함)로 세션 30 상황이 조용해졌는지도.
-- 차수 ↔ 태그: `tools/experiment.py` 의 `FREEZE_TAGS = {2: config-v1, 3: config-v2}`, `CURRENT_PHASE = 3`.
+- **config-v3** (2026-11-19, 팀 결정): 측정을 셸 명령 출력 파싱(ping -t, netsh, PowerShell)에서 **Windows API** 로 바꿈
+  (`probes/winapi.py`). 판정 코드·`thresholds.json` 은 v2 그대로.
+  - 계기: 개발 PC 로캘이 한국어로 바뀌자 netsh 가 UTF-8 로 출력해서 동결 코드(OEM 949 로 읽음)가 신호 %·연결 상태·링크 속도를
+    못 읽었다. 대상 사용자(한국어 Windows 일반 사용자)에게 그대로 생길 문제. 명령 출력의 언어·인코딩에 기대는 구조 자체의 약점.
+  - ping 은 ping.exe 가 내부에서 쓰는 `IcmpSendEcho` 를 같은 규칙으로 불러 측정 특성을 유지 (RTT 밀리초 정수, 0 → 0.5).
+    Wi-Fi 신호 %·RSSI·링크 속도·채널은 netsh 가 보여 주던 값 그대로. → 같은 시간 나란히 비교 결과는 진행 상황 참고
+  - 바뀐 점: Wi-Fi 를 '첫 번째 무선 인터페이스'가 아니라 **기본 경로 어댑터**에서 읽는다 (외장 어댑터를 꽂으면 netsh 는 다른 어댑터를 읽을 수 있었음).
+    기본 경로 = `GetBestInterface(8.8.8.8)` (라우트 + 인터페이스 메트릭. v2 는 RouteMetric 만 봤음).
+  - 평가: **4차 실험(`experiment --phase 4`)**. 3차(v2)는 그대로 둔다 (3차는 다른 노트북에서 했을 수 있음).
+    측정 값이 같은 것을 비교로 확인했으므로 기존 기준(v2 이하로 잰 것)을 그대로 쓸 수 있다. 다만 4차 보고에는 기준을 v3 로
+    다시 재서 쓰는 것을 권장 (조건을 깔끔하게).
+- 차수 ↔ 태그: `tools/experiment.py` 의 `FREEZE_TAGS = {2: config-v1, 3: config-v2, 4: config-v3}`, `CURRENT_PHASE = 4`.
   세션 메모 'N차(태그) @ 커밋' → report 가 1차/2차/3차로 나눔. report 의 재생은 동결 실험 세션이면 그 세션이 실제로 쓴
   설정(`sessions.config_json`)으로 해서, v2 로 바꿔도 2차(v1) 재생 결과가 안 바뀐다 (바꾼 뒤 report 숫자 같음 확인).
   `reports/sensitivity.md` 는 v1 기준으로 만든 스냅샷(v2 의 근거)이라 다시 만들지 않았다.
@@ -125,9 +137,9 @@
 ## 측정 항목
 | 측정 | 간격 | 방법 (Windows) | 지표 |
 |---|---|---|---|
-| 공유기 ping | 응답마다(약 1초) | `ping -t <gateway>` 를 계속 켜 두고 한 줄씩 읽기 | p90, 손실률, 지터(연속 RTT 차이의 절댓값, **trim10** = 큰 쪽 10% 빼고 평균) |
-| 외부 ping | 응답마다 | `ping -t 8.8.8.8` | p90, 손실률 |
-| Wi-Fi | 5초 | `netsh wlan show interfaces`. 판정용 신호 = 신호 % 환산값(신호%/2-100, 설계 결정 15). Rssi 줄은 저장만 | 신호 중앙값(dBm), 연결 상태 |
+| 공유기 ping | 응답마다(약 1초) | ICMP API `IcmpSendEcho` (ping.exe 와 같은 API·규칙: 32바이트, 시간 초과 1초, 결과 뒤 1초 쉼). v2 까지는 `ping -t` 출력 파싱 | p90, 손실률, 지터(연속 RTT 차이의 절댓값, **trim10** = 큰 쪽 10% 빼고 평균) |
+| 외부 ping | 응답마다 | ICMP API (`8.8.8.8`) | p90, 손실률 |
+| Wi-Fi | 5초 | WLAN API `WlanQueryInterface`, **기본 경로 어댑터**의 것 (v2 까지는 netsh 첫 번째 무선 인터페이스). 판정용 신호 = 신호 % 환산값(신호%/2-100, 설계 결정 15). RSSI 는 저장만 | 신호 중앙값(dBm), 연결 상태 |
 | DNS | 5초 | 시스템 DNS 서버에 UDP 질의 직접 전송 (캐시 우회) | 중앙값, 실패율 |
 | TCP | 5초 | google.com:443 연결 시간 (보조) | 중앙값 |
 | 배경 트래픽 | 1초 | psutil pernic, 기본 인터페이스 | 윈도우 안 1초 값(수신+송신)의 **p90** Mbps. 기준 측정의 트래픽 제외 조건도 같은 지표 |
@@ -140,10 +152,11 @@ netdiag/
   engine.py            ★ Engine: 상태 기계(대기/기준 측정 중/진단 중), 스레드, 이벤트 큐
   cli.py               콘솔 화면 + 명령 (baseline, diagnose, list, replay, evaluate, experiment, report,
                        recompute-baselines, backup, demo, ui)
-  proc_guard.py        Windows Job Object: 강제 종료돼도 이 프로그램이 만든 ping -t 자식이 같이 끝남 (실제 측정 전에 한 번)
+  proc_guard.py        Windows Job Object: 강제 종료돼도 이 프로그램이 만든 자식 프로세스가 같이 끝남 (v2 까지의 ping -t. v3 는 자식 없음)
   probes/
-    parsers.py         ping 줄 / netsh 출력 파서 (순수 함수, 한·영 Windows)
-    live.py            실제 측정 (Windows). PingStream, 느린 프로브, 트래픽
+    winapi.py          Windows API 직접 호출 (ctypes): ICMP echo(Pinger), WLAN 연결 정보(wifi_status), 기본 경로(IP Helper)
+    parsers.py         ping 줄 / netsh 출력 파서 (v2 까지 측정에 씀. 지금은 비교 확인용)
+    live.py            실제 측정 (Windows). PingStream, 느린 프로브, 트래픽 (v3: winapi 사용)
     sim.py             시뮬레이션 측정 (상황 프로필, generate() 는 순수 생성기)
   pipeline/window.py   WindowBuilder, iter_windows  ← 실시간/기준/재생이 모두 이걸 거침
   analysis/            ★ 순수 함수만 (네트워크·DB·파일·시계 접근 금지)
@@ -388,6 +401,20 @@ LLM: 쓰지 않음 (설계 결정 1, 2026-11-18). 환경변수 `ANTHROPIC_API_KE
   - [조치 후 다시 확인] = 같은 기준으로 새 진단 + 조치 전후 한 줄. 진단 중 기준 변경 = 확인 후 새 진단
   - error / network_change / clock_jump / 버튼 확인은 위쪽에 잠깐 뜨는 알림, 시작 준비 중에는 버튼 비활성화 + '준비 중…'
   - offscreen(화면 없이)에서는 시스템 글꼴 목록을 못 읽어서 맑은 고딕·Consolas 파일을 직접 등록 (`theme.pick_font`)
+- [x] **측정을 Windows API 로 전환 (config-v3)** — 2026-11-19, 브랜치 `q09009-winapi-probes` (main 에 합친 뒤 `config-v3` 태그)
+  - `probes/winapi.py`(ctypes): ICMP `IcmpSendEcho`, WLAN `WlanQueryInterface`, IP Helper `GetBestInterface`·`GetAdaptersAddresses`.
+    `live.py` 는 셸 명령을 하나도 띄우지 않는다. `analysis/`·`thresholds.json`·`baseline/` 은 그대로
+  - 같은 시간 나란히 비교 (`scratch/compare_winapi.py`, 한국어 로캘 PC, 집 5GHz, 외장 어댑터도 연결된 상태, 3분):
+    Wi-Fi 36번 SSID·BSSID·신호 %·수신/송신 속도·채널·연결 상태 모두 36/36 같음, RSSI 도 같은 값.
+    공유기 ping: 개수 179/179, 간격 1.010/1.010초, 중앙값 1.0/1.0ms. 외부 ping: 개수 174/176, 간격 1.040/1.023초,
+    중앙값 32/32ms, p90 87.3/88.6ms, 손실 6/3 (서로 다른 순간에 보낸 ping 이라 손실은 우연 차이. 1차 비교에서는 1/3)
+  - 첫 비교에서 간격이 달랐음(외부 1.055 vs 1.015초): ping.exe 는 응답이면 '보낸 시각부터' 1초 간격이었다 → 맞춤 (손실이면 2초는 그대로)
+  - 덤으로 고쳐진 것: 예전 파서는 어댑터가 둘이면 '첫 번째 무선 인터페이스'를 읽었고, 한국어 로캘에서는 '이름' 줄을 못 알아봐서
+    마지막 인터페이스(외장, 다른 SSID) 값으로 덮어썼다 (2026-11-19 확인: 예전 `get_wifi()` 가 외장 SSID·Rssi 를 돌려줌).
+    이제 실제로 인터넷이 나가는 기본 경로 어댑터를 읽는다
+  - 측정값이 같아서 기존 기준을 그대로 써도 비교 조건이 깨지지 않는다. 4차 보고에는 v3 로 새로 잰 기준을 권장
+- [ ] **4차 실험 (config-v3)**: `experiment --plan plans/home_congestion.json --phase 4 --baseline <같은 Wi-Fi 기준>` 최소 1회.
+      (3차(config-v2)는 한국어 로캘 PC 에서는 측정이 깨져서 할 수 없음)
   - **어두운 테마만** (2026-11-18, 사용자 결정): 진한 보라빛 남색 배경(`#0E0A1C`) + 카드(`#1A1330`), 강조·기본 버튼 청록(`#1595C2`),
     정상·현재 값 밝은 하늘색(`#38C6F4`), 문제 밝은 주황(`#FF9B5E`). 파랑/주황 원칙(빨강·초록 안 씀)은 그대로. 밝은 테마 옵션은 없음.
     색은 `ui/theme.py` 상수로만 (화면 코드에 색 코드 직접 쓰지 않기). 드롭다운 화살표는 `ui/assets/chevron_down.svg`.

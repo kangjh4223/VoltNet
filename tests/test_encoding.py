@@ -1,12 +1,11 @@
-"""출력 인코딩: 콘솔이 아닌 stdout(cp1252 등)에서도 한국어 출력이 죽지 않는지,
-ping/netsh 출력을 OEM 코드페이지로 읽는지."""
+"""출력 인코딩: 콘솔이 아닌 stdout(cp1252 등)에서도 한국어 출력이 죽지 않는지.
+(측정은 config-v3 부터 Windows API 라서 ping/netsh 출력 인코딩을 읽지 않는다. 아래 파서 테스트는 예전 방식 기록용)"""
 import io
 import sys
 
 import pytest
 
 from netdiag import cli
-from netdiag.probes import live
 from netdiag.probes.parsers import classify_ping_line, parse_netsh_wlan
 
 
@@ -47,16 +46,6 @@ def test_main_survives_cp1252_stdout(monkeypatch, tmp_path):
     out.flush()
     text = out.buffer.getvalue().decode("utf-8")
     assert any("가" <= ch <= "힣" for ch in text)    # 한글이 깨지지 않고 나옴
-
-
-@pytest.mark.skipif(sys.platform != "win32", reason="'oem' 코덱은 Windows 에만 있음")
-def test_live_uses_oem_codepage():
-    import ctypes
-    assert live.ENC == "oem"
-    cp = f"cp{ctypes.windll.kernel32.GetOEMCP()}"
-    sample = "Reply from 8.8.8.8: bytes=32 time=31ms TTL=117 é 응답"
-    raw = sample.encode(cp, errors="replace")
-    assert raw.decode(live.ENC) == raw.decode(cp)
 
 
 def test_cp949_bytes_parse():

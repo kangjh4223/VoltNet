@@ -330,7 +330,7 @@ def cmd_experiment(args):
     if args.step_sec:
         steps = [dataclasses.replace(s, sec=args.step_sec) for s in steps]
     notes = [f"실험: {name}"]
-    frozen = args.phase is not None and args.phase >= 2          # 동결 실험 (2차 = config-v1, 3차 = config-v2)
+    frozen = args.phase is not None and args.phase >= 2          # 동결 실험 (2차 = config-v1, 3차 = config-v2, 4차 = config-v3)
     if frozen and not args.baseline:
         sys.exit(f"{args.phase}차 실험은 비교 기준을 직접 정해야 해요: --baseline <기준 이름> "
                  "(이름은 python -m netdiag list 로 확인)")
@@ -576,8 +576,8 @@ def main(argv=None):
     x.add_argument("--block-gw", action="store_true")
     x.add_argument("--no-settle", action="store_true", help="단계 시작 직후도 평가에 넣기")
     x.add_argument("--step-sec", type=float, default=None, help="모든 단계 시간을 이 초로 (연습용)")
-    x.add_argument("--phase", type=int, choices=(1, 2, 3), default=None,
-                   help="1 = 1차(조정용), 2 = 2차(동결 config-v1), 3 = 3차(동결 config-v2). "
+    x.add_argument("--phase", type=int, choices=(1, 2, 3, 4), default=None,
+                   help="1 = 1차(조정용), 2 = 2차(동결 config-v1), 3 = 3차(동결 config-v2), 4 = 4차(동결 config-v3, Windows API 측정). "
                         "동결 태그와 같은지 확인 후 기록, report 가 이 표시로 나눠요")
     x.set_defaults(func=cmd_experiment)
 
