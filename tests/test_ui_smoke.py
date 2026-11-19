@@ -48,14 +48,12 @@ def test_first_run_then_network_info(app):
     eng, ctl, win = _window(app)
     assert win.stack.currentWidget() is win.first
     assert _pump(app, 3, lambda: "SIM_WiFi" in win.first.net_box.text())
-    from netdiag.config import time_slot
-    slot = time_slot(time.time())
-    assert win.first.name_edit.text() == f"새 장소 {slot}"              # 기준이 없으면 '새 장소 + 시간대' 추천
-    assert win.first.name_edit.selectedText() == win.first.name_edit.text()   # 전체 선택: 바로 타이핑해서 바꿈
+    assert win.first.name_edit.text() == ""                             # 이름은 미리 채우지 않음 (11-20)
+    assert not win.first.start_btn.isEnabled()                          # 이름을 쓰기 전에는 측정 시작 안 됨
     win.first.name_edit.setText("도서관 저녁")
-    win.first.name_edit.textEdited.emit("도서관 저녁")
-    win._suggest_name()
-    assert win.first.name_edit.text() == "도서관 저녁"                   # 직접 고친 뒤에는 추천으로 덮어쓰지 않음
+    assert win.first.start_btn.isEnabled()
+    win.show_new_baseline()
+    assert win.first.name_edit.text() == ""                             # 들어올 때마다 빈칸
     names = []
     win.first.startBaseline.connect(names.append)
     win.first.name_edit.setText("  도서관 저녁  ")
