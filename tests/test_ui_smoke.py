@@ -134,8 +134,14 @@ def test_graph_fold_each_and_all_and_remembered(app, tmp_path):
     g.fold.click()                                                    # 하나만 접기
     assert g.collapsed and g.plot.isHidden() and d.folded == {"gw_rtt_p90"}
     assert settings.value(FOLD_KEY) == "gw_rtt_p90"
+    card = d.cards["bg_mbps"]
+    card.fold.click()                                                 # 숫자 카드 하나만 접기
+    assert card.collapsed and card.graph.isHidden() and d.folded == {"gw_rtt_p90", "bg_mbps"}
+    assert not d.cards["tcp_med"].graph.isHidden() and card.fold.toolTip() == "그래프 펴기"
+    card.fold.click()
+    assert not card.collapsed and d.folded == {"gw_rtt_p90"}
     d.fold_all.click()                                                # 모두 접기 (작은 그래프 포함)
-    assert all(x.collapsed for x in d.graphs.values()) and SMALL in d.folded
+    assert all(x.collapsed for x in d.graphs.values()) and all(c.collapsed for c in d.cards.values())
     assert all(c.graph.isHidden() for c in d.cards.values()) and d.fold_all.text() == "그래프 모두 펴기"
     d2 = DiagnosisScreen(CFG, None, settings)                         # 다음 실행: 접힌 상태 기억
     assert all(x.collapsed for x in d2.graphs.values()) and d2.fold_all.text() == "그래프 모두 펴기"
@@ -144,7 +150,10 @@ def test_graph_fold_each_and_all_and_remembered(app, tmp_path):
     assert not any(c.graph.isHidden() for c in d.cards.values())
     d3 = DiagnosisScreen(CFG, None, None)                             # 기억 안 함 (테스트·캡처): 늘 펼침
     assert not d3.folded
-    for w in (d, d2, d3):
+    settings.setValue(FOLD_KEY, SMALL)                                # 예전 저장값 '작은 그래프 전체'
+    d4 = DiagnosisScreen(CFG, None, settings)
+    assert d4.folded == set(d4.cards) and all(c.collapsed for c in d4.cards.values())
+    for w in (d, d2, d3, d4):
         w.close()
 
 

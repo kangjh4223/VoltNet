@@ -126,6 +126,9 @@ def stylesheet(font, mono):
     QPushButton#remove:disabled {{ color: {DISABLED}; }}
     QPushButton#fold {{ background: transparent; border: none; border-radius: 8px; min-width: 30px; min-height: 26px; }}
     QPushButton#fold:hover {{ background: {GREY_SOFT}; }}
+    QPushButton#foldSmall {{ background: transparent; border: none; border-radius: 6px; min-width: 22px; min-height: 22px;
+                             max-width: 22px; max-height: 22px; padding: 0; }}
+    QPushButton#foldSmall:hover {{ background: {GREY_SOFT}; }}
     QPushButton#page {{ background: {CARD}; color: {MUTED}; border: 1px solid {LINE}; border-radius: 8px;
                         min-width: 34px; min-height: 32px; padding: 0 6px; font-size: 14px; }}
     QPushButton#page:hover {{ border-color: {BLUE_LINE}; color: {TEXT}; }}

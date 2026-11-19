@@ -23,7 +23,7 @@ DEFAULT_ITEM = "일반 기준값 (정확도 낮음)"
 GRAPHS = (("gw_rtt_p90", "rtt"), ("ext_rtt_p90", "rtt"), ("rssi_med", "signal"), ("dns_med", "dns"))
 CARDS = ("gw_jitter", "gw_loss_pct", "ext_loss_pct", "bg_mbps", "tcp_med")
 SPARK_FLOOR = {"gw_jitter": 5.0, "bg_mbps": 4.0, "tcp_med": 60.0}     # 작은 그래프 세로 범위 최소값 (평온할 때 납작하게)
-SMALL = "small"                     # 접힘 상태 이름: 숫자 카드의 작은 그래프 전체
+SMALL = "small"                     # 예전(11-18) 저장값: 숫자 카드 작은 그래프 전체 -> 읽을 때 카드 5개로 풀어 씀
 FOLD_KEY = "diagnosis/collapsed"    # QSettings: 접어 둔 그래프 (다음 실행에도 기억)
 
 
@@ -105,13 +105,16 @@ class DiagnosisScreen(QWidget):
         for m in CARDS:
             g = PingStrip() if m.endswith("loss_pct") else Sparkline(floor=SPARK_FLOOR[m])
             self.cards[m] = MetricCard(T.METRIC_VIEW[m]["title"], g, T.METRIC_HELP[m], T.metric_how(m))
-            crow.addWidget(self.cards[m], 1)
+            crow.addWidget(self.cards[m], 1, Qt.AlignTop)          # 하나만 접혀도 위로 붙게
+            self.cards[m].foldToggled.connect(lambda c, m=m: self._set_folded({m}, c))
         col.addLayout(crow)
         self.refs = {}
         self.settings = settings
         self.folded = set()
-        saved = settings.value(FOLD_KEY, "") if settings is not None else ""
-        self._set_folded({k for k in str(saved or "").split(",") if k}, True, save=False)
+        saved = {k for k in str((settings.value(FOLD_KEY, "") if settings is not None else "") or "").split(",") if k}
+        if SMALL in saved:                       # 예전 저장값 (작은 그래프 전체)
+            saved = (saved - {SMALL}) | set(CARDS)
+        self._set_folded(saved, True, save=False)
 
 
         self.clock = QTimer(self)
@@ -258,9 +261,9 @@ class DiagnosisScreen(QWidget):
             s = self.series.s[m]
             xs, ys = s.xy(now)
             self.graphs[m].update_data(xs, ys, s.loss_x(now), marks, now, spans)
-        if SMALL in self.folded:
-            return
         for m in CARDS:
+            if m in self.folded:
+                continue
             g = self.cards[m].graph
             if m.endswith("loss_pct"):
                 g.set_data(self.series.pings["gw" if m.startswith("gw") else "ext"])
@@ -271,20 +274,22 @@ class DiagnosisScreen(QWidget):
 
     # ------------------------------------------------------------------ 그래프 접기
     def _set_folded(self, keys, collapsed, save=True):
-        """keys: 큰 그래프 지표 이름들 또는 SMALL(숫자 카드의 작은 그래프 전체)."""
-        keys = {k for k in keys if k in self.graphs or k == SMALL}
+        """keys: 큰 그래프·숫자 카드의 지표 이름들 (카드마다 따로 접힘)."""
+        keys = {k for k in keys if k in self.graphs or k in self.cards}
         self.folded = (self.folded | keys) if collapsed else (self.folded - keys)
         for m in keys & set(self.graphs):
             self.graphs[m].set_collapsed(collapsed)
-        if SMALL in keys:
-            for c in self.cards.values():
-                c.set_graph_visible(not collapsed)
-        self.fold_all.setText("그래프 모두 펴기" if self.folded >= set(self.graphs) | {SMALL} else "그래프 모두 접기")
+        for m in keys & set(self.cards):
+            self.cards[m].set_graph_visible(not collapsed)
+        self.fold_all.setText("그래프 모두 펴기" if self.folded >= self._all_folds() else "그래프 모두 접기")
         if save and self.settings is not None:
             self.settings.setValue(FOLD_KEY, ",".join(sorted(self.folded)))
         if not collapsed:
             self._render_graphs()                # 다시 펴면 지난 3분을 바로 그림
 
+    def _all_folds(self):
+        return set(self.graphs) | {m for m, c in self.cards.items() if c.graph is not None}
+
     def _toggle_all(self):
-        everything = set(self.graphs) | {SMALL}
+        everything = self._all_folds()
         self._set_folded(everything, not self.folded >= everything)
