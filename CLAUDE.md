@@ -1,7 +1,7 @@
-# 기준 비교 네트워크 진단기 (컴퓨터공학부 캡스톤디자인)
+# 기준 비교 네트워크 진단 (컴퓨터공학부 캡스톤디자인)
 
 ## 한 줄 요약
-노트북 한 대로 장소별 **평소 네트워크 상태(기준)**를 10분 측정해 저장해 두고, 사용자가 불편할 때 **진단**을 켜면 최근 60초를 기준과 비교해 **어느 구간이 문제인지 규칙으로 판정**하고, **LLM은 그 판정을 쉬운 말로 설명**만 한다.
+노트북 한 대로 장소별 **평소 네트워크 상태(기준)**를 10분 측정해 저장해 두고, 사용자가 불편할 때 **진단**을 켜면 최근 60초를 기준과 비교해 **어느 구간이 문제인지 규칙으로 판정**하고, 판정을 **정해진 쉬운 문구로 설명**한다 (LLM 은 쓰지 않음, 설계 결정 1).
 
 - 대상: 네트워크 지식이 없는 일반 사용자, **Windows 노트북**, Wi-Fi
 - 언어: Python 3.10+, 표준 라이브러리 위주 (psutil 선택), DB는 SQLite
@@ -9,6 +9,11 @@
 
 ## 확정된 설계 결정 (임의로 바꾸지 말 것. 바꾸려면 먼저 사용자에게 물어보기)
 1. **판정은 규칙 기반, LLM은 설명만.** LLM 출력으로 판정을 바꾸지 않는다. LLM이 실패하면 `explain/fallback.py` 기본 문구.
+   - **LLM API 는 쓰지 않는다** (2026-11-18, 사용자 결정). 사용자에게 보이는 설명은 전부 `explain/fallback.py` 기본 문구.
+     코드(`explain/llm.py`)는 지우지 않고 '구현했지만 쓰지 않는 선택 기능'으로 남긴다 (`ANTHROPIC_API_KEY` 가 없으면 네트워크
+     요청 없이 바로 기본 문구, 화면 표시 '기본 안내'). `thresholds.json` 의 `llm.provider` 는 동결 파일이라 그대로 둔다
+     (키가 없으면 결과가 같음). 설명 문구를 다듬으려면 `fallback.py` 를 고친다 (동결 규칙상 허용).
+     시연·실험 PC 에 `ANTHROPIC_API_KEY` 환경변수가 없는지 확인. 보고서: 판정 = 규칙, 설명 = 정해진 문구, LLM 은 선택 기능·한계로
 2. **기준 측정 10분, 기준 이름은 사용자가 자유롭게** (예: `도서관 저녁`, `집`). 앞뒤 공백만 정리. (2026-11-15 변경, 사용자 결정)
    - 입력칸에 추천 이름을 미리 채움: 같은 Wi-Fi 기준의 장소 + 지금 시간대 → `집 오후` (모르면 `새 장소 오후`).
    - 시간대(새벽/오전/오후/저녁)·요일(평일/주말)은 고르는 칸 없이 **측정 시각으로 자동 기록만** (`baselines.time_slot/day_type`).
@@ -38,7 +43,8 @@
     외부 ping 이 처음 15개 연속 실패 + TCP 성공이면 세션당 한 번 다른 대상(1.1.1.1 ↔ 8.8.8.8)으로 교체.
     진단 중 교체되어 기준과 달라지면 이후 `ext_rtt_p90`·`ext_loss_pct` 는 '모름', TCP 연결 시간으로 대신 판정(결정 9와 같은 방식).
     재생(replay)도 세션과 기준의 ext_target 이 다르면 같은 처리.
-15. **판정용 신호 세기(rssi_med)는 netsh 신호 % 환산값**(signal_pct/2 - 100)으로 계산한다. netsh `Rssi` 줄은 저장만 하고 판정에 안 쓴다.
+15. **판정용 신호 세기(rssi_med)는 신호 % 환산값**(signal_pct/2 - 100)으로 계산한다. RSSI 값은 저장만 하고 판정에 안 쓴다.
+    (config-v3 부터 신호 % = WLAN API `wlanSignalQuality`, RSSI = `wlan_intf_opcode_rssi`. 둘 다 netsh 가 보여 주던 값과 같다)
     이 PC 드라이버는 Rssi 를 가끔만 갱신해서 멀어져도 -39 에 멈춰 있었고(WLAN API 로 읽어도 같은 값), 신호 % 는 95→50~60% 로 따라왔다.
     `thresholds.json` 의 `rssi_source`(기본 `signal_pct`, 예전 방식 `netsh_rssi`). 신호 % 가 없는 측정값(시뮬레이션)은 rssi_dbm.
     실시간·기준·재생·재현 확인 모두 `stats.window_stats(w, rssi_source(cfg))` 를 거친다. 소스를 바꾸면 `recompute-baselines`.
@@ -91,7 +97,7 @@
   규칙·기준값·정답 정의를 바꾸지 않는다 (바꾸면 그 결과는 다시 조정용 데이터가 되고, 새 실험이 필요하다).
 - 통제하지 않은 실제 사건(예: 정상 단계 중 휴대폰 회선 지연)이 생긴 구간도 라벨을 고치거나 빼지 않는다. 그대로 두고 기록에 남긴다.
 
-## 동결 규칙 (config-v1 2026-11-14 → **config-v2 2026-11-17**, 지금은 v2)
+## 동결 규칙 (config-v1 2026-11-14 → config-v2 2026-11-17 → **config-v3 2026-11-19 (측정 Windows API)**, 지금은 v3)
 - **고쳐도 되는 것**: `ui/`, 콘솔 출력, 안내 문구(`explain/fallback.py`, LLM 프롬프트), 판정과 무관한 버그,
   실험·보고 도구의 기록 기능(`experiment --phase`, `tools/report.py`. 판정·정답 계산 방식은 그대로)
 - **고치면 안 되는 것**: `analysis/`, `config/thresholds.json`, `probes/` 측정 방식, `baseline/` 계산
@@ -107,22 +113,33 @@
     평가하지 않고 **3차 실험(`experiment --phase 3`)으로만** 평가한다. 2차(v1) 결과 99% 는 그대로 주 결과로 보고한다.
   - 3차 최소: 집 `home_congestion` 1회 (다른 기기 다운로드의 외부 손실을 v2 도 잡는지). 가능하면 빠른 회선에서 노트북
     대용량 다운로드 단계(기대 '정상', 실험 전에 plan 에 정함)로 세션 30 상황이 조용해졌는지도.
-- 차수 ↔ 태그: `tools/experiment.py` 의 `FREEZE_TAGS = {2: config-v1, 3: config-v2}`, `CURRENT_PHASE = 3`.
+- **config-v3** (2026-11-19, 팀 결정): 측정을 셸 명령 출력 파싱(ping -t, netsh, PowerShell)에서 **Windows API** 로 바꿈
+  (`probes/winapi.py`). 판정 코드·`thresholds.json` 은 v2 그대로.
+  - 계기: 개발 PC 로캘이 한국어로 바뀌자 netsh 가 UTF-8 로 출력해서 동결 코드(OEM 949 로 읽음)가 신호 %·연결 상태·링크 속도를
+    못 읽었다. 대상 사용자(한국어 Windows 일반 사용자)에게 그대로 생길 문제. 명령 출력의 언어·인코딩에 기대는 구조 자체의 약점.
+  - ping 은 ping.exe 가 내부에서 쓰는 `IcmpSendEcho` 를 같은 규칙으로 불러 측정 특성을 유지 (RTT 밀리초 정수, 0 → 0.5).
+    Wi-Fi 신호 %·RSSI·링크 속도·채널은 netsh 가 보여 주던 값 그대로. → 같은 시간 나란히 비교 결과는 진행 상황 참고
+  - 바뀐 점: Wi-Fi 를 '첫 번째 무선 인터페이스'가 아니라 **기본 경로 어댑터**에서 읽는다 (외장 어댑터를 꽂으면 netsh 는 다른 어댑터를 읽을 수 있었음).
+    기본 경로 = `GetBestInterface(8.8.8.8)` (라우트 + 인터페이스 메트릭. v2 는 RouteMetric 만 봤음).
+  - 평가: **4차 실험(`experiment --phase 4`)**. 3차(v2)는 그대로 둔다 (3차는 다른 노트북에서 했을 수 있음).
+    측정 값이 같은 것을 비교로 확인했으므로 기존 기준(v2 이하로 잰 것)을 그대로 쓸 수 있다. 다만 4차 보고에는 기준을 v3 로
+    다시 재서 쓰는 것을 권장 (조건을 깔끔하게).
+- 차수 ↔ 태그: `tools/experiment.py` 의 `FREEZE_TAGS = {2: config-v1, 3: config-v2, 4: config-v3}`, `CURRENT_PHASE = 4`.
   세션 메모 'N차(태그) @ 커밋' → report 가 1차/2차/3차로 나눔. report 의 재생은 동결 실험 세션이면 그 세션이 실제로 쓴
   설정(`sessions.config_json`)으로 해서, v2 로 바꿔도 2차(v1) 재생 결과가 안 바뀐다 (바꾼 뒤 report 숫자 같음 확인).
   `reports/sensitivity.md` 는 v1 기준으로 만든 스냅샷(v2 의 근거)이라 다시 만들지 않았다.
-- 확인: `git diff config-v2 -- netdiag/analysis config/thresholds.json netdiag/probes netdiag/baseline netdiag/tools/replay.py`
-  가 비어 있어야 한다. `experiment --phase 3` 은 시작할 때 이걸 확인해서 다르면 경고하고 세션 메모에 남긴다.
-  (`--phase 2` 는 config-v1 과 비교하므로 지금 코드로는 경고가 뜬다. 새 실험은 --phase 3)
+- 확인: `git diff config-v3 -- netdiag/analysis config/thresholds.json netdiag/probes netdiag/baseline netdiag/tools/replay.py`
+  가 비어 있어야 한다. `experiment --phase 4` 는 시작할 때 이걸 확인해서 다르면 경고하고 세션 메모에 남긴다.
+  (`--phase 2`·`--phase 3` 은 config-v1·v2 와 비교하므로 지금 코드로는 경고가 뜬다(probes/ 가 바뀜). 새 실험은 --phase 4)
 - **혼잡은 실측 근거 없이 동결했다.** 집에서는 다른 기기(휴대폰) 트래픽으로도 공유기 RTT 가 14→19ms 수준만 올라서
   'Wi-Fi 혼잡·간섭' 판정이 한 번도 나오지 않았다. 혼잡 규칙과 지터(trim10)의 실제 혼잡 민감도는 시뮬레이션·테스트로만 확인 (보고서 한계).
 
 ## 측정 항목
 | 측정 | 간격 | 방법 (Windows) | 지표 |
 |---|---|---|---|
-| 공유기 ping | 응답마다(약 1초) | `ping -t <gateway>` 를 계속 켜 두고 한 줄씩 읽기 | p90, 손실률, 지터(연속 RTT 차이의 절댓값, **trim10** = 큰 쪽 10% 빼고 평균) |
-| 외부 ping | 응답마다 | `ping -t 8.8.8.8` | p90, 손실률 |
-| Wi-Fi | 5초 | `netsh wlan show interfaces`. 판정용 신호 = 신호 % 환산값(신호%/2-100, 설계 결정 15). Rssi 줄은 저장만 | 신호 중앙값(dBm), 연결 상태 |
+| 공유기 ping | 응답마다(약 1초) | ICMP API `IcmpSendEcho` (ping.exe 와 같은 API·규칙: 32바이트, 시간 초과 1초, 결과 뒤 1초 쉼). v2 까지는 `ping -t` 출력 파싱 | p90, 손실률, 지터(연속 RTT 차이의 절댓값, **trim10** = 큰 쪽 10% 빼고 평균) |
+| 외부 ping | 응답마다 | ICMP API (`8.8.8.8`) | p90, 손실률 |
+| Wi-Fi | 5초 | WLAN API `WlanQueryInterface`, **기본 경로 어댑터**의 것 (v2 까지는 netsh 첫 번째 무선 인터페이스). 판정용 신호 = 신호 % 환산값(신호%/2-100, 설계 결정 15). RSSI 는 저장만 | 신호 중앙값(dBm), 연결 상태 |
 | DNS | 5초 | 시스템 DNS 서버에 UDP 질의 직접 전송 (캐시 우회) | 중앙값, 실패율 |
 | TCP | 5초 | google.com:443 연결 시간 (보조) | 중앙값 |
 | 배경 트래픽 | 1초 | psutil pernic, 기본 인터페이스 | 윈도우 안 1초 값(수신+송신)의 **p90** Mbps. 기준 측정의 트래픽 제외 조건도 같은 지표 |
@@ -135,10 +152,11 @@ netdiag/
   engine.py            ★ Engine: 상태 기계(대기/기준 측정 중/진단 중), 스레드, 이벤트 큐
   cli.py               콘솔 화면 + 명령 (baseline, diagnose, list, replay, evaluate, experiment, report,
                        recompute-baselines, backup, demo, ui)
-  proc_guard.py        Windows Job Object: 강제 종료돼도 이 프로그램이 만든 ping -t 자식이 같이 끝남 (실제 측정 전에 한 번)
+  proc_guard.py        Windows Job Object: 강제 종료돼도 이 프로그램이 만든 자식 프로세스가 같이 끝남 (v2 까지의 ping -t. v3 는 자식 없음)
   probes/
-    parsers.py         ping 줄 / netsh 출력 파서 (순수 함수, 한·영 Windows)
-    live.py            실제 측정 (Windows). PingStream, 느린 프로브, 트래픽
+    winapi.py          Windows API 직접 호출 (ctypes): ICMP echo(Pinger), WLAN 연결 정보(wifi_status), 기본 경로(IP Helper)
+    parsers.py         ping 줄 / netsh 출력 파서 (v2 까지 측정에 씀. 지금은 비교 확인용)
+    live.py            실제 측정 (Windows). PingStream, 느린 프로브, 트래픽 (v3: winapi 사용)
     sim.py             시뮬레이션 측정 (상황 프로필, generate() 는 순수 생성기)
   pipeline/window.py   WindowBuilder, iter_windows  ← 실시간/기준/재생이 모두 이걸 거침
   analysis/            ★ 순수 함수만 (네트워크·DB·파일·시계 접근 금지)
@@ -160,12 +178,12 @@ netdiag/
   tools/experiment.py  실험 모드: plan 파일대로 단계 안내 + 정답 라벨 자동 기록, 단계 시작 후 제외(settle) 정확도,
                        --phase 2 동결 확인(freeze_status)
   ui/                  데스크톱 화면 (python -m netdiag ui). analysis/ 는 읽기만
-    theme.py / text.py 색·글꼴 / 화면 문구 (개발 용어 없음: '최근 1분', '보통 6ms 이하', '10분 측정 · 11/14 15:20')
+    theme.py / text.py 색(어두운 테마)·글꼴 / 화면 문구 (개발 용어 없음: '최근 1분', '보통 6ms 이하', '10분 측정 · 11/14 15:20')
     viewmodel.py       ★ Qt 없는 표시 로직 (테스트): 구간 4칸, 배너, 카드, 조치 전후 비교, 그래프 버퍼
     controller.py      Engine.events 를 0.2초마다 비워 Qt 신호로, 느린 명령은 백그라운드, 알림(toast)
     main_window.py     화면 전환, 확인 대화상자, 측정 중 닫기(확인 → stop → stopped 기다린 뒤 닫기)
     screens/           first_run(①) home(②) baseline_run(기준 측정 중) diagnosis(③)
-    widgets/           카드·배지·아이콘, 판정 배너, 구간 4칸, 그래프(pyqtgraph), 숫자 카드, 설명, 판정 기록
+    widgets/           카드·배지·아이콘, 판정 배너, 구간 4칸, 그래프(pyqtgraph, 접기), 숫자 카드(+작은 그래프), 설명, 판정 기록
     capture.py         --capture: 정해진 흐름을 자동으로 돌리며 화면 저장 (docs/screenshots)
   tools/report.py      보고서용 표: 1차/2차 나눠서 실시간·재생(개인/고정) 정확도, 시나리오별, 정상 오탐률, 혼동 행렬 → md + csv
                        (맨 위: 개인 vs 고정 결과가 갈린 곳. 2차인데 기준과 다른 Wi-Fi 세션은 제외, Wi-Fi 바뀜·시계 점프 표시)
@@ -189,7 +207,7 @@ plans/*.json           실험 계획 (steps: scenario, expected, sec, instructio
 ```
 
 ## DB (storage/schema.sql)
-baselines(ext_target) · sessions(kind=baseline|diagnosis, config_json, gw_ping_ok, ext_ping_ok, ext_target, note) · ping_results(응답 하나하나) · slow_samples(5초) · traffic_samples(1초) · baseline_stats · window_results(5초 판정, 비교표 JSON) · events(type=verdict_change|user_mark|network_change|clock_jump + LLM 요청/응답, llm_error=실패 이유) · ground_truth(실험 정답 라벨, accept_json=허용 판정 목록, repro=상황 재현 여부·repro_note=근거). window_results.detail_json=원판정 상세.
+baselines(ext_target, hidden=목록에서 지움) · sessions(kind=baseline|diagnosis, config_json, gw_ping_ok, ext_ping_ok, ext_target, note) · ping_results(응답 하나하나) · slow_samples(5초) · traffic_samples(1초) · baseline_stats · window_results(5초 판정, 비교표 JSON) · events(type=verdict_change|user_mark|network_change|clock_jump + LLM 요청/응답, llm_error=실패 이유) · ground_truth(실험 정답 라벨, accept_json=허용 판정 목록, repro=상황 재현 여부·repro_note=근거). window_results.detail_json=원판정 상세.
 시간은 DB 에서 epoch 밀리초 정수, 파이썬에서는 초(float). 변환은 `storage/db.py` 의 `ms()`, `sec()` 에서만.
 
 ## 실행
@@ -208,9 +226,9 @@ python -m netdiag evaluate --session 3 --settle          # --settle: 정답 구�
 python -m netdiag experiment --plan plans/home_basic.json # 단계별 안내, Enter 로 단계 시작, 라벨 자동, 끝나면 정확도
 python -m netdiag recompute-baselines                     # rssi_source 등 측정 계산을 바꾼 뒤 기준 통계 다시 계산
 python -m netdiag replay --session 6 --compare --settle --recheck   # --recheck: 재현 여부를 지금 설정으로 다시 확인
-python -m netdiag experiment --plan plans/home_congestion.json --phase 3 --baseline "집1115"  # 3차(config-v2): 기준 지정 필수,
-                                                          # config-v2 동결 확인 + 같은 Wi-Fi 기준 확인, 메모 "3차(config-v2) @ 커밋"
-                                                          # (2차 = --phase 2 = config-v1, 끝남)
+python -m netdiag experiment --plan plans/home_congestion.json --phase 4 --baseline "집1115"  # 4차(config-v3): 기준 지정 필수,
+                                                          # config-v3 동결 확인 + 같은 Wi-Fi 기준 확인, 메모 "4차(config-v3) @ 커밋"
+                                                          # (2차 = --phase 2 = config-v1, 3차 = --phase 3 = config-v2)
 python -m netdiag sensitivity --watch 30                  # 기준값 민감도 분석 (reports/sensitivity.md). 기준값을 고르는 용도 아님
 python -m netdiag report                                  # reports/ 에 report.md, steps.csv, summary.csv, confusion.csv (1차/2차 나눔)
 
@@ -245,7 +263,7 @@ python -m netdiag baseline --name 테스트 --sim
 python -m netdiag diagnose --sim   # 진단 중 'sim congestion' 입력하면 상황 변경 + 정답 라벨 자동
 python -m netdiag experiment --plan plans/home_basic.json --sim --step-sec 60   # 실험 순서 연습
 ```
-LLM: 환경변수 `ANTHROPIC_API_KEY` 가 있으면 사용, 없으면 기본 문구. 키를 코드나 깃에 넣지 말 것.
+LLM: 쓰지 않음 (설계 결정 1, 2026-11-18). 환경변수 `ANTHROPIC_API_KEY` 를 설정하지 않으면 기본 문구만 쓴다. 키를 코드나 깃에 넣지 말 것.
 
 ## 코딩 규칙
 - 사용자에게 보이는 문자열은 한국어, 존댓말 '~해요' 체.
@@ -261,7 +279,6 @@ LLM: 환경변수 `ANTHROPIC_API_KEY` 가 있으면 사용, 없으면 기본 문
 - 변경 후 `python -m pytest -m "not slow"` 와 `python -m netdiag demo` 가 통과해야 한다.
 
 ## 진행 상황
-- **나중에 할 일 (맨 마지막)**: 사용자용 기준 삭제 기능 (화면·CLI). 실험에 쓰인 기준은 삭제도 막을 것 (교체 보호와 같은 이유)
 - **실험 브랜치(wifi-switch) 아이디어 메모** (2026-11-19)
   - **일정 (사용자 결정, 2026-11-19)**: 11/22(일)까지는 본 기능(진단기) 문제 해결과 직접 측정·데이터 모으기에 집중.
     실험 브랜치 확장은 11/23 주에 여유가 있으면
@@ -312,6 +329,13 @@ LLM: 환경변수 `ANTHROPIC_API_KEY` 가 있으면 사용, 없으면 기본 문
     - 내장 첫 스캔에서 지금 연결된 공유기 1개만 나옴, 다시 스캔하니 17개
     - 다운로드 8~16Mbps (학교 제한 또는 측정 서버 영향, 확인 안 함)
   - 안 함: 측정 기록 쌓기 (SSID·시간대별 과거 점수)
+- [x] **기준 목록에서 지우기** (2026-11-18): 시작 화면 표 오른쪽 × → 확인 → **숨기기**(`baselines.hidden=1`, `Engine.hide_baseline`).
+      진짜로 지우지 않는 이유: 기준 행을 지우면 그 기준과 비교한 진단 세션의 `baseline_id` 가 NULL 이 되어(SET NULL) 개인 기준
+      재생을 못 함 (예: 도서관·카페 기준은 라벨 없는 세션 32·34·39·40 의 개인 vs 고정 비교 근거라 '실험에 쓰임'에도 안 걸림).
+      숨기면 시작 화면 목록·드롭다운·자동 선택·추천 이름에서만 빠지고(`list_baselines(visible_only=True)`), 재생·보고서·
+      recompute·CLI `list`(표시 '화면 목록에서 지움')는 그대로. 실험에 쓰인 기준은 × 비활성화(툴팁) + Engine 도 거절,
+      측정 중·시작 준비 중에도 거절. 같은 이름으로 다시 측정하면 교체 확인('예전에 목록에서 지운 기준') 후 다시 보임.
+      되살리기 화면은 없음 (기록은 남아 있으니 필요하면 DB `hidden=0`)
 - [x] **기준 이름 단순화** (2026-11-15, 설계 결정 2): 시간대·요일 선택(10c5650)은 취소하고 되돌림 → 자유 이름 + 추천 이름,
       시간대·요일은 자동 기록, 같은 Wi-Fi·가까운 시간대·최근 순 자동 선택(시작 화면 드롭다운), 실험에 쓰인 기준 교체 막기
       (지금 5개: 집-새벽/오전/오후-주말, 핫스팟-오후/저녁-주말), 2차는 `--baseline` 필수. 같은 이름 재측정 때 기록된 시간대·장소도 갱신.
@@ -461,6 +485,54 @@ LLM: 환경변수 `ANTHROPIC_API_KEY` 가 있으면 사용, 없으면 기본 문
   - [조치 후 다시 확인] = 같은 기준으로 새 진단 + 조치 전후 한 줄. 진단 중 기준 변경 = 확인 후 새 진단
   - error / network_change / clock_jump / 버튼 확인은 위쪽에 잠깐 뜨는 알림, 시작 준비 중에는 버튼 비활성화 + '준비 중…'
   - offscreen(화면 없이)에서는 시스템 글꼴 목록을 못 읽어서 맑은 고딕·Consolas 파일을 직접 등록 (`theme.pick_font`)
+  - **어두운 테마만** (2026-11-18, 사용자 결정): 진한 보라빛 남색 배경(`#0E0A1C`) + 카드(`#1A1330`), 강조·기본 버튼 청록(`#1595C2`),
+    정상·현재 값 밝은 하늘색(`#38C6F4`), 문제 밝은 주황(`#FF9B5E`). 파랑/주황 원칙(빨강·초록 안 씀)은 그대로. 밝은 테마 옵션은 없음.
+    색은 `ui/theme.py` 상수로만 (화면 코드에 색 코드 직접 쓰지 않기). 드롭다운 화살표는 `ui/assets/chevron_down.svg`.
+    `styleHints().setColorScheme(Dark)` 로 Windows 제목 표시줄·기본 대화상자도 어둡게 (Qt 6.8+). `docs/screenshots` 다시 캡처,
+    `docs/mockups` 는 밝은 설계 목업 그대로
+  - **그래프 접기 + 숫자 카드 작은 그래프** (2026-11-18): 큰 그래프 4개는 오른쪽 위 ˄/˅ 로 그래프만 접음(제목·배지·숫자·설명 줄은
+    남음), 범례 줄 오른쪽 '그래프 모두 접기/펴기'(작은 그래프 포함). 접힌 상태는 `QSettings`(netdiag/netdiag-ui)에 기억
+    (실제 실행만. 테스트·`--capture` 는 늘 펼침). 접혀도 측정값은 계속 모으고 그리기만 쉼.
+    숫자 카드 아래 `widgets/sparkline.py`: 지터 = 판정마다의 1분 값(카드 숫자와 같음), 배경 트래픽 = 1초 값, TCP = 5초 값,
+    점선은 카드 설명 줄과 같은 값(`VM.card_refs`: 지터 평소 p90, TCP 평소 중앙값, 트래픽 '많음 기준'). 판정 경계를 화면에서
+    다시 계산하지 않는다. 손실률 2개는 선 대신 최근 ping 60개 칸 띠(응답 하늘색, 손실 주황)
+  - **지표 설명 ⓘ** (2026-11-18): 큰 그래프 4개·숫자 카드 5개 제목 옆 ⓘ 에 마우스를 올리거나 누르면 쉬운 설명
+    (`text.METRIC_HELP`: 무엇을 재는지 + 나빠지면 무슨 뜻인지, 2문장). 아이콘은 직접 그림(`common.InfoIcon`).
+    DNS 실패율(`dns_fail_pct`)은 판정 지표지만 화면에 숫자로는 없음 (DNS 그래프의 주황 눈금·DNS 칸으로만 보임.
+    DNS 그래프 배지는 응답 시간만 봐서 실패율만 나쁠 때 판정과 어긋날 수 있음: 사용자가 나중으로 미룸)
+  - **진단 화면 순서** (2026-11-18): 판정 배너(결론) → **안내 + 판정 기록**(할 일) → 그래프·지표(근거).
+    설명 카드 제목 '무슨 일이 일어나고 있나요' → **'안내'**, 옆 작은 글씨는 안내를 만든 시각만 (LLM 구분 없앰).
+    판정 기록 높이는 안내 카드(최소 240px)에 맞추고 넘치면 카드 안에서 스크롤 (기록이 쌓여도 아래가 안 밀림).
+    `docs/mockups/③` 은 예전 순서(설명이 맨 아래) 그대로: 구현하며 바꿈
+  - **이름·아이콘** (2026-11-18, 사용자 결정): 프로그램 이름 '기준 비교 네트워크 진단기' → **'기준 비교 네트워크 진단'**
+    (화면 제목·창 제목·CLI 도움말·README·이 문서). 앱 아이콘은 심박선 → 청록 둥근 사각형 안 흰 Wi-Fi 부채꼴
+    (`common.paint_app_icon`, 직접 그림). 같은 그림을 창·작업 표시줄 아이콘으로도 (`app_icon()`, AppUserModelID 'netdiag.ui').
+    `docs/mockups/` 와 `docs/architecture.svg`(사용자 파일)에는 예전 이름·아이콘이 남아 있음
+  - **문제 판정 구간** (2026-11-18): 확정 판정이 문제(정상·판정 중 말고)인 기간을 큰 그래프·작은 그래프 배경에 옅은 주황
+    (`theme.SPAN_ALPHA` 0.14, 빨강 아님: 파랑/주황 원칙). 문제→다른 문제는 이어지고, 아직 문제면 '지금'까지
+    (`LiveSeries.verdict`/`spans_x`). 판정은 전체 하나라 모든 그래프에 같은 구간 (지표별 나쁨 구간이 아님,
+    어느 지표가 나빴는지는 배지·선). 범례 '■ 문제 판정 구간'. 손실률 칸 띠는 시간 축이 아니라 안 칠함
+    판정 변경 라벨은 겹치면 최근 것만 (세로선은 모두 남음, 지난 판정은 '판정 기록'에)
+  - **저장된 기준 표 '더 보기'** (2026-11-18): 시작 화면 표는 최근 측정 5개만(`VM.HOME_ROWS`), 나머지는 '더 보기 (N개)' / '접기'.
+    '현재 위치' 기준은 오래됐어도 항상 보임 (`VM.limit_rows`). 비교 기준 드롭다운은 전부
+  - **즐겨찾기 ★** (2026-11-18): 표 이름 앞 별(직접 그림, 켜짐 = 채운 하늘색. 노랑은 '문제' 색과 헷갈려서 안 씀).
+    `baselines.favorite`(마이그레이션), `Engine.set_favorite`(측정 중에도 됨, 숨긴 기준은 안 됨). 즐겨찾기 먼저(그 안은
+    최근 순), 즐겨찾기·현재 위치는 5개 제한과 상관없이 항상 보임. 드롭다운은 같은/다른 Wi-Fi 묶음 안에서만 즐겨찾기 먼저.
+    **보이는 순서에만 쓰고 진단 기준 자동 선택(`match_baseline`, 설계 결정 2)에는 안 씀**. 교체 재측정해도 유지
+- [x] **측정을 Windows API 로 전환 (config-v3)** — 2026-11-19, 브랜치 `q09009-winapi-probes` → PR #1 로 main 에 합침(eb3a1f3) → `config-v3` 태그
+  - `probes/winapi.py`(ctypes): ICMP `IcmpSendEcho`, WLAN `WlanQueryInterface`, IP Helper `GetBestInterface`·`GetAdaptersAddresses`.
+    `live.py` 는 셸 명령을 하나도 띄우지 않는다. `analysis/`·`thresholds.json`·`baseline/` 은 그대로
+  - 같은 시간 나란히 비교 (`scratch/compare_winapi.py`, 한국어 로캘 PC, 집 5GHz, 외장 어댑터도 연결된 상태, 3분):
+    Wi-Fi 36번 SSID·BSSID·신호 %·수신/송신 속도·채널·연결 상태 모두 36/36 같음, RSSI 도 같은 값.
+    공유기 ping: 개수 179/179, 간격 1.010/1.010초, 중앙값 1.0/1.0ms. 외부 ping: 개수 174/176, 간격 1.040/1.023초,
+    중앙값 32/32ms, p90 87.3/88.6ms, 손실 6/3 (서로 다른 순간에 보낸 ping 이라 손실은 우연 차이. 1차 비교에서는 1/3)
+  - 첫 비교에서 간격이 달랐음(외부 1.055 vs 1.015초): ping.exe 는 응답이면 '보낸 시각부터' 1초 간격이었다 → 맞춤 (손실이면 2초는 그대로)
+  - 덤으로 고쳐진 것: 예전 파서는 어댑터가 둘이면 '첫 번째 무선 인터페이스'를 읽었고, 한국어 로캘에서는 '이름' 줄을 못 알아봐서
+    마지막 인터페이스(외장, 다른 SSID) 값으로 덮어썼다 (2026-11-19 확인: 예전 `get_wifi()` 가 외장 SSID·Rssi 를 돌려줌).
+    이제 실제로 인터넷이 나가는 기본 경로 어댑터를 읽는다
+  - 측정값이 같아서 기존 기준을 그대로 써도 비교 조건이 깨지지 않는다. 4차 보고에는 v3 로 새로 잰 기준을 권장
+- [ ] **4차 실험 (config-v3)**: `experiment --plan plans/home_congestion.json --phase 4 --baseline <같은 Wi-Fi 기준>` 최소 1회.
+      (3차(config-v2)는 한국어 로캘 PC 에서는 측정이 깨져서 할 수 없음)
 - [ ] **config-v2 → 3차 실험** (2026-11-17 태그): `experiment --plan plans/home_congestion.json --phase 3 --baseline <같은 Wi-Fi 기준>`
       최소 1회. 보고서에는 2차(v1) 주 결과 + '기준값 하나 고친 v2 의 확인 실험'으로 따로
 - [x] **기준값 민감도 분석** (2026-11-17, `python -m netdiag sensitivity --watch 30` → `reports/sensitivity.md`):

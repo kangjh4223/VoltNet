@@ -1,7 +1,8 @@
-"""판정 기록 (최근 것이 위)."""
+"""판정 기록 (최근 것이 위). 높이는 옆 안내 카드에 맞추고, 넘치면 카드 안에서 스크롤한다
+(기록이 쌓이면서 아래 지표들이 밀려 내려가지 않게)."""
 import time
 
-from PySide6.QtWidgets import QGridLayout, QWidget
+from PySide6.QtWidgets import QFrame, QGridLayout, QScrollArea, QSizePolicy, QWidget
 
 from netdiag.ui import theme
 from netdiag.ui.widgets.common import Card, label
@@ -14,20 +15,29 @@ class Timeline(Card):
         super().__init__(margins=(28, 24, 28, 24), spacing=14)
         self.lay.addWidget(label("판정 기록", "h2"))
         self.box = QWidget()
+        self.box.setStyleSheet("background: transparent;")
         self.grid = QGridLayout(self.box)
         self.grid.setContentsMargins(0, 0, 0, 0)
         self.grid.setHorizontalSpacing(18)
         self.grid.setVerticalSpacing(6)
         self.grid.setColumnStretch(0, 0)
         self.grid.setColumnStretch(1, 1)
-        self.lay.addWidget(self.box)
-        self.lay.addStretch(1)
+        self.grid.setRowStretch(MAX_ROWS * 2, 1)          # 기록이 적을 때 위로 붙게
+        self.area = QScrollArea()
+        self.area.setWidgetResizable(True)
+        self.area.setFrameShape(QFrame.NoFrame)
+        self.area.setStyleSheet("QScrollArea, QScrollArea > QWidget > QWidget { background: transparent; }")
+        self.area.setWidget(self.box)
+        self.lay.addWidget(self.area, 1)
+        # 세로 크기는 옆 안내 카드가 정함 (이 카드는 그 높이 안에서 스크롤)
+        self.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Ignored)
         self.entries = []
 
     def add(self, title, sub="", problem=False, ts=None):
         self.entries.insert(0, (ts or time.time(), title, sub, problem))
         del self.entries[MAX_ROWS:]
         self._render()
+        self.area.verticalScrollBar().setValue(0)        # 새 기록(맨 위)이 보이게
 
     def clear(self):
         self.entries = []

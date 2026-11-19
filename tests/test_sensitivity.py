@@ -10,6 +10,7 @@ from netdiag.config import load_config
 from netdiag.probes.sim import generate
 from netdiag.storage.db import Storage
 from netdiag.tools import sensitivity as sv
+from netdiag.tools.experiment import FREEZE_TAG
 from netdiag.tools.replay import replay
 from netdiag.tools.report import collect, summarize
 
@@ -92,7 +93,7 @@ def test_frozen_row_matches_report(db, monkeypatch):
         fp_wrong, normal_w = summary[phase]["fp"]["personal"]
         assert rows[0]["acc"][phase]["normal_fp"] == [fp_wrong, normal_w]
     md = sv.to_markdown(rows, used, 75, watch=(s1,))
-    assert "동결 설정(config-v2)은 바꾸지 않았다" in md and f"세션 {s1} 경고" in md and "엄격 x0.5" in md
+    assert f"동결 설정({FREEZE_TAG})은 바꾸지 않았다" in md and f"세션 {s1} 경고" in md and "엄격 x0.5" in md
 
 
 def test_cli_writes_files(db, tmp_path, capsys):

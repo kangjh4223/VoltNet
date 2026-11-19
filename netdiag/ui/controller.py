@@ -18,7 +18,7 @@ class AppController(QObject):
     toast = Signal(str, str)            # 문구, 종류(info | warn)
     busy = Signal(bool)                 # 시작 준비 중 (버튼 비활성화 + '준비 중…')
     baselineStarted = Signal(object)    # start_baseline 결과 dict
-    baselineNeedsConfirm = Signal(str, str)   # 장소, 기준 이름 (같은 이름 교체 확인)
+    baselineNeedsConfirm = Signal(str, str, bool)   # 입력한 이름, 기준 이름, 목록에서 지운 기준인지 (같은 이름 교체 확인)
     diagnosisStarted = Signal(int)
     startFailed = Signal(str)
 
@@ -103,11 +103,32 @@ class AppController(QObject):
         def done(r):
             self._set_busy(False)
             if r["needs_confirm"]:
-                self.baselineNeedsConfirm.emit(name, r["name"])
+                self.baselineNeedsConfirm.emit(name, r["name"], bool(r.get("hidden")))
             else:
                 self.baselineStarted.emit(r)
         self._bg(lambda: self.engine.start_baseline(name, confirm_replace=confirm_replace,
                                                     duration_sec=self.baseline_sec), done, self._failed)
+
+    def set_favorite(self, name, favorite):
+        """즐겨찾기 켜기/끄기. DB 한 줄이라 바로 부른다. -> 성공 여부 (실패 이유는 알림으로)."""
+        try:
+            self.engine.set_favorite(name, favorite)
+        except ValueError as e:
+            self.toast.emit(str(e), "warn")
+            return False
+        return True
+
+    def hide_baseline(self, name):
+        """목록에서 기준 지우기 (숨기기). DB 한 줄이라 바로 부른다. -> 성공 여부 (실패 이유는 알림으로)."""
+        if self.starting:
+            return False
+        try:
+            self.engine.hide_baseline(name)
+        except (ValueError, RuntimeError) as e:
+            self.toast.emit(str(e), "warn")
+            return False
+        self.toast.emit(f"‘{name}’ 기준을 목록에서 지웠어요.", "info")
+        return True
 
     def start_diagnosis(self, baseline_name=None):
         if self.starting:

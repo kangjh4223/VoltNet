@@ -25,12 +25,27 @@ from ctypes import wintypes
 
 import subprocess
 
-from netdiag.probes.live import ENC, NO_WINDOW
+import codecs
+import locale
+
+NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+
+
+def _oem_encoding():
+    """UTF-8 이 아닐 때 쓰는 OEM 코드페이지 (config-v3 전 live.ENC 와 같음. 본 측정은 이제 Windows API 라 실험 코드에만 둔다)."""
+    try:
+        codecs.lookup("oem")
+        return "oem"
+    except LookupError:
+        return locale.getpreferredencoding(False) or "utf-8"
+
+
+ENC = _oem_encoding()
 from netdiag.experimental.probe import split_netsh_interfaces, profile_is_metered
 
 
 def run(cmd, timeout=15):
-    """live.run 과 같지만 UTF-8 을 먼저 시도한다.
+    """예전 live.run 과 같지만 UTF-8 을 먼저 시도한다.
     시스템 로캘이 한국어(949)인 PC 에서 창 없이 실행하면 netsh 는 UTF-8 로, ping 은 cp949 로 내보낸다."""
     try:
         b = subprocess.run(cmd, capture_output=True, timeout=timeout, creationflags=NO_WINDOW).stdout

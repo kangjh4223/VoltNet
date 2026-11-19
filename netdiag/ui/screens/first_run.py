@@ -46,8 +46,8 @@ class FirstRunScreen(QWidget):
             dot.setFixedSize(30, 30)
             on = i == 0
             dot.setStyleSheet(f"border-radius: 15px; font-weight: 700; "
-                              f"background: {theme.DARK if on else theme.CARD}; color: {'white' if on else theme.MUTED};"
-                              f"border: 1px solid {theme.DARK if on else '#C9CED6'};")
+                              f"background: {theme.ACCENT if on else theme.CARD}; color: {theme.ON_ACCENT if on else theme.MUTED};"
+                              f"border: 1px solid {theme.ACCENT if on else theme.LINE};")
             st.addWidget(dot)
             tl = label(t)
             tl.setStyleSheet(f"font-weight: {'700' if on else '400'}; color: {theme.TEXT if on else theme.MUTED};")

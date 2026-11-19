@@ -8,7 +8,7 @@ from netdiag.analysis.rules import (CONGESTION, DISCONNECTED, DNS, ISP, NORMAL, 
                                     WEAK_SIGNAL, Verdict, diagnose)
 from netdiag.analysis.status import evaluate
 from netdiag.config import load_config
-from netdiag.models import NetworkInfo, PingResult, SlowSample
+from netdiag.models import NetworkInfo, PingResult, SlowSample, TrafficSample
 from netdiag.ui import text as T
 from netdiag.ui import viewmodel as VM
 
@@ -226,3 +226,79 @@ def test_signal_label_limits_come_from_thresholds():
     T.configure(c2)
     assert T.signal_label(75) == "보통"
     T.configure(cfg)
+
+
+def test_live_series_card_graphs():
+    """숫자 카드 작은 그래프: 트래픽(수신+송신 Mbps, 판정과 같은 계산), TCP(실패는 손실 점), 지터(판정마다 1분 값),
+    손실률 칸 띠(최근 ping 60개)."""
+    now = time.time()
+    ls = VM.LiveSeries(horizon=180)
+    items = [TrafficSample(now - 3, 1500, 500), TrafficSample(now - 2, None, None),
+             SlowSample(now - 2, tcp_ms=45.0, tcp_ok=True), SlowSample(now - 1, tcp_ok=False)]
+    items += [PingResult("gw", i, now - 70 + i, None if i % 10 == 0 else 5.0) for i in range(70)]
+    items.append(PingResult("ext", 1, now, None))
+    ls.feed(items)
+    ls.feed_window(now, {"gw_jitter": 1.5})
+    ls.feed_window(now, {"gw_jitter": None})                   # 값 없으면 건너뜀
+    assert ls.s["bg_mbps"].xy(now)[1] == [2.0]                 # (1500+500)/1000, 둘 다 None 이면 안 그림
+    assert ls.s["tcp_med"].xy(now)[1] == [45.0] and len(ls.s["tcp_med"].loss_x(now)) == 1
+    assert ls.s["gw_jitter"].xy(now)[1] == [1.5]
+    assert len(ls.pings["gw"]) == VM.PING_STRIP and ls.pings["gw"].count(False) == 6   # 최근 60개만
+    assert list(ls.pings["ext"]) == [False]
+    ls.clear()
+    assert not ls.pings["gw"] and not ls.s["bg_mbps"].points
+
+
+def test_card_refs_match_card_text():
+    cfg = load_config()
+    base = {"gw_jitter": {"median": 1.0, "p90": 4.0}, "tcp_med": {"median": 40.0, "p90": 60.0}}
+    refs = VM.card_refs(base, cfg)
+    assert refs == {"gw_jitter": 4.0, "tcp_med": 40.0, "bg_mbps": cfg["metrics"]["bg_mbps"]["bad"]["value"]}
+    assert VM.card_refs({}, cfg)["gw_jitter"] is None
+
+
+def test_problem_spans():
+    """문제 판정 구간: 정상→문제 시작, 문제→다른 문제는 이어짐, 문제→정상 끝, 아직 문제면 지금까지, 왼쪽 끝에서 자름."""
+    now = 1000.0
+    ls = VM.LiveSeries(horizon=180)
+    ls.verdict(700, NORMAL)                  # 왼쪽 끝(820) 전부터 정상
+    ls.verdict(800, ISP)                     # 왼쪽 끝 전에 시작한 문제
+    ls.verdict(850, CONGESTION)              # 문제 → 다른 문제: 이어짐
+    ls.verdict(900, NORMAL)
+    ls.verdict(950, NORMAL)                  # 정상 → 정상 (신호 경고 등): 구간 없음
+    ls.verdict(970, OWN_TRAFFIC)             # 아직 문제: 지금까지
+    assert ls.spans_x(now) == [(-180, -100), (-30, 0)]
+    assert len(ls.changes) == 5              # 왼쪽 끝 직전 상태 하나(800)만 남기고 버림
+    ls2 = VM.LiveSeries(horizon=180)
+    ls2.verdict(990, WARMUP)
+    ls2.verdict(995, NORMAL)
+    assert ls2.spans_x(now) == []            # 판정 중·정상은 칠하지 않음
+    ls.clear()
+    assert ls.spans_x(now) == []
+
+
+def test_limit_rows_keeps_current():
+    rows = [{"name": f"b{i}", "current": i == 6} for i in range(8)]       # 최근 순, '현재 위치'는 7번째
+    shown, rest = VM.limit_rows(rows, 5)
+    assert [r["name"] for r in shown] == ["b0", "b1", "b2", "b3", "b6"] and rest == 3
+    shown, rest = VM.limit_rows(rows, 5, expanded=True)
+    assert len(shown) == 8 and rest == 0
+    shown, rest = VM.limit_rows(rows[:5], 5)                            # 5개 이하는 그대로
+    assert len(shown) == 5 and rest == 0
+    rows[6]["current"] = False
+    rows[1]["current"] = True                                           # 이미 위 5개 안이면 그대로
+    assert [r["name"] for r in VM.limit_rows(rows, 5)[0]] == ["b0", "b1", "b2", "b3", "b4"]
+
+
+def test_favorites_first_and_always_visible():
+    ov = [{"name": f"b{i}", "ssid": "Home" if i < 2 else "X", "favorite": i in (4, 6), "measured_at": 0,
+           "time_slot": "오후", "stats": {}} for i in range(8)]                 # 최근 순
+    rows = VM.baseline_rows(ov, current_name="b7")
+    assert [r["name"] for r in rows] == ["b4", "b6", "b0", "b1", "b2", "b3", "b5", "b7"]   # 즐겨찾기 먼저
+    shown, rest = VM.limit_rows(rows, 5)
+    assert [r["name"] for r in shown] == ["b4", "b6", "b0", "b1", "b7"] and rest == 3     # 즐겨찾기·현재 위치는 항상
+    many = [dict(r, favorite=True) for r in rows[:6]] + rows[6:]
+    shown, rest = VM.limit_rows(many, 5)
+    assert len(shown) == 7 and rest == 1                                  # 즐겨찾기 6 + 현재 위치: 5개를 넘어도 보임
+    choices = VM.baseline_choices(ov, auto_name="b0", ssid="Home")
+    assert [n for _, n in choices] == ["b0", "b1", "b4", "b6", "b2", "b3", "b5", "b7"]   # 묶음(같은 Wi-Fi) 안에서만

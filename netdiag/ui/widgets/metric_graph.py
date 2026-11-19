@@ -1,13 +1,15 @@
-"""그래프 하나: 최근 3분 1초 값(파랑), 평소 범위 회색 띠, 평소 값 점선, 판정 변경 세로선, 손실 눈금."""
+"""그래프 하나: 최근 3분 1초 값(파랑), 평소 범위 띠, 평소 값 점선, 판정 변경 세로선, 손실 눈금,
+문제 판정 구간(옅은 주황 배경).
+오른쪽 위 ˄/˅ 로 그래프만 접는다 (제목·배지·숫자·설명 줄은 남음)."""
 import time
 
 import pyqtgraph as pg
-from PySide6.QtCore import Qt
-from PySide6.QtGui import QColor, QFont
+from PySide6.QtCore import Qt, Signal
+from PySide6.QtGui import QColor, QFont, QFontMetricsF
 from PySide6.QtWidgets import QHBoxLayout
 
 from netdiag.ui import theme
-from netdiag.ui.widgets.common import Badge, Card, label
+from netdiag.ui.widgets.common import Badge, Card, FoldButton, InfoIcon, label
 
 pg.setConfigOptions(antialias=True, background=theme.CARD, foreground=theme.MUTED)
 TICKS = [[(-180, "-3분"), (-120, "-2분"), (-60, "-1분"), (0, "지금")]]
@@ -15,15 +17,25 @@ Y_RANGE = {"rtt": (0, 80), "dns": (0, 60), "signal": (-90, -30)}
 
 
 class MetricGraph(Card):
-    def __init__(self, title, subtitle, kind="rtt", unit="ms", horizon=180, compact=False):
+    foldToggled = Signal(bool)          # 사용자가 ˄/˅ 를 눌렀을 때 (True = 접힘)
+
+    def __init__(self, title, subtitle, kind="rtt", unit="ms", horizon=180, compact=False, help_text=None):
         super().__init__(margins=(24, 20, 24, 16), spacing=6)
         self.kind, self.unit, self.horizon = kind, unit, horizon
         top = QHBoxLayout()
+        top.setSpacing(6)
         top.addWidget(label(title, "h3"))
+        self.info = InfoIcon(help_text) if help_text else None
+        if self.info:
+            top.addWidget(self.info)
         top.addStretch(1)
         self.badge = Badge()
         top.addWidget(self.badge)
+        self.fold = FoldButton()
+        self.fold.clicked.connect(lambda: self.foldToggled.emit(not self.collapsed))
+        top.addWidget(self.fold)
         self.lay.addLayout(top)
+        self.collapsed = False
         self.subtitle = label(subtitle, "muted")
         self.lay.addWidget(self.subtitle)
         vrow = QHBoxLayout()
@@ -68,8 +80,15 @@ class MetricGraph(Card):
         self.loss = pg.ScatterPlotItem(symbol="s", size=4, brush=pg.mkBrush(theme.ORANGE), pen=pg.mkPen(None))
         pi.addItem(self.loss)
         self.mark_items = []
+        self.span_items = []
         self.lay.addWidget(self.plot)
         self._base = None
+
+    def set_collapsed(self, collapsed):
+        """그래프만 숨김 (측정값은 화면이 계속 모으므로 다시 펴면 지난 3분이 그대로 보인다)."""
+        self.collapsed = bool(collapsed)
+        self.plot.setVisible(not self.collapsed)
+        self.fold.set_open(not self.collapsed)
 
     def set_header(self, value_text, badge, sub):
         self.value.setText(value_text)
@@ -90,8 +109,19 @@ class MetricGraph(Card):
         else:
             self.median.hide()
 
-    def update_data(self, xs, ys, loss_x=(), marks=(), now=None):
+    def update_data(self, xs, ys, loss_x=(), marks=(), now=None, spans=()):
         pi = self.plot.getPlotItem()
+        for it in self.span_items:
+            pi.removeItem(it)
+        self.span_items = []
+        fill = QColor(theme.ORANGE)
+        fill.setAlphaF(theme.SPAN_ALPHA)
+        for a, b in spans:                        # 문제 판정 구간: 평소 범위 띠보다 뒤에 깔림
+            it = pg.LinearRegionItem(values=(a, b), orientation="vertical", movable=False,
+                                     brush=pg.mkBrush(fill), pen=pg.mkPen(None))
+            it.setZValue(-20)
+            pi.addItem(it)
+            self.span_items.append(it)
         self.curve.setData(xs, ys)
         lo, hi = Y_RANGE.get(self.kind, (0, 80))
         if self.kind != "signal":
@@ -105,14 +135,24 @@ class MetricGraph(Card):
             pi.removeItem(it)
         self.mark_items = []
         now = now or time.time()
-        for x, verdict in marks:
+        font = QFont("", 8)
+        fm = QFontMetricsF(font)
+        # 라벨 폭을 초 단위로 바꾸는 비율 (그래프 가로 = horizon + 양 끝 여유 8초)
+        sec_per_px = (self.horizon + 8) / max(1.0, pi.getViewBox().width())
+        placed = []                              # 이미 놓은 라벨의 [시작, 끝] (초)
+        for x, verdict in sorted(marks, key=lambda m: m[0], reverse=True):     # 최근 것부터
             ln = pg.InfiniteLine(pos=x, angle=90, pen=pg.mkPen(theme.ORANGE, width=2))
             pi.addItem(ln)
             self.mark_items.append(ln)
+            text = f"{verdict} {time.strftime('%H:%M:%S', time.localtime(now + x))}"
             right = x > -self.horizon * 0.3          # 오른쪽 끝 근처면 선의 왼쪽에 라벨
-            txt = pg.TextItem(f"{verdict} {time.strftime('%H:%M:%S', time.localtime(now + x))}",
-                              color=theme.ORANGE, anchor=(1, 0) if right else (0, 0))
-            txt.setFont(QFont("", 8))
+            tw = (fm.horizontalAdvance(text) + 12) * sec_per_px
+            span = (x - 1 - tw, x - 1) if right else (x + 1, x + 1 + tw)
+            if any(span[0] < b and a < span[1] for a, b in placed):
+                continue                         # 겹치면 오래된 라벨은 생략 (세로선·구간은 남고, 내용은 '판정 기록'에)
+            placed.append(span)
+            txt = pg.TextItem(text, color=theme.ORANGE, anchor=(1, 0) if right else (0, 0))
+            txt.setFont(font)
             txt.setPos(x - 1 if right else x + 1, hi)
             pi.addItem(txt)
             self.mark_items.append(txt)

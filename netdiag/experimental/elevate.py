@@ -13,7 +13,7 @@ import subprocess
 import tempfile
 import time
 
-from netdiag.probes.live import NO_WINDOW
+NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
 
 def is_admin():

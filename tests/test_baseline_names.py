@@ -56,7 +56,7 @@ def test_start_baseline_free_name_strip_and_replace_confirm():
     eng.stop()
     eng._thread.join(10)
     _baseline(st, "집")
-    assert eng.start_baseline("집") == {"needs_confirm": True, "name": "집"}             # 같은 이름이면 교체 확인
+    assert eng.start_baseline("집") == {"needs_confirm": True, "name": "집", "hidden": False}             # 같은 이름이면 교체 확인
 
 
 def test_baseline_used_in_experiment_is_not_replaced():
