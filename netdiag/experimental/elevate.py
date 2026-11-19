@@ -42,12 +42,15 @@ Set-Content -Encoding UTF8 (Join-Path $dir 'ready') $now
 $set = Join-Path $dir 'set'
 while ((Get-Process -Id {int(parent_pid)} -ErrorAction SilentlyContinue) -and -not (Test-Path (Join-Path $dir 'stop'))) {{
   if (Test-Path $set) {{
-    $v = 0
-    $ok = [int]::TryParse(([string](Get-Content $set -Raw)).Trim(), [ref]$v) -and $v -ge 1 -and $v -le 9999
-    if ($ok) {{ Set-NetIPInterface -InterfaceAlias $alias -InterfaceMetric $v }}
+    $p = ([string](Get-Content $set -Raw)).Trim().Split(',')
     Remove-Item $set -Force
-    $now = @(Get-NetIPInterface -InterfaceAlias $alias | ForEach-Object {{ [int]$_.InterfaceMetric }}) -join ','
-    Set-Content -Encoding UTF8 (Join-Path $dir 'set_ok') $now }}
+    $seq = 0; $v = 0
+    $ok = $p.Count -eq 2 -and [int]::TryParse($p[0], [ref]$seq) -and [int]::TryParse($p[1], [ref]$v) -and $v -ge 1 -and $v -le 9999
+    if ($ok) {{
+      Set-NetIPInterface -InterfaceAlias $alias -InterfaceMetric $v
+      $now = @(Get-NetIPInterface -InterfaceAlias $alias | ForEach-Object {{ [int]$_.InterfaceMetric }})
+      $res = if ($now.Count -gt 0 -and -not ($now | Where-Object {{ $_ -ne $v }})) {{ 'ok' }} else {{ 'bad' }}
+      New-Item -ItemType File -Force (Join-Path $dir "set_${{res}}_$seq") | Out-Null }} }}
   Start-Sleep -Milliseconds 200 }}
 foreach ($o in $orig) {{
   if ($o.auto -eq 'Enabled') {{ Set-NetIPInterface -InterfaceAlias $alias -AddressFamily $o.af -AutomaticMetric Enabled }}
@@ -119,23 +122,25 @@ class MetricGuard:
         """도우미가 도는 동안 메트릭을 다시 바꾼다. 반영되면 True."""
         if not (self.active and self.dir):
             return False
-        ok_path, path = os.path.join(self.dir, "set_ok"), os.path.join(self.dir, "set")
-        if os.path.exists(ok_path):
-            os.remove(ok_path)
+        # 결과는 파일 '이름'으로만 받는다: 관리자 도우미가 만든 파일은 일반 권한으로 못 읽을 수 있음
+        # (2026-11-19 집 실기: set_ok 내용을 못 읽어서 메트릭은 바뀌었는데 실패로 봤음)
+        self._seq = getattr(self, "_seq", 0) + 1
+        path = os.path.join(self.dir, "set")
         tmp = path + ".tmp"
         with open(tmp, "w", encoding="ascii") as f:
-            f.write(str(int(metric)))
+            f.write(f"{self._seq},{int(metric)}")
         os.replace(tmp, path)  # 도우미가 반쯤 쓴 파일을 읽지 않게
+        ok_path = os.path.join(self.dir, f"set_ok_{self._seq}")
+        bad_path = os.path.join(self.dir, f"set_bad_{self._seq}")
+        self.last_set = None
         t0 = time.time()
         while time.time() - t0 < timeout:
             if os.path.exists(ok_path):
-                try:
-                    with open(ok_path, encoding="utf-8-sig") as f:
-                        now = [int(x) for x in f.read().strip().split(",") if x.strip().isdigit()]
-                except OSError:
-                    time.sleep(0.2)
-                    continue
-                return bool(now) and all(x == int(metric) for x in now)
+                self.last_set = "ok"
+                return True
+            if os.path.exists(bad_path):
+                self.last_set = "다른 값"
+                return False
             time.sleep(0.2)
         return False
 

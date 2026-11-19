@@ -23,18 +23,17 @@ def test_metric_script_accepts_set_requests_while_waiting():
     s = elevate.metric_script("Wi-Fi 2", 500, 1234, r"C:\t\d")
     i_wait, i_set, i_restore = s.index("Get-Process"), s.index("TryParse"), s.index("AutomaticMetric Enabled")
     assert i_wait < i_set < i_restore
-    assert "-ge 1 -and $v -le 9999" in s and "set_ok" in s
+    assert "-ge 1 -and $v -le 9999" in s and 'set_${res}_$seq' in s
 
 
 def _fake_helper(d, stop):
-    """도우미 흉내: set 파일을 읽어 set_ok 에 '바뀐 값' 을 쓴다."""
+    """도우미 흉내: set 파일('순번,값')을 읽어 set_ok_<순번> 파일을 만든다 (결과는 이름으로만)."""
     while not stop.is_set():
         p = os.path.join(d, "set")
         if os.path.exists(p):
-            v = open(p).read().strip()
+            seq, v = open(p).read().strip().split(",")
             os.remove(p)
-            with open(os.path.join(d, "set_ok"), "w", encoding="utf-8") as f:
-                f.write(f"{v},{v}")
+            open(os.path.join(d, f"set_{'ok' if v != '777' else 'bad'}_{seq}"), "w").close()
         time.sleep(0.02)
 
 
@@ -48,6 +47,7 @@ def test_metric_guard_set_metric_roundtrip(tmp_path):
     try:
         assert g.set_metric(5, timeout=3) is True
         assert g.set_metric(500, timeout=3) is True
+        assert g.set_metric(777, timeout=3) is False and g.last_set == "다른 값"
     finally:
         stop.set()
 

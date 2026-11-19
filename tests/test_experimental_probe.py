@@ -113,3 +113,21 @@ def test_metric_script_saves_sets_waits_and_restores():
     i_save, i_set, i_wait, i_restore = (s.index("state.json"), s.index("-InterfaceMetric 500"),
                                         s.index("Get-Process"), s.index("AutomaticMetric Enabled"))
     assert i_save < i_set < i_wait < i_restore and s.rstrip().endswith("'ok'")
+
+
+def test_profile_copy_problem_detects_enterprise():
+    from netdiag.experimental.probe import profile_copy_problem, ENTERPRISE_NOTE
+    assert profile_copy_problem("<security><useOneX>true</useOneX></security>") == ENTERPRISE_NOTE
+    assert profile_copy_problem("<useOneX>false</useOneX><sharedKey>..</sharedKey>") is None
+
+
+def test_add_profile_problem_reads_netsh_output():
+    from netdiag.experimental.probe import add_profile_problem
+    xml = "<authentication>WPA3ENT</authentication>"
+    assert add_profile_problem('Profile Smart-CAU is added on interface Wi-Fi 2.', xml) is None
+    assert add_profile_problem("프로필이 인터페이스에 추가되었습니다.", xml) is None
+    msg = ('The security or connectivity setting in profile "Smart-CAU" is not supported '
+           'by wireless adapter "Wi-Fi 2".')
+    assert "WPA3-Enterprise" in add_profile_problem(msg, xml)
+    assert "WPA3-Enterprise" in add_profile_problem("무선 어댑터에서 지원하지 않습니다.", xml)
+    assert add_profile_problem("", xml).startswith("측정 어댑터로 프로필을 복사하지 못함")

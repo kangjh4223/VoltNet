@@ -64,6 +64,33 @@ def parse_profile_names(text):
     return names
 
 
+ENTERPRISE_NOTE = "로그인하는 Wi-Fi(Enterprise)라 로그인 정보가 측정 어댑터로 안 옮겨져요 (측정 어댑터로 한 번 직접 로그인하면 재요)"
+UNSUPPORTED_NOTE = "측정 어댑터가 이 보안 방식({auth})을 지원하지 않아요"
+
+
+def profile_copy_problem(xml):
+    """내보낸 프로필 XML 을 보고 측정 어댑터로 복사해도 못 쓰는 이유 (순수 함수). 괜찮으면 None.
+    Enterprise(802.1X) 는 아이디·비밀번호가 프로필 밖(사용자별 저장소)에 있어서 복사본으로는 인증을 못 한다
+    (2026-11-19 학교: 복사는 되지만 20초 시간 초과)."""
+    import re
+    m = re.search(r"<useOneX>\s*true\s*</useOneX>", xml, re.I)
+    return ENTERPRISE_NOTE if m else None
+
+
+def add_profile_problem(out, xml=""):
+    """`netsh wlan add profile` 출력에서 실패 이유 (순수 함수). 성공이면 None."""
+    import re
+    low = out.lower()
+    if "added" in low or "추가" in out:
+        return None
+    if "not supported" in low or "지원하지 않" in out:
+        a = re.search(r"<authentication>\s*(\w+)\s*</authentication>", xml)
+        auth = {"WPA3ENT": "WPA3-Enterprise", "WPA3ENT192": "WPA3-Enterprise 192비트",
+                "WPA3SAE": "WPA3-Personal"}.get(a.group(1), a.group(1)) if a else "?"
+        return UNSUPPORTED_NOTE.format(auth=auth)
+    return "측정 어댑터로 프로필을 복사하지 못함" + (f": {out.strip()[:60]}" if out.strip() else "")
+
+
 def manual_profile_xml(xml):
     """내보낸 프로필 XML 을 수동 연결로 (임시 복사본이 나중에 자동으로 붙지 않게)."""
     import re

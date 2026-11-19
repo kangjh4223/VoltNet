@@ -220,11 +220,12 @@ def _run_probes(alias, targets, cfg, args, t_start, created):
             else:
                 note = "임시 프로필을 못 만듦"
         elif have is not None and prof not in have:
-            if pl.copy_profile(alias, meas, prof):
+            copied, why = pl.copy_profile(alias, meas, prof)
+            if copied:
                 created.append((meas, prof))
                 have.add(prof)
             else:
-                prof, note = None, "측정 어댑터로 프로필을 복사하지 못함"
+                prof, note = None, why or "측정 어댑터로 프로필을 복사하지 못함"
         already = pl.wifi_state(meas).get("ssid") == r["ssid"]
         if not prof:
             ok, csec, (ip, gw, dns) = False, 0.0, (None, None, None)
@@ -236,7 +237,7 @@ def _run_probes(alias, targets, cfg, args, t_start, created):
                "was_connected": r["connected"], "connect_ok": ok, "connect_sec": round(csec, 2), "note": note}
         results.append(rec)
         if not ok:
-            print(f" 실패 ({note}, {csec:.1f}초)")
+            print(f" 건너뜀 ({note})" if not prof else f" 실패 ({note}, {csec:.1f}초)")
             continue
         metered = pl.is_metered(prof)
         t_m = time.perf_counter()
@@ -347,7 +348,8 @@ def _measure_phase(alias, targets, cfg, args, t_start, created, then=None):
         if not guard.active and "이미" not in guard.note:
             print("  ※ 재는 동안 인터넷 트래픽 일부가 측정 어댑터로 갈 수 있어요")
     try:
-        results = _run_probes(alias, targets, cfg, args, t_start, created)
+        # 시간 제한은 UAC 를 기다린 뒤부터 (UAC 창을 늦게 누르면 후보를 다 건너뛰던 문제, 2026-11-19 집)
+        results = _run_probes(alias, targets, cfg, args, time.perf_counter(), created)
         if then:
             then(results, {"meas": meas, "guard": guard})
     finally:
@@ -482,9 +484,10 @@ def _seamless_switch(alias, meas, guard, best, cfg, args, created, orig):
         return fallback(note or "측정 어댑터로 인터넷이 안 됨")
     m = bridge_metric([c["metric"] for c in current_metrics(alias)])
     if m is None or not guard.set_metric(m):
+        got = getattr(guard, "last_set", None)
         print(" 실패")
         guard.set_metric(guard.metric)
-        return fallback("측정 어댑터 우선순위를 높이지 못함")
+        return fallback(f"측정 어댑터 우선순위를 높이지 못함: 목표 {m}, 도우미 응답 {got}")
     t0 = time.perf_counter()
     while pl.default_route() != meas and time.perf_counter() - t0 < 5:
         time.sleep(0.5)

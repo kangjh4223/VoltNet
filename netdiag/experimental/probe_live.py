@@ -397,17 +397,19 @@ def profile_names(alias):
 
 def copy_profile(src_alias, dst_alias, name):
     """src 인터페이스의 저장된 프로필을 dst 에 임시로 복사 (비밀번호는 암호화된 채로, 수동 연결).
-    성공하면 프로필 이름, 아니면 None."""
+    반환: (프로필 이름 또는 None, 못 쓰는 이유 또는 "").
+    어댑터가 보안 방식을 지원하지 않으면 그 이유, Enterprise(로그인하는 Wi-Fi)면 복사본은 지우고 그 이유
+    (로그인 정보가 안 옮겨져서 연결해도 시간 초과만 난다)."""
     import glob
     import shutil
     import tempfile
-    from netdiag.experimental.probe import manual_profile_xml
+    from netdiag.experimental.probe import manual_profile_xml, add_profile_problem, profile_copy_problem
     d = tempfile.mkdtemp(prefix="netdiag_prof_")
     try:
         run(["netsh", "wlan", "export", "profile", f"name={name}", f"interface={src_alias}", f"folder={d}"])
         files = glob.glob(os.path.join(d, "*.xml"))
         if not files:
-            return None
+            return None, "프로필을 내보내지 못함"
         with open(files[0], encoding="utf-8-sig") as f:
             xml = manual_profile_xml(f.read())
         with open(files[0], "w", encoding="utf-8") as f:
@@ -415,7 +417,14 @@ def copy_profile(src_alias, dst_alias, name):
         out = run(["netsh", "wlan", "add", "profile", f"filename={files[0]}", f"interface={dst_alias}", "user=current"])
     finally:
         shutil.rmtree(d, ignore_errors=True)
-    return name if ("added" in out.lower() or "추가" in out) else None
+    why = add_profile_problem(out, xml)
+    if why:
+        return None, why
+    why = profile_copy_problem(xml)
+    if why:
+        delete_profile(dst_alias, name)
+        return None, why
+    return name, ""
 
 
 def default_route():
