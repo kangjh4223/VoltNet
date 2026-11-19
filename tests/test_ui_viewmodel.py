@@ -50,7 +50,7 @@ def test_own_traffic_segment_says_my_usage_not_broken():
     assert r.verdict == OWN_TRAFFIC
     segs = VM.segments(r.verdict, r.status)
     assert _labels(segs) == [("wifi", "정상"), ("gw", "내 사용량 많음"), ("ext", "앞 구간 영향"), ("dns", "정상")]
-    assert segs[1].tone == "busy" and all(s.label != "이상" for s in segs)
+    assert segs[1].tone == "warn" and all(s.label != "이상" for s in segs)     # 주의 모양 (고장 '이상'보다 약하게)
 
 
 @pytest.mark.parametrize("verdict, issue", [

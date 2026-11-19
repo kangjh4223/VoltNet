@@ -23,7 +23,8 @@ SEGMENTS = (
 SEG_ORDER = [k for k, _, _ in SEGMENTS]
 ISSUE_SEGMENT = {WEAK_SIGNAL: "wifi", CONGESTION: "gw", OWN_TRAFFIC: "gw", DISCONNECTED: "gw", ISP: "ext", DNS: "dns"}
 # 고장 난 곳이 없는 판정은 '이상' 대신 다른 말로 (내 트래픽 포화를 Wi-Fi 고장으로 오해하지 않게)
-ISSUE_LABEL = {OWN_TRAFFIC: ("내 사용량 많음", "busy")}
+ISSUE_LABEL = {OWN_TRAFFIC: ("내 사용량 많음", "warn")}   # 11-20: 하늘색(정보) → 주의(옅은 주황). 배너가 주황 '문제'라 맞춤.
+                                                         # '이상'(굵은 주황 테두리)보다 한 단계 약하게: 고장이 아니라 내 사용량
 DEFAULT_ISSUE = ("이상", "issue")
 SEG_OF_METRIC = {"rssi_med": "wifi", "gw_rtt_p90": "gw", "gw_loss_pct": "gw", "gw_jitter": "gw",
                  "ext_rtt_p90": "ext", "ext_loss_pct": "ext", "tcp_med": "ext", "dns_med": "dns",
