@@ -5,13 +5,13 @@ from netdiag.ui.widgets.common import Badge, Card, InfoIcon, label
 
 
 class MetricCard(Card):
-    def __init__(self, title, graph=None, help_text=None):
+    def __init__(self, title, graph=None, help_text=None, how=None):
         super().__init__(margins=(20, 16, 20, 16), spacing=6)
         top = QHBoxLayout()
         top.setSpacing(6)
         self.title = label(title, "muted")
         top.addWidget(self.title)
-        self.info = InfoIcon(help_text, 15) if help_text else None
+        self.info = InfoIcon(help_text, 15, how) if help_text else None
         if self.info:
             top.addWidget(self.info)
         top.addStretch(1)

@@ -90,14 +90,9 @@ class DiagnosisScreen(QWidget):
         grid = QGridLayout()
         grid.setSpacing(18)
         H = T.METRIC_HELP
-        self.graphs = {
-            "gw_rtt_p90": MetricGraph("공유기 RTT", "노트북 ↔ 공유기 · 1초 간격", "rtt", "ms", help_text=H["gw_rtt_p90"]),
-            "ext_rtt_p90": MetricGraph("외부 RTT", "노트북 ↔ 8.8.8.8 · 1초 간격", "rtt", "ms", help_text=H["ext_rtt_p90"]),
-            "rssi_med": MetricGraph("Wi-Fi 신호 세기", "netsh 신호(%) → dBm 환산 · 5초 간격", "signal", "dBm",
-                                    help_text=H["rssi_med"]),
-            "dns_med": MetricGraph("DNS 응답 시간", "시스템 DNS 서버 직접 질의 · 5초 간격", "dns", "ms",
-                                   help_text=H["dns_med"]),
-        }
+        self.graphs = {m: MetricGraph(T.METRIC_VIEW[m]["title"], None, kind, T.METRIC_VIEW[m]["unit"],
+                                      help_text=H[m], how=T.metric_how(m))
+                       for m, kind in GRAPHS}           # 재는 방법은 제목 아래 회색 줄 대신 ⓘ 에
         for i, (m, _) in enumerate(GRAPHS):
             grid.addWidget(self.graphs[m], i // 2, i % 2, Qt.AlignTop)   # 한쪽만 접혀도 위로 붙게
             self.graphs[m].foldToggled.connect(lambda c, m=m: self._set_folded({m}, c))
@@ -108,7 +103,7 @@ class DiagnosisScreen(QWidget):
         self.cards = {}
         for m in CARDS:
             g = PingStrip() if m.endswith("loss_pct") else Sparkline(floor=SPARK_FLOOR[m])
-            self.cards[m] = MetricCard(T.METRIC_VIEW[m]["title"], g, T.METRIC_HELP[m])
+            self.cards[m] = MetricCard(T.METRIC_VIEW[m]["title"], g, T.METRIC_HELP[m], T.metric_how(m))
             crow.addWidget(self.cards[m], 1)
         col.addLayout(crow)
         self.refs = {}
@@ -140,7 +135,9 @@ class DiagnosisScreen(QWidget):
         self.combo.setCurrentIndex(idx if self.current_name else 0)
         self.combo.blockSignals(False)
         ext = (info or {}).get("ext_target") or "8.8.8.8"
-        self.graphs["ext_rtt_p90"].subtitle.setText(f"노트북 ↔ {ext} · 1초 간격")
+        for m in ("ext_rtt_p90", "ext_loss_pct"):           # 외부 ping 대상이 바뀌면 '재는 방법'도
+            w = self.graphs.get(m) or self.cards.get(m)
+            w.info.set_how(T.metric_how(m, ext))
         base = (info or {}).get("baseline_stats") or {}
         for m, _ in GRAPHS:
             self.graphs[m].set_baseline(base.get(m))

@@ -19,13 +19,15 @@ Y_RANGE = {"rtt": (0, 80), "dns": (0, 60), "signal": (-90, -30)}
 class MetricGraph(Card):
     foldToggled = Signal(bool)          # 사용자가 ˄/˅ 를 눌렀을 때 (True = 접힘)
 
-    def __init__(self, title, subtitle, kind="rtt", unit="ms", horizon=180, compact=False, help_text=None):
+    def __init__(self, title, subtitle=None, kind="rtt", unit="ms", horizon=180, compact=False, help_text=None,
+                 how=None):
+        """subtitle: 제목 아래 회색 줄 (없으면 안 그림. 진단 화면은 '재는 방법'을 ⓘ 로 옮겨서 안 씀)."""
         super().__init__(margins=(24, 20, 24, 16), spacing=6)
         self.kind, self.unit, self.horizon = kind, unit, horizon
         top = QHBoxLayout()
         top.setSpacing(6)
         top.addWidget(label(title, "h3"))
-        self.info = InfoIcon(help_text) if help_text else None
+        self.info = InfoIcon(help_text, how=how) if help_text else None
         if self.info:
             top.addWidget(self.info)
         top.addStretch(1)
@@ -36,8 +38,9 @@ class MetricGraph(Card):
         top.addWidget(self.fold)
         self.lay.addLayout(top)
         self.collapsed = False
-        self.subtitle = label(subtitle, "muted")
-        self.lay.addWidget(self.subtitle)
+        self.subtitle = label(subtitle, "muted") if subtitle else None
+        if self.subtitle:
+            self.lay.addWidget(self.subtitle)
         vrow = QHBoxLayout()
         vrow.setSpacing(8)
         self.value = label("-", "big")

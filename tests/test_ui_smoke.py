@@ -157,6 +157,7 @@ def test_every_metric_has_info_tooltip(app):
     assert set(widgets) == set(T.METRIC_HELP)
     for m, w in widgets.items():
         assert w.info is not None and T.METRIC_HELP[m] in w.info.toolTip()
+        assert "재는 방법: " + T.metric_how(m) in w.info.toolTip()
         assert T.METRIC_HELP[m].endswith("요.")                       # '~해요' 체
     d.close()
 
@@ -243,7 +244,9 @@ def test_diagnosis_screen_renders_own_traffic_as_my_usage(app):
     assert d.banner.title.text() == OWN_TRAFFIC
     assert d.banner.chain.boxes["gw"].state.text() == "내 사용량 많음"
     assert d.banner.chain.boxes["ext"].state.text() == "앞 구간 영향"
-    assert d.graphs["ext_rtt_p90"].subtitle.text().startswith("노트북 ↔ 1.1.1.1")
+    assert "1.1.1.1" in d.graphs["ext_rtt_p90"].info.toolTip()             # 재는 방법도 바뀐 대상으로
+    assert "1.1.1.1" in d.cards["ext_loss_pct"].info.toolTip()
+    assert d.graphs["ext_rtt_p90"].subtitle is None                        # 회색 줄은 ⓘ 로 옮김
     assert d.cards["bg_mbps"].value.text() == "17 Mbps"
     assert d.combo.currentText().startswith("일반 기준값")
     d.on_event(Event("explanation", {"event_id": 1, "text": "설명이에요.", "ok": False}))

@@ -67,8 +67,10 @@ class BaselineRunScreen(QWidget):
 
         grid = QGridLayout()
         grid.setSpacing(18)
-        self.g_gw = MetricGraph("공유기 RTT", "노트북 ↔ 공유기 · 응답마다", "rtt", "ms", compact=True)
-        self.g_ext = MetricGraph("외부 RTT", "노트북 ↔ 인터넷 · 응답마다", "rtt", "ms", compact=True)
+        self.g_gw = MetricGraph("공유기 RTT", None, "rtt", "ms", compact=True,
+                                help_text=T.METRIC_HELP["gw_rtt_p90"], how=T.metric_how("gw_rtt_p90"))
+        self.g_ext = MetricGraph("외부 RTT", None, "rtt", "ms", compact=True,
+                                 help_text=T.METRIC_HELP["ext_rtt_p90"], how=T.metric_how("ext_rtt_p90"))
         grid.addWidget(self.g_gw, 0, 0)
         grid.addWidget(self.g_ext, 0, 1)
         col.addLayout(grid)
