@@ -39,7 +39,7 @@ def _fake_git(head_rc=0, tag_rc=0, changed="", tag="config-v1"):
 
 def test_freeze_status():
     assert freeze_status("config-v1", run=_fake_git()) == (True, "96d1bfc", "동결 대상 파일이 config-v1 와 같아요.")
-    assert freeze_status(run=_fake_git(tag="config-v3"))[0] is True              # 기본 = 지금 차수의 태그 (config-v3)
+    assert freeze_status(run=_fake_git(tag="config-v4"))[0] is True              # 기본 = 지금 차수의 태그 (config-v4)
     same, commit, msg = freeze_status("config-v1", run=_fake_git(changed="config/thresholds.json\n"))
     assert same is False and "config/thresholds.json" in msg
     assert freeze_status(run=_fake_git(tag_rc=1))[0] is None
@@ -220,7 +220,7 @@ def test_baseline_gaps_uses_ratio_metrics_and_status_formula(two_phase_db):
 # ---------------------------------------------------------------- 동결 버전 여러 개 (2차 = config-v1, 3차 = config-v2)
 def test_phase_tags_v2():
     from netdiag.tools.experiment import FREEZE_TAGS
-    assert FREEZE_TAGS == {2: "config-v1", 3: "config-v2", 4: "config-v3"}
+    assert FREEZE_TAGS == {2: "config-v1", 3: "config-v2", 4: "config-v4"}
     assert phase_note(2) == "2차(config-v1)" and phase_note(3, commit="abc") == "3차(config-v2) @ abc"
     assert session_phase("실험: home_congestion / 3차(config-v2) @ abc") == 3
     assert session_phase("실험: a / 실험 1차(조정용): 메모에 2차 라는 말") == 1      # '2차(' 표시만 셈
@@ -250,3 +250,19 @@ def test_report_replays_frozen_session_with_its_own_config(tmp_path):
     assert cong["personal_c"] == cong["personal_w"] > 0          # 세션이 쓴 설정(CFG)으로 재생 → 혼잡을 잡음
     md = to_markdown(summary, 75)
     assert "## 2차 (동결 config-v1)" in md and "## 3차 (동결 config-v2)" in md
+
+
+def test_report_replays_v1_v3_sessions_with_rtt_own_traffic_rule():
+    """v4 의 '내 트래픽 포화' 규칙(any)은 지금 설정에만 있다. 예전 동결 세션 설정에는 칸이 없으니 재생은 rtt 로."""
+    import json
+    from netdiag.config import load_config
+    from netdiag.tools.report import replay_config
+    cfg = load_config()
+    old = json.loads(json.dumps(cfg))
+    del old["rules"]["own_traffic_symptoms"]
+    s2 = {"note": "실험: hotspot / 2차(config-v1) @ abc", "config_json": json.dumps(old)}
+    assert replay_config(s2, cfg)["rules"]["own_traffic_symptoms"] == "rtt"
+    s4 = {"note": "실험: own_download / 4차(config-v4) @ abc", "config_json": json.dumps(cfg)}
+    assert replay_config(s4, cfg)["rules"]["own_traffic_symptoms"] == "any"
+    assert cfg["rules"]["own_traffic_symptoms"] == "any"                  # 지금 설정은 건드리지 않음
+    assert replay_config({"note": "1차(조정용)"}, cfg) is cfg

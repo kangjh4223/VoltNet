@@ -20,7 +20,7 @@ from netdiag.config import _merge
 from netdiag.tools.experiment import live_accuracy_rows, session_phase
 from netdiag.tools.replay import replay_session
 
-PHASE_KO = {1: "1차 (조정용)", 2: "2차 (동결 config-v1)", 3: "3차 (동결 config-v2)", 4: "4차 (동결 config-v3)"}
+PHASE_KO = {1: "1차 (조정용)", 2: "2차 (동결 config-v1)", 3: "3차 (동결 config-v2)", 4: "4차 (동결 config-v4)"}
 MODES = ("live", "personal", "fixed")
 MODE_KO = {"live": "실시간", "personal": "재생·개인 기준", "fixed": "재생·고정 기준"}
 
@@ -102,9 +102,14 @@ def replay_config(s, cfg):
     1차(조정용)는 지금 설정."""
     if session_phase(s.get("note")) >= 2 and s.get("config_json"):
         try:
-            return _merge(cfg, json.loads(s["config_json"]))
+            sess = json.loads(s["config_json"])
         except ValueError:
-            pass
+            return cfg
+        merged = _merge(cfg, sess)
+        if "own_traffic_symptoms" not in (sess.get("rules") or {}):
+            # v1~v3 세션의 설정에는 이 칸이 없다 = '내 트래픽 포화'를 RTT 로만 보던 규칙 (지금 설정의 any 를 물려받지 않게)
+            merged["rules"] = dict(merged.get("rules") or {}, own_traffic_symptoms="rtt")
+        return merged
     return cfg
 
 
@@ -183,7 +188,7 @@ def to_markdown(summary, settle_sec):
              "2차·3차는 그 세션이 실제로 쓴 동결 설정으로 다시 판정한 결과.",
              "- **보고 기준**: 1차는 규칙 변경 전 실시간 판정이 섞여 있어 **재생 결과**를 기준으로 보고, "
              "2차(config-v1)·3차(config-v2)는 동결 버전으로 돌렸으므로 **실시간 결과**로 본다. "
-             "3차는 2차 뒤 기준값 하나(외부 손실률)를 고친 버전, 4차는 그 기준값으로 측정을 Windows API 로 바꾼 버전의 확인 실험이고, 2차 결과는 고치지 않고 그대로 둔다.", ""]
+             "3차는 2차 뒤 기준값 하나(외부 손실률)를 고친 버전, 4차(config-v4)는 측정을 Windows API 로 바꾸고(v3) '내 트래픽 포화'의 두 번째 조건을 RTT 에서 성능 지표 전체로 넓힌(v4) 버전의 확인 실험이다 (v4 는 라벨 없는 실사용 세션 72·77 을 보고 고쳤으므로 4차로만 평가). 2차 결과는 고치지 않고 그대로 둔다.", ""]
     lines += _diff_section(summary)
     for phase, d in summary.items():
         lines += [f"## {PHASE_KO[phase]} — 세션 {', '.join(map(str, d['sessions']))}", ""]

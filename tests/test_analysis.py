@@ -94,12 +94,41 @@ def test_high_traffic_with_rtt_bad_is_still_own_traffic():
     assert run(bg_mbps=17, ext_rtt_p90=120) == OWN_TRAFFIC
 
 
+CFG_RTT = {**CFG, "rules": {**CFG["rules"], "own_traffic_symptoms": "rtt"}}    # v1~v3 규칙
+
+
 def test_uncertain_evidence_excludes_traffic():
-    """복합·불확실의 근거에는 증상 지표만 (배경 트래픽은 빠짐)."""
+    """복합·불확실의 근거에는 증상 지표만 (배경 트래픽은 빠짐). v1~v3 규칙(rtt)에서 트래픽 + TCP 만 나쁨."""
     stats = {**NORMAL_STATS, "bg_mbps": 17, "tcp_med": 200}    # TCP 만 나쁨 (외부 ping 은 정상)
+    status = evaluate(stats, BASE, CFG_RTT)
+    v = diagnose(stats, status, CFG_RTT)
+    assert v.label == UNCERTAIN and v.evidence == ["tcp_med"]
+    assert diagnose(stats, status, {**CFG, "rules": {k: v for k, v in CFG["rules"].items()
+                                                     if k != "own_traffic_symptoms"}}).label == UNCERTAIN   # 칸 없음 = rtt
+
+
+@pytest.mark.parametrize("over, old", [
+    ({"dns_med": 116, "tcp_med": 145}, DNS),       # 세션 72 (도서관): ping 그대로, DNS·TCP 만 느려짐
+    ({"ext_loss_pct": 13}, ISP),                   # 세션 77 (집): RTT 그대로, 외부 ping 만 끊김
+    ({"tcp_med": 200}, UNCERTAIN),
+    ({"gw_jitter": 30}, CONGESTION),
+])
+def test_v4_own_traffic_any_symptom(over, old):
+    """config-v4: 노트북이 많이 쓰는 중에 성능 지표가 하나라도 나빠지면 '내 트래픽 포화' (v1~v3 는 RTT 만 봐서 다른 곳 탓)."""
+    stats = {**NORMAL_STATS, "bg_mbps": 86, **over}
     status = evaluate(stats, BASE, CFG)
     v = diagnose(stats, status, CFG)
-    assert v.label == UNCERTAIN and v.evidence == ["tcp_med"]
+    assert CFG["rules"]["own_traffic_symptoms"] == "any"
+    assert v.label == OWN_TRAFFIC and v.evidence[0] == "bg_mbps" and set(over) <= set(v.evidence)
+    assert diagnose(stats, evaluate(stats, BASE, CFG_RTT), CFG_RTT).label == old
+
+
+def test_v4_traffic_alone_is_still_normal_and_other_device_is_isp():
+    status = evaluate({**NORMAL_STATS, "bg_mbps": 86}, BASE, CFG)
+    v = diagnose({**NORMAL_STATS, "bg_mbps": 86}, status, CFG)
+    assert v.label == NORMAL and v.detail.get("busy")            # 많이 쓰지만 아무것도 안 느려짐 = 정상(사용 중)
+    stats = {**NORMAL_STATS, "bg_mbps": 0.4, "ext_loss_pct": 18}  # 다른 기기(휴대폰) 다운로드: 노트북 트래픽 낮음
+    assert diagnose(stats, evaluate(stats, BASE, CFG), CFG).label == ISP
 
 
 def test_unavailable_gw_ping_is_unknown_not_disconnect():

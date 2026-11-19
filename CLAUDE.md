@@ -54,7 +54,7 @@
 |---|---|---|
 | 1 | 공유기 연결 끊김 | Wi-Fi 연결 안 됨, 또는 공유기 ping 손실 ≥ 80% |
 | 2 | 신호 약함 | RSSI 매우 나쁨(단독으로도), 또는 RSSI 나쁨 + 공유기(또는 외부) 지표 나쁨 ※ |
-| 3 | 내 트래픽 포화 | 배경 트래픽(1초 값 p90) ≥ 3Mbps + (공유기 또는 외부 RTT 나쁨) |
+| 3 | 내 트래픽 포화 | 배경 트래픽(1초 값 p90) ≥ 3Mbps + **성능 지표 하나라도 나쁨**(공유기 RTT·손실·지터, 외부 RTT·손실, DNS 응답·실패율, TCP. config-v4. v1~v3 는 공유기 또는 외부 RTT 만, `rules.own_traffic_symptoms`) |
 | 4 | Wi-Fi 혼잡·간섭 | 신호 정상 + 공유기 RTT/손실/지터 중 하나 이상 나쁨 |
 | 5 | 회선(통신사) 문제 | 공유기 정상 + 외부 RTT/손실 나쁨 (외부 손실 ≥ 80% 면 '인터넷 단절' detail). 공유기 바깥 구간이 막힘 — 같은 Wi-Fi 의 다른 기기가 회선을 채운 경우도 여기 (노트북에선 구분 불가) → 안내는 다른 기기 확인을 먼저 |
 | 6 | DNS 문제 | 공유기·외부 정상 + DNS 응답 또는 실패율 나쁨 |
@@ -89,6 +89,9 @@
   - `weak_signal`(신호 약함 기본): 신호 중앙값 ≤ `rssi_med.bad.limit`(-65dBm)
   - `own_traffic`(내 트래픽 포화 기본): 트래픽 ≥ `bg_mbps.bad.value`(3Mbps) AND (공유기 RTT 또는 외부 RTT 가 기준 대비 '나쁨' 경계 이상.
     외부 ping 이 '모름'이면 TCP 연결 시간)
+  - `own_download`(config-v4, `plans/own_download.json`): 노트북 트래픽 ≥ 3Mbps 만 (= 실험자가 정말 다운로드했는가).
+    느려졌는지는 정답 목록 accept [내 트래픽 포화, 정상+busy] 가 나눔 (다른 곳 탓 = 오답). 성능 지표를 넣으면 v4 판정 규칙과
+    같아져 순환 평가라 넣지 않음
   - `other_traffic`(다른 기기 트래픽 단계): 노트북 트래픽 < `bg_mbps.bad.value` (내 트래픽이 아닌지)만 확인
   - `none`(그 밖 기본): '확인 안 함'(정확도에 포함)
 - 단계 시작 직후 75초(윈도우 + 히스테리시스)는 평가에서 뺀다 (`--settle`, 실험 모드는 기본).
@@ -97,7 +100,7 @@
   규칙·기준값·정답 정의를 바꾸지 않는다 (바꾸면 그 결과는 다시 조정용 데이터가 되고, 새 실험이 필요하다).
 - 통제하지 않은 실제 사건(예: 정상 단계 중 휴대폰 회선 지연)이 생긴 구간도 라벨을 고치거나 빼지 않는다. 그대로 두고 기록에 남긴다.
 
-## 동결 규칙 (config-v1 2026-11-14 → config-v2 2026-11-17 → **config-v3 2026-11-19 (측정 Windows API)**, 지금은 v3)
+## 동결 규칙 (config-v1 2026-11-14 → v2 11-17 → v3 11-19 (측정 Windows API) → **config-v4 2026-11-20 (내 트래픽 포화 조건)**, 지금은 v4)
 - **고쳐도 되는 것**: `ui/`, 콘솔 출력, 안내 문구(`explain/fallback.py`, LLM 프롬프트), 판정과 무관한 버그,
   실험·보고 도구의 기록 기능(`experiment --phase`, `tools/report.py`. 판정·정답 계산 방식은 그대로)
 - **고치면 안 되는 것**: `analysis/`, `config/thresholds.json`, `probes/` 측정 방식, `baseline/` 계산
@@ -124,11 +127,26 @@
   - 평가: **4차 실험(`experiment --phase 4`)**. 3차(v2)는 그대로 둔다 (3차는 다른 노트북에서 했을 수 있음).
     측정 값이 같은 것을 비교로 확인했으므로 기존 기준(v2 이하로 잰 것)을 그대로 쓸 수 있다. 다만 4차 보고에는 기준을 v3 로
     다시 재서 쓰는 것을 권장 (조건을 깔끔하게).
-- 차수 ↔ 태그: `tools/experiment.py` 의 `FREEZE_TAGS = {2: config-v1, 3: config-v2, 4: config-v3}`, `CURRENT_PHASE = 4`.
+- **config-v4** (2026-11-20, 사용자 결정): '내 트래픽 포화' 두 번째 조건을 'RTT 나쁨'에서 '성능 지표 하나라도 나쁨'으로
+  (`thresholds.json` `rules.own_traffic_symptoms: any`, 칸이 없으면 예전 `rtt`). 트래픽만 많고 아무것도 안 느려지면 그대로 정상(busy).
+  - 계기 (라벨 없는 실사용 2건): 세션 72(도서관, 다운로드 ~100Mbps + 4K 영상, 유튜브 버퍼링): ping 그대로, DNS 6→116ms·TCP
+    40→145ms → 'DNS 문제' 20윈도우. 세션 77(집, 86Mbps): RTT 그대로, 외부 ping 손실 0→5~13%(다운로드 시작과 동시, 회선이 넘치는
+    패킷을 버림) → '회선 문제' 64윈도우. 둘 다 내 다운로드를 다른 곳 탓으로 돌림. v4 재생: 모두 '내 트래픽 포화', 정상 윈도우는 그대로
+  - 조건 2를 아예 없애는 안은 기각: 회선 용량을 안 재서(설계 결정 12) 트래픽 양만으로 '포화'를 알 수 없고, 저장 판정 중 3Mbps 이상
+    949윈도우 중 아무것도 안 느려진 482개가 모두 오탐이 됨 (지금 규칙 308 → v4 467 → 없앰 949)
+  - 라벨 있는 세션 12개 v4 재생: 바뀌는 곳은 세션 48(3차)의 단계 전환 직후 14윈도우뿐 (휴대폰 다운로드가 끝난 뒤 노트북 트래픽이
+    6~9.5Mbps 로 튐, 회선 → 내 트래픽). 75초 제외 구간이라 정확도는 그대로. 한계: 다른 기기가 회선을 채우는 중에 노트북도 많이
+    쓰면 내 탓으로 봄 (안내대로 다운로드를 멈추고 다시 확인하면 회선 문제로 다시 나옴)
+  - report 재생: v1~v3 동결 세션 설정에는 이 칸이 없어서 `replay_config` 가 rtt 로 맞춤 → 2·3차 재생 숫자 그대로 (확인함)
+  - 정직하게 적을 것: 라벨 없는 세션을 보고 고친 규칙. **4차 실험으로만 평가**. 4차 세션이 하나도 없을 때 바꿔서 4차 = v4,
+    v3 는 측정값 나란히 비교로만 확인한 중간 버전 (따로 실험 안 함)
+  - 4차 최소: 집 `own_download` 1회(세션 77 상황) + 집 `home_congestion` 1회(다른 기기는 여전히 '회선 문제'인지),
+    가능하면 도서관 `own_download` 1회(세션 72 상황. 저녁이면 숨긴 '도서관 오후 6시' 기준 대신 새로 측정 권장)
+- 차수 ↔ 태그: `tools/experiment.py` 의 `FREEZE_TAGS = {2: config-v1, 3: config-v2, 4: config-v4}`, `CURRENT_PHASE = 4`.
   세션 메모 'N차(태그) @ 커밋' → report 가 1차/2차/3차로 나눔. report 의 재생은 동결 실험 세션이면 그 세션이 실제로 쓴
   설정(`sessions.config_json`)으로 해서, v2 로 바꿔도 2차(v1) 재생 결과가 안 바뀐다 (바꾼 뒤 report 숫자 같음 확인).
   `reports/sensitivity.md` 는 v1 기준으로 만든 스냅샷(v2 의 근거)이라 다시 만들지 않았다.
-- 확인: `git diff config-v3 -- netdiag/analysis config/thresholds.json netdiag/probes netdiag/baseline netdiag/tools/replay.py`
+- 확인: `git diff config-v4 -- netdiag/analysis config/thresholds.json netdiag/probes netdiag/baseline netdiag/tools/replay.py`
   가 비어 있어야 한다. `experiment --phase 4` 는 시작할 때 이걸 확인해서 다르면 경고하고 세션 메모에 남긴다.
   (`--phase 2`·`--phase 3` 은 config-v1·v2 와 비교하므로 지금 코드로는 경고가 뜬다(probes/ 가 바뀜). 새 실험은 --phase 4)
 - **혼잡은 실측 근거 없이 동결했다.** 집에서는 다른 기기(휴대폰) 트래픽으로도 공유기 RTT 가 14→19ms 수준만 올라서
@@ -215,8 +233,9 @@ python -m netdiag evaluate --session 3 --settle          # --settle: 정답 구�
 python -m netdiag experiment --plan plans/home_basic.json # 단계별 안내, Enter 로 단계 시작, 라벨 자동, 끝나면 정확도
 python -m netdiag recompute-baselines                     # rssi_source 등 측정 계산을 바꾼 뒤 기준 통계 다시 계산
 python -m netdiag replay --session 6 --compare --settle --recheck   # --recheck: 재현 여부를 지금 설정으로 다시 확인
-python -m netdiag experiment --plan plans/home_congestion.json --phase 4 --baseline "집1115"  # 4차(config-v3): 기준 지정 필수,
-                                                          # config-v3 동결 확인 + 같은 Wi-Fi 기준 확인, 메모 "4차(config-v3) @ 커밋"
+python -m netdiag experiment --plan plans/own_download.json --phase 4 --baseline "집1115"  # 4차(config-v4): 기준 지정 필수,
+                                                          # config-v4 동결 확인 + 같은 Wi-Fi 기준 확인, 메모 "4차(config-v4) @ 커밋"
+                                                          # (집 혼잡도 --plan plans/home_congestion.json --phase 4)
                                                           # (2차 = --phase 2 = config-v1, 3차 = --phase 3 = config-v2)
 python -m netdiag sensitivity --watch 30                  # 기준값 민감도 분석 (reports/sensitivity.md). 기준값을 고르는 용도 아님
 python -m netdiag report                                  # reports/ 에 report.md, steps.csv, summary.csv, confusion.csv (1차/2차 나눔)
@@ -467,8 +486,9 @@ LLM: 쓰지 않음 (설계 결정 1, 2026-11-18). 환경변수 `ANTHROPIC_API_KE
     마지막 인터페이스(외장, 다른 SSID) 값으로 덮어썼다 (2026-11-19 확인: 예전 `get_wifi()` 가 외장 SSID·Rssi 를 돌려줌).
     이제 실제로 인터넷이 나가는 기본 경로 어댑터를 읽는다
   - 측정값이 같아서 기존 기준을 그대로 써도 비교 조건이 깨지지 않는다. 4차 보고에는 v3 로 새로 잰 기준을 권장
-- [ ] **4차 실험 (config-v3)**: `experiment --plan plans/home_congestion.json --phase 4 --baseline <같은 Wi-Fi 기준>` 최소 1회.
-      (3차(config-v2)는 한국어 로캘 PC 에서는 측정이 깨져서 할 수 없음)
+- [x] **config-v4** (2026-11-20): '내 트래픽 포화' 조건 넓힘 + 재현 확인 `own_download` + `plans/own_download.json`. 동결 규칙 참고
+- [ ] **4차 실험 (config-v4)**: 집 `own_download` + 집 `home_congestion` 각 1회 이상 (`--phase 4 --baseline <같은 Wi-Fi 기준>`),
+      가능하면 도서관 `own_download`. (3차(config-v2)는 한국어 로캘 PC 에서는 측정이 깨져서 할 수 없음)
 - [ ] **config-v2 → 3차 실험** (2026-11-17 태그): `experiment --plan plans/home_congestion.json --phase 3 --baseline <같은 Wi-Fi 기준>`
       최소 1회. 보고서에는 2차(v1) 주 결과 + '기준값 하나 고친 v2 의 확인 실험'으로 따로
 - [x] **기준값 민감도 분석** (2026-11-17, `python -m netdiag sensitivity --watch 30` → `reports/sensitivity.md`):
