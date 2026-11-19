@@ -10,11 +10,11 @@ from netdiag.ui.widgets.common import Toast
 
 
 class MainWindow(QMainWindow):
-    def __init__(self, controller, sim_scenarios=None):
+    def __init__(self, controller, sim_scenarios=None, settings=None):
         super().__init__()
         self.ctl = controller
         self.engine = controller.engine
-        self.setWindowTitle("기준 비교 네트워크 진단기")
+        self.setWindowTitle("기준 비교 네트워크 진단")
         self.resize(1360, 920)
         self.net_info, self.wifi = None, None
         self._closing = False
@@ -25,7 +25,7 @@ class MainWindow(QMainWindow):
         self.home = HomeScreen(dur)
         T.configure(controller.cfg)
         self.base_run = BaselineRunScreen(controller.cfg.get("rssi_source", "signal_pct"))
-        self.diag = DiagnosisScreen(controller.cfg, sim_scenarios)
+        self.diag = DiagnosisScreen(controller.cfg, sim_scenarios, settings)
         self.stack = QStackedWidget()
         for w in (self.first, self.home, self.base_run, self.diag):
             self.stack.addWidget(w)
@@ -38,6 +38,8 @@ class MainWindow(QMainWindow):
         self.first.back.connect(self.show_start)
         self.home.startDiagnosis.connect(self.ctl.start_diagnosis)
         self.home.newBaseline.connect(self.show_new_baseline)
+        self.home.hideBaseline.connect(self._hide_baseline)
+        self.home.favoriteToggled.connect(self._toggle_favorite)
         self.base_run.stopRequested.connect(self._stop_baseline)
         self.base_run.goDiagnosis.connect(lambda: self.ctl.start_diagnosis(None))
         self.base_run.goHome.connect(self.show_start)
@@ -138,10 +140,21 @@ class MainWindow(QMainWindow):
         box.exec()
         return box.clickedButton() is y
 
-    def _confirm_replace(self, typed, name):
-        if self._ask("같은 이름의 기준", f"‘{name}’ 기준이 이미 있어요. 새로 측정하면 측정이 끝난 뒤 이전 기록은 삭제되고 "
+    def _confirm_replace(self, typed, name, hidden=False):
+        what = (f"예전에 목록에서 지운 ‘{name}’ 기준의 기록이 남아 있어요." if hidden else f"‘{name}’ 기준이 이미 있어요.")
+        if self._ask("같은 이름의 기준", f"{what} 새로 측정하면 측정이 끝난 뒤 이전 기록은 삭제되고 "
                      f"새 기준으로 바뀌어요. 계속할까요?"):
             self.ctl.start_baseline(typed, confirm_replace=True)
+
+    def _toggle_favorite(self, name, on):
+        self.ctl.set_favorite(name, on)
+        self._refresh_home()                     # 순서가 바뀌므로 다시 그림 (실패해도 원래 상태로 되돌려 그림)
+
+    def _hide_baseline(self, name):
+        if self._ask("기준 지우기", f"‘{name}’ 기준을 목록에서 지울까요?\n\n이 장소에서 진단할 때 이 기준과 비교하지 않아요. "
+                     f"다시 쓰려면 새로 10분 측정해야 해요.", "지우기", "취소"):
+            if self.ctl.hide_baseline(name):
+                self.show_start()
 
     def _stop_baseline(self):
         if self._ask("기준 측정 중단", "측정을 중단할까요? 기존 기준은 그대로 남아요.", "중단", "계속 측정"):

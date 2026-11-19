@@ -52,6 +52,8 @@ class Storage:
         ("ground_truth", "repro_check", "TEXT"),
         ("window_results", "detail_json", "TEXT"),
         ("events", "llm_error", "TEXT"),
+        ("baselines", "hidden", "INTEGER NOT NULL DEFAULT 0"),
+        ("baselines", "favorite", "INTEGER NOT NULL DEFAULT 0"),
     ]
 
     def _migrate(self):
@@ -81,12 +83,24 @@ class Storage:
     def get_baseline_by_id(self, bid):
         return self._one("SELECT * FROM baselines WHERE id = ?", (bid,))
 
-    def list_baselines(self):
-        return self._all("""
+    def list_baselines(self, visible_only=False):
+        """visible_only=True: 사용자가 목록에서 지운(숨긴) 기준은 빼고 (화면 목록·드롭다운·자동 선택용).
+        재생·보고·재계산 같은 도구는 숨긴 기준도 그대로 쓴다 (그 기준과 비교한 진단 세션을 재현해야 하므로)."""
+        return self._all(f"""
             SELECT b.*, s.started_at AS measured_at
             FROM baselines b
             LEFT JOIN sessions s ON s.baseline_id = b.id AND s.kind = 'baseline' AND s.status = 'completed'
+            {"WHERE b.hidden = 0" if visible_only else ""}
             ORDER BY b.updated_at DESC""")
+
+    def set_baseline_favorite(self, baseline_id, favorite=True):
+        """즐겨찾기 표시. 보이는 순서에만 쓰고, 진단 기준 자동 선택에는 쓰지 않는다 (설계 결정 2 그대로)."""
+        self._q("UPDATE baselines SET favorite=? WHERE id=?", (_b(favorite), baseline_id))
+
+    def set_baseline_hidden(self, baseline_id, hidden=True):
+        """기준을 목록에서 숨기거나(지우기) 다시 보이게 한다. 행·측정값·통계는 지우지 않는다.
+        진짜로 지우면 그 기준과 비교한 진단 세션의 baseline_id 가 NULL 이 되어 개인 기준 재생을 못 하기 때문."""
+        self._q("UPDATE baselines SET hidden=? WHERE id=?", (_b(hidden), baseline_id))
 
     def experiment_sessions(self, baseline_id):
         """이 기준과 비교한 실험 세션 id (정답 라벨이 있거나 experiment 메모가 있는 진단 세션).
@@ -112,8 +126,9 @@ class Storage:
             if row:
                 bid = row["id"]
                 # 시간대·요일·장소도 새 측정 것으로 (자동 선택이 기록된 측정 시간대를 보므로)
+                # 숨겼던(목록에서 지운) 기준이면 다시 보이게 한다 (같은 이름으로 새로 측정했으므로)
                 c.execute("""UPDATE baselines SET place=?, time_slot=?, day_type=?, ssid=?, gw_ping_ok=?, ext_ping_ok=?,
-                             ext_target=?, updated_at=? WHERE id=?""",
+                             ext_target=?, updated_at=?, hidden=0 WHERE id=?""",
                           (place, slot, day, ssid, _b(availability.get("gw", True)), _b(availability.get("ext", True)),
                            ext_target, now, bid))
                 # 이전 기준 측정 세션 삭제 (ping/slow/traffic은 CASCADE로 같이 삭제됨)

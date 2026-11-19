@@ -1,5 +1,6 @@
 """화면 생성·연결 확인 (화면 없이 offscreen). PySide6 가 없으면 건너뛴다."""
 import os
+import re
 import time
 
 import pytest
@@ -88,6 +89,132 @@ def test_home_combo_defaults_to_auto_and_can_change(app):
     win.close()
 
 
+def test_home_remove_button_hides_baseline_after_confirm(app, monkeypatch):
+    from netdiag.baseline.service import compute_baseline
+    from netdiag.config import time_slot
+    from netdiag.probes.sim import generate
+    st = Storage(":memory:")
+    for name in ("카페 오후", "집 오후"):
+        sid = st.create_session("baseline", CFG, place=name.split()[0])
+        items, _ = generate([("normal", 600)], time.time() - 3000, seed=1)
+        st.insert_items(sid, items)
+        res = compute_baseline(st.load_items(sid), CFG)
+        st.finish_session(sid, "completed", availability=res.availability)
+        bid = st.save_baseline(name, name.split()[0], time_slot(time.time()), "주말", "SIM_WiFi", sid,
+                               res.stats, res.availability)
+    st.add_label(st.create_session("diagnosis", CFG, baseline_id=bid), 0, 1, "normal", "정상")   # 집 오후 = 실험
+    eng, ctl, win = _window(app, st)
+    assert win.stack.currentWidget() is win.home
+    btns = {b.toolTip(): b for b, _ in win.home.remove_btns}
+    assert set(btns) == {"목록에서 지우기", "실험에 쓰인 기준이라 지울 수 없어요"}
+    assert not btns["실험에 쓰인 기준이라 지울 수 없어요"].isEnabled()
+
+    asked = []
+    monkeypatch.setattr(win, "_ask", lambda *a, **k: asked.append(a) or False)    # 취소
+    btns["목록에서 지우기"].click()
+    assert asked and "카페 오후" in asked[0][1] and not st.get_baseline("카페 오후")["hidden"]
+    monkeypatch.setattr(win, "_ask", lambda *a, **k: True)                       # 지우기
+    btns["목록에서 지우기"].click()
+    assert st.get_baseline("카페 오후")["hidden"] == 1
+    assert [b["name"] for b in eng.baseline_overview()] == ["집 오후"] and len(win.home.remove_btns) == 1
+    win.home.set_busy(True)
+    win.home.set_busy(False)
+    assert not win.home.remove_btns[0][0].isEnabled()                            # 실험 기준은 계속 잠김
+    win.close()
+
+
+def test_graph_fold_each_and_all_and_remembered(app, tmp_path):
+    from PySide6.QtCore import QSettings
+    from netdiag.ui.screens.diagnosis import FOLD_KEY, SMALL, DiagnosisScreen
+    settings = QSettings(str(tmp_path / "ui.ini"), QSettings.IniFormat)
+    d = DiagnosisScreen(CFG, None, settings)
+    d.show()
+    g = d.graphs["gw_rtt_p90"]
+    assert not g.collapsed and d.fold_all.text() == "그래프 모두 접기"
+    g.fold.click()                                                    # 하나만 접기
+    assert g.collapsed and g.plot.isHidden() and d.folded == {"gw_rtt_p90"}
+    assert settings.value(FOLD_KEY) == "gw_rtt_p90"
+    d.fold_all.click()                                                # 모두 접기 (작은 그래프 포함)
+    assert all(x.collapsed for x in d.graphs.values()) and SMALL in d.folded
+    assert all(c.graph.isHidden() for c in d.cards.values()) and d.fold_all.text() == "그래프 모두 펴기"
+    d2 = DiagnosisScreen(CFG, None, settings)                         # 다음 실행: 접힌 상태 기억
+    assert all(x.collapsed for x in d2.graphs.values()) and d2.fold_all.text() == "그래프 모두 펴기"
+    d.fold_all.click()                                                # 모두 펴기
+    assert not d.folded and not any(x.collapsed for x in d.graphs.values())
+    assert not any(c.graph.isHidden() for c in d.cards.values())
+    d3 = DiagnosisScreen(CFG, None, None)                             # 기억 안 함 (테스트·캡처): 늘 펼침
+    assert not d3.folded
+    for w in (d, d2, d3):
+        w.close()
+
+
+def test_every_metric_has_info_tooltip(app):
+    """판정 지표마다 제목 옆 ⓘ + 쉬운 설명 (마우스를 올리거나 누르면)."""
+    from netdiag.ui import text as T
+    from netdiag.ui.screens.diagnosis import CARDS, GRAPHS, DiagnosisScreen
+    d = DiagnosisScreen(CFG, None, None)
+    widgets = {**{m: d.graphs[m] for m, _ in GRAPHS}, **{m: d.cards[m] for m in CARDS}}
+    assert set(widgets) == set(T.METRIC_HELP)
+    for m, w in widgets.items():
+        assert w.info is not None and T.METRIC_HELP[m] in w.info.toolTip()
+        assert T.METRIC_HELP[m].endswith("요.")                       # '~해요' 체
+    d.close()
+
+
+def test_home_table_shows_five_then_more(app):
+    from netdiag.models import NetworkInfo
+    eng, ctl, win = _window(app)
+    h = win.home
+    now = time.time()
+    ov = [{"name": f"기준 {i}", "ssid": "Home" if i == 7 else "Other", "measured_at": now - i * 3600,
+           "time_slot": "오후", "stats": {}} for i in range(8)]
+    match = {"baseline": {"name": "기준 7", "measured_at": (now - 7 * 3600) * 1000, "time_slot": "오후"}, "exact": True}
+    h.refresh(ov, match, NetworkInfo(ssid="Home"), None, None)
+    assert len(h.remove_btns) == 5 and h.more.isVisibleTo(h) and h.more.text() == "더 보기 (3개)"
+    assert h.combo.count() == 8                                          # 드롭다운은 전부
+    h.more.click()
+    assert len(h.remove_btns) == 8 and h.more.text() == "접기"
+    h.refresh(ov, match, NetworkInfo(ssid="Home"), None, None)           # 새로 그려도 펼친 상태 유지
+    assert len(h.remove_btns) == 8
+    h.more.click()
+    assert len(h.remove_btns) == 5
+    h.refresh(ov[:3], match, NetworkInfo(ssid="Home"), None, None)       # 5개 이하면 링크 없음
+    assert len(h.remove_btns) == 3 and not h.more.isVisibleTo(h)
+    win.close()
+
+
+def test_home_star_moves_baseline_to_top(app):
+    from netdiag.baseline.service import compute_baseline
+    from netdiag.config import time_slot
+    from netdiag.probes.sim import generate
+    st = Storage(":memory:")
+    for name in ("오래된 기준", "가운데 기준", "최근 기준"):
+        sid = st.create_session("baseline", CFG, place=name.split()[0])
+        items, _ = generate([("normal", 600)], time.time() - 3000, seed=1)
+        st.insert_items(sid, items)
+        res = compute_baseline(st.load_items(sid), CFG)
+        st.finish_session(sid, "completed", availability=res.availability)
+        st.save_baseline(name, name.split()[0], time_slot(time.time()), "주말", "Other", sid, res.stats, res.availability)
+    eng, ctl, win = _window(app, st)
+    h = win.home
+    names = lambda: [r["name"] for r in VM_rows(h)]
+    assert names() == ["최근 기준", "가운데 기준", "오래된 기준"]
+    star = h.star_btns[2]
+    assert not star.isChecked() and star.toolTip() == "즐겨찾기"
+    star.click()                                                          # 오래된 기준 즐겨찾기
+    assert st.get_baseline("오래된 기준")["favorite"] == 1
+    assert names() == ["오래된 기준", "최근 기준", "가운데 기준"]
+    assert h.star_btns[0].isChecked() and h.star_btns[0].toolTip() == "즐겨찾기 해제"
+    h.star_btns[0].click()                                                # 해제하면 원래 순서
+    assert names() == ["최근 기준", "가운데 기준", "오래된 기준"]
+    win.close()
+
+
+def VM_rows(h):
+    from netdiag.ui import viewmodel as VM
+    return VM.limit_rows(h.rows, expanded=h.expanded)[0]
+
+
 def test_diagnosis_screen_renders_own_traffic_as_my_usage(app):
     eng, ctl, win = _window(app)
     base = {"gw_rtt_p90": {"median": 3, "p10": 2, "p90": 6}, "ext_rtt_p90": {"median": 33, "p10": 30, "p90": 48},
@@ -113,7 +240,8 @@ def test_diagnosis_screen_renders_own_traffic_as_my_usage(app):
     assert d.cards["bg_mbps"].value.text() == "17 Mbps"
     assert d.combo.currentText().startswith("일반 기준값")
     d.on_event(Event("explanation", {"event_id": 1, "text": "설명이에요.", "ok": False}))
-    assert d.explain.body.text() == "설명이에요." and "기본 안내" in d.explain.meta.text()
+    assert d.explain.body.text() == "설명이에요."
+    assert re.fullmatch(r"\d\d:\d\d:\d\d", d.explain.meta.text())            # 작은 글씨는 시각만
     win.close()
 
 

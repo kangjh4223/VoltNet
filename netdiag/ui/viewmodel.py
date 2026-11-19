@@ -10,7 +10,7 @@ from netdiag.analysis.rules import (CONGESTION, DISCONNECTED, DNS, ISP, NORMAL, 
                                     WEAK_SIGNAL)
 from netdiag.analysis.stats import rssi_value
 from netdiag.config import measured_label
-from netdiag.models import PingResult, SlowSample
+from netdiag.models import PingResult, SlowSample, TrafficSample
 from netdiag.ui import text as T
 
 # ---------------------------------------------------------------- 구간 4칸
@@ -226,6 +226,15 @@ def cards(stats, status, baseline, cfg, availability=None):
     return out
 
 
+def card_refs(baseline, cfg):
+    """숫자 카드 작은 그래프의 점선: 카드 설명 줄과 같은 값 -> {지표: 값 또는 None}.
+    판정 경계를 화면에서 다시 계산하지 않는다 (판정은 analysis/ 만). 지터 = 평소 보통(p90), TCP = 평소(중앙값),
+    배경 트래픽 = '많음 기준'(thresholds.json bg_mbps.bad.value)."""
+    return {"gw_jitter": _base(baseline, "gw_jitter").get("p90"),
+            "tcp_med": _base(baseline, "tcp_med").get("median"),
+            "bg_mbps": cfg["metrics"]["bg_mbps"]["bad"]["value"]}
+
+
 # ---------------------------------------------------------------- 조치 전후 비교
 def snapshot(result):
     """조치 전후 비교에 쓸 결과 요약."""
@@ -253,25 +262,48 @@ def before_after(before, after):
 
 # ---------------------------------------------------------------- 시작 화면
 def baseline_rows(overview, current_name=None):
+    """시작 화면 표의 줄. 즐겨찾기 먼저(그 안은 최근 순), 그다음 나머지(최근 순)."""
     rows = []
     for b in overview:
         mins = round((b.get("duration_sec") or 600) / 60)
         gw = (b["stats"].get("gw_rtt_p90") or {}).get("median")
         ext = (b["stats"].get("ext_rtt_p90") or {}).get("median")
-        rows.append({"name": b["name"], "current": b["name"] == current_name,
+        rows.append({"name": b["name"], "current": b["name"] == current_name, "favorite": bool(b.get("favorite")),
                      "measured": f"{measured_label(b.get('measured_at'), b.get('time_slot'))} · {mins}분",
-                     "locked": bool(b.get("experiment_sessions")),
+                     "locked": bool(b.get("experiment_sessions")),     # 실험에 쓰인 기준: 교체·지우기 안 됨
                      "usual": f"{T.with_unit(gw, 'ms')} / {T.with_unit(ext, 'ms')}",
                      "wifi": b.get("ssid") or "-"})
-    return rows
+    return sorted(rows, key=lambda r: not r["favorite"])      # 안정 정렬: 각 묶음 안의 최근 순은 그대로
+
+
+HOME_ROWS = 5      # 시작 화면 '저장된 기준' 표에 처음 보이는 줄 수 (나머지는 '더 보기')
+
+
+def limit_rows(rows, limit=HOME_ROWS, expanded=False):
+    """-> (보일 줄, 접힌 줄 수). 앞에서부터 limit 개만 보이되, 즐겨찾기와 '현재 위치' 기준은 개수와 상관없이
+    항상 보인다 (남는 자리만 나머지로 채움, 순서는 그대로). expanded 거나 limit 개 이하면 전부."""
+    if expanded or len(rows) <= limit:
+        return list(rows), 0
+    must = [r for r in rows if r.get("favorite") or r.get("current")]
+    slots = max(0, limit - len(must))
+    shown = []
+    for r in rows:
+        if r in must:
+            shown.append(r)
+        elif slots:
+            shown.append(r)
+            slots -= 1
+    return shown, len(rows) - len(shown)
 
 
 def baseline_choices(overview, auto_name=None, ssid=None):
     """시작 화면 '비교 기준' 드롭다운: [(표시 문구, 기준 이름 또는 None)].
     같은 Wi-Fi 기준 먼저 (자동으로 고른 것에 '자동' 표시), 다른 Wi-Fi 기준은 뒤에 '다른 Wi-Fi' 표시.
+    각 묶음 안에서는 즐겨찾기 먼저 (자동 선택 자체는 즐겨찾기와 무관).
     같은 Wi-Fi 기준이 없으면 맨 앞에 '일반 기준값' (None = 기준 없이 진단)."""
-    same = [b for b in overview if ssid and b.get("ssid") == ssid]
-    other = [b for b in overview if b not in same]
+    fav_first = sorted(overview, key=lambda b: not b.get("favorite"))        # 각 묶음 안에서 즐겨찾기 먼저
+    same = [b for b in fav_first if ssid and b.get("ssid") == ssid]
+    other = [b for b in fav_first if b not in same]
     out = [] if same else [("일반 기준값 (이 Wi-Fi 의 기준 없음)", None)]
     for b in same:
         tag = " · 자동" if b["name"] == auto_name else ""
@@ -322,25 +354,46 @@ class Series:
         self.losses.clear()
 
 
+PING_STRIP = 60     # 손실률 카드의 칸 띠: 최근 ping 개수 (1분 윈도우에 약 60개)
+
+
 class LiveSeries:
-    """tick 이벤트의 측정값 -> 그래프 4개 (공유기·외부 RTT 는 응답마다, 신호·DNS 는 5초마다)."""
+    """tick 이벤트의 측정값 -> 큰 그래프 4개 (공유기·외부 RTT 는 응답마다, 신호·DNS 는 5초마다)
+    + 숫자 카드의 작은 그래프 (배경 트래픽 1초, TCP 5초, 공유기 지터는 판정마다의 1분 값)
+    + 손실률 카드의 칸 띠 (최근 ping 60개의 응답/손실)."""
 
     def __init__(self, rssi_src="signal_pct", horizon=180):
         self.rssi_src = rssi_src
-        self.s = {m: Series(horizon) for m in ("gw_rtt_p90", "ext_rtt_p90", "rssi_med", "dns_med")}
+        self.s = {m: Series(horizon) for m in ("gw_rtt_p90", "ext_rtt_p90", "rssi_med", "dns_med",
+                                                "gw_jitter", "bg_mbps", "tcp_med")}
+        self.pings = {"gw": deque(maxlen=PING_STRIP), "ext": deque(maxlen=PING_STRIP)}   # True = 응답, False = 손실
         self.marks = deque()            # (시각, 판정) 판정 변경 세로선
+        self.changes = deque()          # (시각, 문제인지) 확정 판정이 바뀐 시각 -> 문제 판정 구간
         self.horizon = horizon
 
     def feed(self, items):
         for x in items:
             if isinstance(x, PingResult):
                 self.s["gw_rtt_p90" if x.target == "gw" else "ext_rtt_p90"].add(x.ts, x.rtt_ms)
+                if x.target in self.pings:
+                    self.pings[x.target].append(x.rtt_ms is not None)
             elif isinstance(x, SlowSample):
                 r = rssi_value(x, self.rssi_src)
                 if r is not None:
                     self.s["rssi_med"].add(x.ts, r)
                 if x.dns_ok is not None:
                     self.s["dns_med"].add(x.ts, x.dns_ms if x.dns_ok else None)
+                if x.tcp_ok is not None:
+                    self.s["tcp_med"].add(x.ts, x.tcp_ms if x.tcp_ok else None)
+            elif isinstance(x, TrafficSample):
+                if x.rx_kbps is not None or x.tx_kbps is not None:      # 판정의 bg_mbps 와 같은 계산 (수신+송신)
+                    self.s["bg_mbps"].add(x.ts, ((x.rx_kbps or 0) + (x.tx_kbps or 0)) / 1000.0)
+
+    def feed_window(self, ts, stats):
+        """5초 판정마다: 공유기 지터는 1초 값이 들쭉날쭉해서, 카드 숫자와 같은 '최근 1분 값'의 흐름을 그린다."""
+        v = (stats or {}).get("gw_jitter")
+        if v is not None:
+            self.s["gw_jitter"].add(ts, v)
 
     def mark(self, ts, verdict):
         self.marks.append((ts, verdict))
@@ -350,7 +403,31 @@ class LiveSeries:
             self.marks.popleft()
         return [(t - now, v) for t, v in self.marks]
 
+    def verdict(self, ts, verdict):
+        """확정 판정이 바뀔 때마다. '정상'(신호 경고 포함)·'판정 중'이 아니면 문제."""
+        self.changes.append((ts, verdict not in (NORMAL, WARMUP)))
+
+    def spans_x(self, now):
+        """문제 판정 구간 [(시작, 끝)] (지금 기준 초, -horizon..0). 문제에서 다른 문제로 바뀌면 이어지고,
+        아직 문제면 '지금'(0)까지. 그래프 왼쪽 끝 이전에 시작한 구간은 왼쪽 끝부터."""
+        lo = now - self.horizon
+        while len(self.changes) > 1 and self.changes[1][0] <= lo:   # 왼쪽 끝 직전 상태 하나는 남김
+            self.changes.popleft()
+        spans, start = [], None
+        for t, problem in self.changes:
+            if problem and start is None:
+                start = t
+            elif not problem and start is not None:
+                spans.append((start, t))
+                start = None
+        if start is not None:
+            spans.append((start, now))
+        return [(max(a, lo) - now, b - now) for a, b in spans if b > lo]
+
     def clear(self):
         for s in self.s.values():
             s.clear()
+        for d in self.pings.values():
+            d.clear()
         self.marks.clear()
+        self.changes.clear()

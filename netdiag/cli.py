@@ -194,7 +194,8 @@ def cmd_list(args):
         print(f"  {b['name']:<20} {when}  평소 공유기 {_v(gw, 'ms')} / 외부 {_v(ext, 'ms')}  "
               f"Wi-Fi {b['ssid'] or '-'}  외부 ping {b['ext_target']}"
               f"{'' if b['gw_ping_ok'] else '  (공유기 ping 막힘)'}"
-              f"{f'  (실험 세션 {len(used)}개에 쓰임: 교체 안 됨)' if used else ''}")
+              f"{f'  (실험 세션 {len(used)}개에 쓰임: 교체 안 됨)' if used else ''}"
+              f"{'  (화면 목록에서 지움: 기록은 남아 있음)' if b.get('hidden') else ''}")
     print("\n최근 세션")
     for s in st.list_sessions()[:15]:
         print(f"  #{s['id']:<4} {s['kind']:<10} {s['status']:<10} "
@@ -512,7 +513,7 @@ SETTLE_HELP = "정답 구간 시작 직후는 평가에서 빼기 (값 없이 �
 
 def main(argv=None):
     force_utf8_stdio()
-    p = argparse.ArgumentParser(prog="netdiag", description="기준 비교 네트워크 진단기")
+    p = argparse.ArgumentParser(prog="netdiag", description="기준 비교 네트워크 진단")
     p.add_argument("--db", default=DEFAULT_DB_PATH)
     p.add_argument("--config", default=None)
     sub = p.add_subparsers(dest="cmd", required=True)

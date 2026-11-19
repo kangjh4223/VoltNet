@@ -1,6 +1,7 @@
 """화면 실행 (python -m netdiag ui). QApplication + 글꼴·스타일 + 메인 창."""
 import sys
 
+from PySide6.QtCore import Qt
 from PySide6.QtGui import QFont
 from PySide6.QtWidgets import QApplication
 
@@ -13,22 +14,39 @@ SIM_SCENARIOS = ("normal", "weak_signal", "congestion", "own_traffic", "isp", "d
 
 def make_app():
     app = QApplication.instance() or QApplication(sys.argv[:1])
+    if sys.platform == "win32":             # 작업 표시줄에서 파이썬이 아니라 이 프로그램 아이콘으로 묶이게
+        try:
+            import ctypes
+            ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("netdiag.ui")
+        except (AttributeError, OSError):
+            pass
+    try:                                    # Windows 제목 표시줄·기본 대화상자도 어두운 색으로 (Qt 6.8+)
+        app.styleHints().setColorScheme(Qt.ColorScheme.Dark)
+    except AttributeError:
+        pass
     font, mono = theme.pick_font(), theme.pick_font(theme.MONO_CANDIDATES)
     if font:
         app.setFont(QFont(font, 10))
     app.setStyleSheet(theme.stylesheet(font, mono))
+    from netdiag.ui.widgets.common import app_icon
+    app.setWindowIcon(app_icon())
     return app
 
 
-def build(engine, cfg, sim=False, baseline_sec=None):
+def build(engine, cfg, sim=False, baseline_sec=None, settings=None):
+    """settings: 화면 설정(그래프 접힘 등)을 기억할 QSettings. None 이면 기억 안 함 (테스트·캡처)."""
     ctl = AppController(engine, cfg, sim=sim, baseline_sec=baseline_sec)
-    win = MainWindow(ctl, sim_scenarios=SIM_SCENARIOS if sim else None)
+    win = MainWindow(ctl, sim_scenarios=SIM_SCENARIOS if sim else None, settings=settings)
     return ctl, win
 
 
 def run(engine, cfg, sim=False, baseline_sec=None, capture=None):
     app = make_app()
-    ctl, win = build(engine, cfg, sim, baseline_sec)
+    settings = None
+    if not capture:                          # 캡처는 늘 같은 화면(전부 펼침)이어야 해서 기억한 상태를 안 씀
+        from PySide6.QtCore import QSettings
+        settings = QSettings("netdiag", "netdiag-ui")
+    ctl, win = build(engine, cfg, sim, baseline_sec, settings)
     win.show()
     flow = None
     if capture:
