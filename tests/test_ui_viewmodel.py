@@ -302,3 +302,14 @@ def test_favorites_then_current_first():
     assert [r["name"] for r in VM.page_rows(rows, 1)[0]] == ["b4", "b6", "b7", "b0", "b1"]
     choices = VM.baseline_choices(ov, auto_name="b0", ssid="Home")
     assert [n for _, n in choices] == ["b0", "b1", "b4", "b6", "b2", "b3", "b5", "b7"]   # 묶음(같은 Wi-Fi) 안에서만
+
+
+def test_usage_badge_says_much_not_bad():
+    """내 기기 트래픽은 많은 게 나쁜 게 아니라서 '많음'·'매우 많음' (판정 단계 그대로), 다른 지표는 그대로 '나쁨'."""
+    st = {"bg_mbps": {"level": "bad"}, "gw_rtt_p90": {"level": "bad"}}
+    assert VM.badge(st, "bg_mbps") == ("usage", "많음")
+    assert VM.badge({"bg_mbps": {"level": "very_bad"}}, "bg_mbps") == ("usage", "매우 많음")
+    assert VM.badge({"bg_mbps": {"level": "ok"}}, "bg_mbps") == ("ok", "정상")
+    assert VM.badge(st, "gw_rtt_p90") == ("bad", "나쁨")
+    cs = {c["key"]: c for c in VM.cards({}, {"bg_mbps": {"level": "very_bad"}}, {}, CFG)}
+    assert cs["bg_mbps"]["badge"] == ("usage", "매우 많음")

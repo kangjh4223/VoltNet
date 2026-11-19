@@ -49,6 +49,7 @@ BADGE = {   # 지표 상태 배지
     "ok": (MUTED, GREY_SOFT),
     "bad": (ORANGE, ORANGE_SOFT),
     "very_bad": (ORANGE, ORANGE_SOFT),
+    "usage": (ORANGE, GREY_SOFT),       # 내 기기 트래픽 '많음': 주황 글씨만 (나쁨처럼 주황 바탕은 아님)
     "unknown": (MUTED, GREY_SOFT),
 }
 BANNER = {  # 배너 종류 -> (배경, 테두리, 제목 색)

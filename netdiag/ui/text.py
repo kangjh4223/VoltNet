@@ -2,6 +2,9 @@
 import datetime as dt
 
 LEVEL_KO = {"ok": "정상", "bad": "나쁨", "very_bad": "매우 나쁨", "unknown": "모름"}
+# 사용량 지표(내 기기 트래픽)는 많은 게 나쁜 게 아니라서 배지 글자를 따로 (판정 단계는 그대로: 3 / 10Mbps)
+USAGE_KO = {"bad": "많음", "very_bad": "매우 많음"}
+USAGE_METRICS = ("bg_mbps",)
 
 # 화면에 나오면 안 되는 개발 용어 (테스트에서 확인)
 DEV_TERMS = ("윈도우", "p90", "p10", "window", "rtt_p90", "median", "중앙값", "히스테리시스", "detail", "busy",

@@ -176,7 +176,10 @@ def _base(baseline, m):
 
 
 def badge(status, m):
+    """-> (배지 모양, 글자). 사용량 지표(내 기기 트래픽)는 '나쁨' 대신 '많음'·'매우 많음' + 주의 모양 ('usage')."""
     lv = (status or {}).get(m, {}).get("level")
+    if m in T.USAGE_METRICS and lv in T.USAGE_KO:
+        return "usage", T.USAGE_KO[lv]
     return (lv or "unknown"), T.LEVEL_KO.get(lv or "unknown")
 
 
