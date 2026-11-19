@@ -196,32 +196,37 @@ def graph_header(m, stats, status, baseline, window_sec=60):
 
 
 def cards(stats, status, baseline, cfg, availability=None):
-    """숫자 카드 5개 -> [{key, title, value, badge, sub}]."""
+    """숫자 카드 5개 -> [{key, title, value, badge, sub, detail}].
+    sub: 카드에 보이는 짧은 줄 ('평소 …' 비교 하나). detail: ⓘ 툴팁에 덧붙일 자세한 내용 (손실 개수, 판정 기준) 또는 None."""
     stats, status, availability = stats or {}, status or {}, availability or {"gw": True, "ext": True}
     recent = T.recent_label(cfg.get("window_sec", 60))
     out = []
 
-    def add(m, sub):
+    def add(m, sub, detail=None):
         lv, lt = badge(status, m)
         out.append({"key": m, "title": T.METRIC_VIEW[m]["title"], "value": T.with_unit(stats.get(m), " " + T.METRIC_VIEW[m]["unit"]),
-                    "badge": (lv, lt), "sub": sub})
+                    "badge": (lv, lt), "sub": sub, "detail": detail})
 
     j = _base(baseline, "gw_jitter")
     add("gw_jitter", f"평소 보통 {T.with_unit(j.get('p90'), 'ms')} 이하" if availability.get("gw", True)
         else "이 네트워크는 공유기 ping 이 막혀 있어요")
     sent, loss = stats.get("gw_sent"), stats.get("gw_loss_pct")
+    detail = f"지금: {recent} 동안 {sent}개 중 {round(sent * loss / 100)}개 손실" if sent and loss is not None else None
     if not availability.get("gw", True):
-        sub = "이 네트워크는 공유기 ping 이 막혀 있어요"
+        sub, detail = "이 네트워크는 공유기 ping 이 막혀 있어요", None
     elif sent and loss is not None:
-        sub = f"{sent}개 중 {round(sent * loss / 100)}개 손실 · 평소 {T.with_unit(_base(baseline, 'gw_loss_pct').get('median'), '%')}"
+        sub = f"평소 {T.with_unit(_base(baseline, 'gw_loss_pct').get('median'), '%')}"   # 개수는 ⓘ 에 (칸 띠가 보여 줌)
     else:
         sub = "응답을 모으는 중이에요"
-    add("gw_loss_pct", sub)
+    add("gw_loss_pct", sub, detail)
     abs_ = cfg["metrics"]["ext_loss_pct"]["bad"]["abs"]
-    add("ext_loss_pct", f"평소 {T.with_unit(_base(baseline, 'ext_loss_pct').get('median'), '%')} · 기준 +{abs_:g}%p 미만"
-        if availability.get("ext", True) else "외부 ping 을 비교할 수 없어서 TCP 연결로 대신 봐요")
+    if availability.get("ext", True):
+        add("ext_loss_pct", f"평소 {T.with_unit(_base(baseline, 'ext_loss_pct').get('median'), '%')}",
+            f"평소보다 {abs_:g}%p 이상 많아지면 '나쁨'이에요")
+    else:
+        add("ext_loss_pct", "외부 ping 을 비교할 수 없어서 TCP 연결로 대신 봐요")
     thr = cfg["metrics"]["bg_mbps"]["bad"]["value"]
-    add("bg_mbps", f"{recent} · 많음 기준 {thr:g}Mbps")
+    add("bg_mbps", f"많음 기준 {thr:g}Mbps")                # 모든 카드가 최근 1분 값이라 '최근 1분' 은 반복이라 뺌
     add("tcp_med", f"평소 {T.with_unit(_base(baseline, 'tcp_med').get('median'), 'ms')}")
     return out
 

@@ -38,3 +38,5 @@ class MetricCard(Card):
         self.value.setText(card["value"])
         self.badge.set(*card["badge"])
         self.sub.setText(card["sub"])
+        if self.info:
+            self.info.set_detail(card.get("detail"))

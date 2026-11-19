@@ -118,8 +118,11 @@ def test_graph_header_and_cards_use_plain_words():
     assert VM.graph_header("rssi_med", r.stats, r.status, BASE)[3] == "최근 1분 · 평소 -52dBm"
     assert VM.graph_header("gw_rtt_p90", r.stats, r.status, BASE, window_sec=20)[3].startswith("최근 20초")
     cs = {c["key"]: c for c in VM.cards(_res(gw_loss_pct=6.7).stats, None, BASE, CFG)}
-    assert cs["gw_loss_pct"]["sub"] == "60개 중 4개 손실 · 평소 0.0%"
-    assert cs["bg_mbps"]["sub"] == "최근 1분 · 많음 기준 3Mbps"
+    assert cs["gw_loss_pct"]["sub"] == "평소 0.0%"                              # 짧게: 평소 비교 하나
+    assert cs["gw_loss_pct"]["detail"] == "지금: 최근 1분 동안 60개 중 4개 손실"   # 개수는 ⓘ 에
+    assert cs["ext_loss_pct"]["sub"] == "평소 0.0%"
+    assert cs["ext_loss_pct"]["detail"] == "평소보다 4%p 이상 많아지면 '나쁨'이에요"
+    assert cs["bg_mbps"]["sub"] == "많음 기준 3Mbps" and cs["bg_mbps"]["detail"] is None
     blocked = {c["key"]: c for c in VM.cards({}, {}, BASE, CFG, {"gw": False, "ext": False})}
     assert "막혀" in blocked["gw_jitter"]["sub"] and "TCP" in blocked["ext_loss_pct"]["sub"]
 
