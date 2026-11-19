@@ -27,7 +27,7 @@ class FirstRunScreen(QWidget):
         lay.addWidget(area)
 
         self.header = Header("처음 오셨네요")
-        self.count = self.header.add_right(label("기준 데이터 0개", "muted"))
+        self.count = self.header.add_right(label("기준점 0개", "muted"))
         col.addWidget(self.header)
 
         center = QHBoxLayout()
@@ -132,9 +132,9 @@ class FirstRunScreen(QWidget):
         self.user_edited = False
         self.back_btn.setVisible(not first)
         self.skip.setVisible(first)
-        self.header.subtitle.setText("처음 오셨네요" if first else "새 기준 데이터 측정")
+        self.header.subtitle.setText("처음 오셨네요" if first else "새 기준점 측정")
         self.title.setText("먼저 이 장소의 ‘평소 상태’를\n등록해 주세요" if first else "이 장소의 ‘평소 상태’를\n새로 등록해요")
-        self.count.setText(f"기준 데이터 {count}개")
+        self.count.setText(f"기준점 {count}개")
 
     def set_network(self, line):
         self.net_box.setText(f"<b>지금 연결된 네트워크</b>&nbsp;&nbsp; <span style='color:{theme.MUTED}'>{line}</span>")
