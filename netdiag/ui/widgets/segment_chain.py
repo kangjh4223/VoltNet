@@ -32,12 +32,11 @@ PILL_PREFIX = {"wifi": "신호", "gw": "응답", "ext": "응답", "dns": "주소
 
 
 def line_style(tone):
-    """구간 선의 (색, 점선인지). 문제·확인 필요 = 주황, 신호 경고 = 옅은 주황, 내 사용량 많음 = 하늘색,
-    정상 = 차분한 파랑, 모름·판정 중 = 흐린 점선."""
-    return {
-        "issue": (theme.ORANGE, False), "check": (theme.ORANGE, False), "warn": (theme.ORANGE_LINE, False),
-        "busy": (theme.BLUE, False), "affected": (theme.MUTED, False), "ok": (theme.BLUE_LINE, False),
-    }.get(tone, (theme.FAINT, True))
+    """구간 선의 (색, 점선인지). 문제 구간(이상·확인 필요)만 주황, 나머지(정상·앞 구간 영향·내 사용량 많음·신호 경고)는
+    회색, 모름·판정 중은 회색 점선. 선은 '어디가 문제인지'만 보여 주고, 하늘색·주황은 ping 막대(결과)가 씀
+    (11-20: 선도 하늘색이면 같은 색 막대가 묻혀서 바꿈. 사용량·신호 경고는 아래 이름표가 알려 줌)."""
+    return {"issue": (theme.ORANGE, False), "check": (theme.ORANGE, False)}.get(
+        tone, (theme.FAINT, tone in ("pending", "unknown")))
 
 
 def worst(*tones):
@@ -135,11 +134,9 @@ def ease(p):
     return 0.5 - 0.5 * math.cos(math.pi * max(0.0, min(1.0, p)))
 
 
-def pulse_color(ok, line_color):
-    """막대 색: 답이 옴 = 하늘색, 답 없음 = 주황. 선이 같은 하늘색('내 사용량 많음' 선)이면 묻히지 않게 밝은 글자색으로."""
-    if not ok:
-        return theme.ORANGE
-    return theme.TEXT if line_color == theme.BLUE else theme.BLUE
+def pulse_color(ok):
+    """막대 색: 답이 옴 = 하늘색, 답 없음 = 주황 (선은 회색·주황뿐이라 늘 구분됨. 주황 선 위는 어두운 테두리로)."""
+    return theme.BLUE if ok else theme.ORANGE
 
 
 def pulse_done(t0, target, ok, reached_gw, now):
@@ -168,7 +165,7 @@ class Link(QWidget):
         p.setRenderHint(QPainter.Antialiasing)
         color, dashed = line_style(self.tone)
         y = ROW_Y
-        pen = QPen(QColor(color), 3 if self.tone in ("issue", "check", "busy") else 2,
+        pen = QPen(QColor(color), 3 if self.tone in ("issue", "check") else 2,
                    Qt.DashLine if dashed else Qt.SolidLine, Qt.RoundCap)
         p.setPen(pen)
         p.drawLine(QPointF(3, y), QPointF(self.width() - 3, y))
@@ -182,7 +179,7 @@ class Link(QWidget):
         span = self.width() - 6 - PULSE_LEN
         for prog, ok, alpha in pulse_states(self.chain.pulses, self.key, time.monotonic()):
             a = max(0.0, min(1.0, alpha))
-            c = QColor(pulse_color(ok, color))
+            c = QColor(pulse_color(ok))
             c.setAlphaF(a)
             ring = QColor(theme.BG)                 # 어두운 테두리: 선이 어떤 색이어도 막대가 떨어져 보이게
             ring.setAlphaF(0.85 * a)

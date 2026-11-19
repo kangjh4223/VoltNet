@@ -240,9 +240,12 @@ def test_ping_pulses_follow_real_pings(app):
     assert ease(0.1) < 0.1 and ease(0.9) > 0.9                          # 양 끝에서 느림
     from netdiag.ui import theme
     from netdiag.ui.widgets.segment_chain import line_style, pulse_color
-    assert pulse_color(True, line_style("ok")[0]) == theme.BLUE            # 차분한 파랑 선 위: 하늘색 막대
-    assert pulse_color(True, line_style("busy")[0]) == theme.TEXT          # '내 사용량 많음' 하늘색 선 위: 밝은 막대
-    assert pulse_color(False, line_style("issue")[0]) == theme.ORANGE      # 답 없음은 늘 주황 (테두리로 구분)
+    assert pulse_color(True) == theme.BLUE and pulse_color(False) == theme.ORANGE
+    for tone in ("ok", "busy", "affected", "warn"):                          # 문제 구간이 아니면 회색 실선
+        assert line_style(tone) == (theme.FAINT, False)
+    assert line_style("issue") == line_style("check") == (theme.ORANGE, False)  # 문제 구간만 주황
+    assert line_style("pending") == line_style("unknown") == (theme.FAINT, True)
+    assert theme.BLUE not in {line_style(t)[0] for t in ("ok", "busy", "affected", "warn", "issue", "check")}
     gw_ok, ext_ok, ext_lost, gw_lost = (0.0, "gw", True, True), (0.0, "ext", True, True), (0.0, "ext", False, True),         (0.0, "gw", False, False)
     ext_lost_early = (0.0, "ext", False, False)                          # 공유기 ping 도 실패 중일 때
     t = LEG_SEC * 0.5                                                    # 첫 선 중간
