@@ -95,8 +95,8 @@ METRIC_VIEW = {
     "gw_jitter": {"title": "공유기 지터", "unit": "ms"},
     "gw_loss_pct": {"title": "공유기 손실률", "unit": "%"},
     "ext_loss_pct": {"title": "외부 손실률", "unit": "%"},
-    "bg_mbps": {"title": "내 배경 트래픽", "unit": "Mbps"},
-    "tcp_med": {"title": "TCP 연결 (보조)", "unit": "ms"},
+    "bg_mbps": {"title": "내 기기 트래픽", "unit": "Mbps"},     # 11-20: '배경'은 뜻이 안 와닿아서
+    "tcp_med": {"title": "TCP 연결", "unit": "ms"},            # 11-20: '(보조)'는 개발용 표시라 뺌 (대신 쓰인다는 건 ⓘ)
 }
 # 제목 옆 ⓘ 에 마우스를 올리면(또는 누르면) 보이는 설명: 무엇을 재는지 + 나빠지면 무슨 뜻인지 (네트워크를 모르는 사용자용)
 METRIC_HELP = {
