@@ -234,8 +234,10 @@ def VM_rows(h):
 
 def test_ping_pulses_follow_real_pings(app):
     """구간 그림의 막대 = 실제 ping 하나. 공유기 ping 은 Wi-Fi 선만, 외부 ping 은 두 선, 답 없음은 마지막 선 중간에서 흐려짐."""
-    from netdiag.ui.widgets.segment_chain import (LEG_SEC, LOST_STOP, SegmentChain, pulse_done,
+    from netdiag.ui.widgets.segment_chain import (LEG_SEC, LOST_STOP, SegmentChain, ease, pulse_done,
                                                   pulse_states)
+    assert LEG_SEC == 1.0 and ease(0) == 0 and abs(ease(0.5) - 0.5) < 1e-9 and abs(ease(1) - 1) < 1e-9
+    assert ease(0.1) < 0.1 and ease(0.9) > 0.9                          # 양 끝에서 느림
     gw_ok, ext_ok, ext_lost, gw_lost = (0.0, "gw", True, True), (0.0, "ext", True, True), (0.0, "ext", False, True),         (0.0, "gw", False, False)
     ext_lost_early = (0.0, "ext", False, False)                          # 공유기 ping 도 실패 중일 때
     t = LEG_SEC * 0.5                                                    # 첫 선 중간
@@ -266,7 +268,7 @@ def test_ping_pulses_follow_real_pings(app):
     c.stop_pulses()
     assert c.pulses == [] and not c.timer.isActive()
     c.add_ping("gw", True)
-    assert _pump(app, 2, lambda: not c.timer.isActive())                # 막대가 다 지나가면 타이머가 꺼짐
+    assert _pump(app, 3, lambda: not c.timer.isActive())                # 막대가 다 지나가면 타이머가 꺼짐
     assert c.pulses == []
 
 

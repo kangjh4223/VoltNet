@@ -7,8 +7,11 @@ DNS 에 닿는' 순서처럼 읽혔다. 실제로는 길이 2개(노트북↔공
 
 선 위 짧은 막대 = 실제 확인 신호(ping) 하나 (add_ping). 장식이 아니라 측정 결과에 묶여 있어서 끊기면 막대도 안 온다.
 공유기 ping 은 노트북→공유기, 외부 ping 은 노트북→공유기→인터넷을 지나고, 답이 없던 ping 은 주황으로 가다가 흐려진다.
-속도는 고정 (선 하나 0.5초): 응답 시간(ms)대로 그리면 실제보다 수백 배 느린 그림이 되어 오해를 만든다."""
+속도는 고정 (선 하나 1초, ping 간격과 같아 늘 하나쯤 흐름): 응답 시간(ms)대로 그리면 실제보다 수백 배 느린 그림이 되어 오해를 만든다.
+움직임은 천천히 출발해 천천히 도착 (ease, 그릴 때만. 진행 계산은 일정 속도 그대로)."""
+import math
 import time
+
 from PySide6.QtCore import QPointF, QRectF, Qt, QTimer
 from PySide6.QtGui import QColor, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import QFrame, QGridLayout, QHBoxLayout, QSizePolicy, QVBoxLayout, QWidget
@@ -17,7 +20,7 @@ from netdiag.ui import theme
 from netdiag.ui.widgets.common import draw_wifi, label
 
 ICON = 34                 # 장소 아이콘 크기
-LEG_SEC = 0.5             # ping 막대가 선 하나를 지나는 시간 (초)
+LEG_SEC = 1.0             # ping 막대가 선 하나를 지나는 시간 (초). 0.5 는 휙 지나가 깜빡여 보여서 ping 간격(약 1초)에 맞춤
 LOST_STOP = 0.55          # 답이 없던 ping 이 마지막 선의 어디까지 가는지 (그다음 흐려짐)
 LOST_FADE = 0.3           # 흐려지는 데 걸리는 선 비율
 PULSE_LEN = 16            # 막대 길이 (px)
@@ -127,6 +130,11 @@ def pulse_states(pulses, link, now):
     return out
 
 
+def ease(p):
+    """천천히 출발해 천천히 도착 (사인 곡선). 0 -> 0, 0.5 -> 0.5, 1 -> 1."""
+    return 0.5 - 0.5 * math.cos(math.pi * max(0.0, min(1.0, p)))
+
+
 def pulse_done(t0, target, ok, reached_gw, now):
     legs = 1 if target == "gw" or (not ok and not reached_gw) else 2
     end = (legs - 1 + (1 if ok else LOST_STOP + LOST_FADE)) * LEG_SEC
@@ -170,7 +178,7 @@ class Link(QWidget):
             c = QColor(theme.BLUE if ok else theme.ORANGE)
             c.setAlphaF(max(0.0, min(1.0, alpha)))
             p.setBrush(c)
-            p.drawRoundedRect(QRectF(3 + span * prog, y - 2.5, PULSE_LEN, 5), 2.5, 2.5)
+            p.drawRoundedRect(QRectF(3 + span * ease(prog), y - 2.5, PULSE_LEN, 5), 2.5, 2.5)
 
 
 class Pill(QFrame):
