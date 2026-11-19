@@ -135,6 +135,13 @@ def ease(p):
     return 0.5 - 0.5 * math.cos(math.pi * max(0.0, min(1.0, p)))
 
 
+def pulse_color(ok, line_color):
+    """막대 색: 답이 옴 = 하늘색, 답 없음 = 주황. 선이 같은 하늘색('내 사용량 많음' 선)이면 묻히지 않게 밝은 글자색으로."""
+    if not ok:
+        return theme.ORANGE
+    return theme.TEXT if line_color == theme.BLUE else theme.BLUE
+
+
 def pulse_done(t0, target, ok, reached_gw, now):
     legs = 1 if target == "gw" or (not ok and not reached_gw) else 2
     end = (legs - 1 + (1 if ok else LOST_STOP + LOST_FADE)) * LEG_SEC
@@ -172,13 +179,16 @@ class Link(QWidget):
         p.drawText(QRectF(0, 0, self.width(), y - 4), Qt.AlignHCenter | Qt.AlignBottom, self.caption)
         if self.chain is None:
             return
-        p.setPen(Qt.NoPen)
         span = self.width() - 6 - PULSE_LEN
         for prog, ok, alpha in pulse_states(self.chain.pulses, self.key, time.monotonic()):
-            c = QColor(theme.BLUE if ok else theme.ORANGE)
-            c.setAlphaF(max(0.0, min(1.0, alpha)))
+            a = max(0.0, min(1.0, alpha))
+            c = QColor(pulse_color(ok, color))
+            c.setAlphaF(a)
+            ring = QColor(theme.BG)                 # 어두운 테두리: 선이 어떤 색이어도 막대가 떨어져 보이게
+            ring.setAlphaF(0.85 * a)
+            p.setPen(QPen(ring, 2))
             p.setBrush(c)
-            p.drawRoundedRect(QRectF(3 + span * ease(prog), y - 2.5, PULSE_LEN, 5), 2.5, 2.5)
+            p.drawRoundedRect(QRectF(3 + span * ease(prog), y - 3, PULSE_LEN, 6), 3, 3)
 
 
 class Pill(QFrame):
