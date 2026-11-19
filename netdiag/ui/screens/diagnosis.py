@@ -202,7 +202,7 @@ class DiagnosisScreen(QWidget):
             if not (first and r.verdict == NORMAL):
                 self.series.mark(r.ts, VM.mark_label(r.verdict))
             self.series.verdict(r.ts, r.verdict)
-            sub = "첫 판정 (평소와 비교할 측정값을 모은 뒤)" if first else (f"확신도 {r.confidence}" if r.confidence else "")
+            sub = "첫 판정 (평소와 비교할 측정값을 모은 뒤)" if first else T.confidence(r.confidence)
             self.timeline.add(r.verdict, sub, problem=r.verdict != NORMAL, ts=r.ts)
             if r.verdict == NORMAL:
                 self.explain.set_text(fallback_text(NORMAL), False)

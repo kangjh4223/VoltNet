@@ -5,6 +5,13 @@ LEVEL_KO = {"ok": "정상", "bad": "나쁨", "very_bad": "매우 나쁨", "unkno
 # 사용량 지표(내 기기 트래픽)는 많은 게 나쁜 게 아니라서 배지 글자를 따로 (판정 단계는 그대로: 3 / 10Mbps)
 USAGE_KO = {"bad": "많음", "very_bad": "매우 많음"}
 USAGE_METRICS = ("bg_mbps",)
+# 판정의 확신도(근거 지표의 개수·세기)를 화면에서는 무엇을 세는지 그대로. '정확도'는 실험에서 잰 '맞은 비율'이라 쓰지 않음
+CONFIDENCE_KO = {"높음": "근거 충분", "보통": "근거 보통", "낮음": "근거 적음"}
+
+
+def confidence(conf):
+    """판정 확신도('높음'·'보통'·'낮음') -> 화면 글자 ('근거 충분' 등). 없으면 ''."""
+    return CONFIDENCE_KO.get(conf, f"근거 {conf}") if conf else ""
 
 # 화면에 나오면 안 되는 개발 용어 (테스트에서 확인)
 DEV_TERMS = ("윈도우", "p90", "p10", "window", "rtt_p90", "median", "중앙값", "히스테리시스", "detail", "busy",

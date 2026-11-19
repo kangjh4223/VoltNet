@@ -91,7 +91,7 @@ def test_banner_kinds():
     r = _res(gw_rtt_p90=48, gw_loss_pct=7, gw_jitter=14)
     b = VM.banner(r, verdict_since=948, now=1000)
     assert (b.kind, b.title) == ("problem", CONGESTION)
-    assert b.sub == "확신도 높음 · 52초째 지속 · 신호는 평소와 같은데 공유기 구간 지표 3개가 평소 범위를 벗어났어요"
+    assert b.sub == "근거 충분 · 52초째 지속 · 신호는 평소와 같은데 공유기 구간 지표 3개가 평소 범위를 벗어났어요"
     assert VM.banner(_res(), 900, 1000).kind == "normal"
     weak = _res(rssi_med=-70)
     weak.raw.detail.update(rx_rate=360, rx_rate_base=1201)
@@ -313,3 +313,9 @@ def test_usage_badge_says_much_not_bad():
     assert VM.badge(st, "gw_rtt_p90") == ("bad", "나쁨")
     cs = {c["key"]: c for c in VM.cards({}, {"bg_mbps": {"level": "very_bad"}}, {}, CFG)}
     assert cs["bg_mbps"]["badge"] == ("usage", "매우 많음")
+
+
+def test_confidence_words():
+    """화면에서는 '확신도'(근거 지표 개수·세기)를 '근거 충분/보통/적음'으로. '정확도'(맞은 비율)와 헷갈리지 않게."""
+    assert [T.confidence(c) for c in ("높음", "보통", "낮음")] == ["근거 충분", "근거 보통", "근거 적음"]
+    assert T.confidence(None) == ""

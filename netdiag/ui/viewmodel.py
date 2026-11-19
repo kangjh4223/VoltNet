@@ -166,7 +166,7 @@ def banner(result, verdict_since=None, now=None, elapsed=None, warmup_sec=60):
         return Banner("normal", "정상", " · ".join(x for x in (dur and dur + " 유지", "모든 구간이 평소 범위 안에 있어요") if x))
     conf = result.confidence          # 원판정이 확정 판정과 다르면 None (다른 판정의 확신도를 보여 주지 않게)
     evidence = result.raw.evidence if result.raw.label == v else []
-    parts = [f"확신도 {conf}" if conf else "", f"{dur} 지속" if dur else "", reason_sentence(v, evidence, detail)]
+    parts = [T.confidence(conf), f"{dur} 지속" if dur else "", reason_sentence(v, evidence, detail)]
     return Banner("uncertain" if v == UNCERTAIN else "problem", v, " · ".join(p for p in parts if p))
 
 
