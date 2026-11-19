@@ -262,7 +262,7 @@ def before_after(before, after):
 
 # ---------------------------------------------------------------- 시작 화면
 def baseline_rows(overview, current_name=None):
-    """시작 화면 표의 줄. 즐겨찾기 먼저(그 안은 최근 순), 그다음 나머지(최근 순)."""
+    """시작 화면 표의 줄. 즐겨찾기(그 안은 최근 순) → '현재 위치' 기준 → 나머지(최근 순)."""
     rows = []
     for b in overview:
         mins = round((b.get("duration_sec") or 600) / 60)
@@ -273,27 +273,25 @@ def baseline_rows(overview, current_name=None):
                      "locked": bool(b.get("experiment_sessions")),     # 실험에 쓰인 기준: 교체·지우기 안 됨
                      "usual": f"{T.with_unit(gw, 'ms')} / {T.with_unit(ext, 'ms')}",
                      "wifi": b.get("ssid") or "-"})
-    return sorted(rows, key=lambda r: not r["favorite"])      # 안정 정렬: 각 묶음 안의 최근 순은 그대로
+    return sorted(rows, key=lambda r: (not r["favorite"], not r["current"]))   # 안정 정렬: 묶음 안의 최근 순은 그대로
 
 
-HOME_ROWS = 5      # 시작 화면 '저장된 기준' 표에 처음 보이는 줄 수 (나머지는 '더 보기')
+HOME_ROWS = 5      # 시작 화면 '저장된 기준' 표의 한 페이지 줄 수
+PAGE_BUTTONS = 5   # 페이지 번호 버튼은 최대 이만큼 (지금 페이지가 가운데 오게 밀림)
 
 
-def limit_rows(rows, limit=HOME_ROWS, expanded=False):
-    """-> (보일 줄, 접힌 줄 수). 앞에서부터 limit 개만 보이되, 즐겨찾기와 '현재 위치' 기준은 개수와 상관없이
-    항상 보인다 (남는 자리만 나머지로 채움, 순서는 그대로). expanded 거나 limit 개 이하면 전부."""
-    if expanded or len(rows) <= limit:
-        return list(rows), 0
-    must = [r for r in rows if r.get("favorite") or r.get("current")]
-    slots = max(0, limit - len(must))
-    shown = []
-    for r in rows:
-        if r in must:
-            shown.append(r)
-        elif slots:
-            shown.append(r)
-            slots -= 1
-    return shown, len(rows) - len(shown)
+def page_rows(rows, page=1, size=HOME_ROWS):
+    """-> (이 페이지의 줄, 실제 페이지 번호(1부터, 범위 안으로 당김), 전체 페이지 수).
+    순서는 baseline_rows 그대로라 즐겨찾기·현재 위치가 앞 페이지에 온다. 줄이 줄면(숨기기) 마지막 페이지로 당긴다."""
+    pages = max(1, -(-len(rows) // size))
+    page = min(max(1, page), pages)
+    return list(rows[(page - 1) * size: page * size]), page, pages
+
+
+def page_buttons(page, pages, count=PAGE_BUTTONS):
+    """보여 줄 페이지 번호들 (예: 7쪽 중 5쪽 -> [3, 4, 5, 6, 7])."""
+    start = min(max(1, page - count // 2), max(1, pages - count + 1))
+    return list(range(start, min(pages, start + count - 1) + 1))
 
 
 def baseline_choices(overview, auto_name=None, ssid=None):

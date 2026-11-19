@@ -277,28 +277,25 @@ def test_problem_spans():
     assert ls.spans_x(now) == []
 
 
-def test_limit_rows_keeps_current():
-    rows = [{"name": f"b{i}", "current": i == 6} for i in range(8)]       # 최근 순, '현재 위치'는 7번째
-    shown, rest = VM.limit_rows(rows, 5)
-    assert [r["name"] for r in shown] == ["b0", "b1", "b2", "b3", "b6"] and rest == 3
-    shown, rest = VM.limit_rows(rows, 5, expanded=True)
-    assert len(shown) == 8 and rest == 0
-    shown, rest = VM.limit_rows(rows[:5], 5)                            # 5개 이하는 그대로
-    assert len(shown) == 5 and rest == 0
-    rows[6]["current"] = False
-    rows[1]["current"] = True                                           # 이미 위 5개 안이면 그대로
-    assert [r["name"] for r in VM.limit_rows(rows, 5)[0]] == ["b0", "b1", "b2", "b3", "b4"]
+def test_page_rows_and_buttons():
+    rows = [{"name": f"b{i}"} for i in range(12)]
+    assert VM.page_rows(rows, 1) == (rows[:5], 1, 3)
+    assert VM.page_rows(rows, 3) == (rows[10:], 3, 3)                   # 마지막 페이지는 짧음
+    assert VM.page_rows(rows, 9)[1:] == (3, 3)                          # 범위 밖은 당김
+    assert VM.page_rows(rows, 0)[1] == 1
+    assert VM.page_rows([], 1) == ([], 1, 1)
+    assert VM.page_rows(rows[:5], 2) == (rows[:5], 1, 1)                # 5개 이하는 한 페이지
+    assert VM.page_buttons(1, 3) == [1, 2, 3]
+    assert VM.page_buttons(5, 7) == [3, 4, 5, 6, 7]
+    assert VM.page_buttons(1, 9) == [1, 2, 3, 4, 5] and VM.page_buttons(9, 9) == [5, 6, 7, 8, 9]
+    assert VM.page_buttons(5, 9) == [3, 4, 5, 6, 7]
 
 
-def test_favorites_first_and_always_visible():
+def test_favorites_then_current_first():
     ov = [{"name": f"b{i}", "ssid": "Home" if i < 2 else "X", "favorite": i in (4, 6), "measured_at": 0,
            "time_slot": "오후", "stats": {}} for i in range(8)]                 # 최근 순
     rows = VM.baseline_rows(ov, current_name="b7")
-    assert [r["name"] for r in rows] == ["b4", "b6", "b0", "b1", "b2", "b3", "b5", "b7"]   # 즐겨찾기 먼저
-    shown, rest = VM.limit_rows(rows, 5)
-    assert [r["name"] for r in shown] == ["b4", "b6", "b0", "b1", "b7"] and rest == 3     # 즐겨찾기·현재 위치는 항상
-    many = [dict(r, favorite=True) for r in rows[:6]] + rows[6:]
-    shown, rest = VM.limit_rows(many, 5)
-    assert len(shown) == 7 and rest == 1                                  # 즐겨찾기 6 + 현재 위치: 5개를 넘어도 보임
+    assert [r["name"] for r in rows] == ["b4", "b6", "b7", "b0", "b1", "b2", "b3", "b5"]   # 즐겨찾기 → 현재 위치 → 나머지
+    assert [r["name"] for r in VM.page_rows(rows, 1)[0]] == ["b4", "b6", "b7", "b0", "b1"]
     choices = VM.baseline_choices(ov, auto_name="b0", ssid="Home")
     assert [n for _, n in choices] == ["b0", "b1", "b4", "b6", "b2", "b3", "b5", "b7"]   # 묶음(같은 Wi-Fi) 안에서만

@@ -161,25 +161,32 @@ def test_every_metric_has_info_tooltip(app):
     d.close()
 
 
-def test_home_table_shows_five_then_more(app):
+def test_home_table_pagination(app):
     from netdiag.models import NetworkInfo
     eng, ctl, win = _window(app)
     h = win.home
     now = time.time()
     ov = [{"name": f"기준 {i}", "ssid": "Home" if i == 7 else "Other", "measured_at": now - i * 3600,
-           "time_slot": "오후", "stats": {}} for i in range(8)]
+           "time_slot": "오후", "stats": {}} for i in range(12)]
     match = {"baseline": {"name": "기준 7", "measured_at": (now - 7 * 3600) * 1000, "time_slot": "오후"}, "exact": True}
     h.refresh(ov, match, NetworkInfo(ssid="Home"), None, None)
-    assert len(h.remove_btns) == 5 and h.more.isVisibleTo(h) and h.more.text() == "더 보기 (3개)"
-    assert h.combo.count() == 8                                          # 드롭다운은 전부
-    h.more.click()
-    assert len(h.remove_btns) == 8 and h.more.text() == "접기"
-    h.refresh(ov, match, NetworkInfo(ssid="Home"), None, None)           # 새로 그려도 펼친 상태 유지
-    assert len(h.remove_btns) == 8
-    h.more.click()
-    assert len(h.remove_btns) == 5
-    h.refresh(ov[:3], match, NetworkInfo(ssid="Home"), None, None)       # 5개 이하면 링크 없음
-    assert len(h.remove_btns) == 3 and not h.more.isVisibleTo(h)
+    names = lambda: [r["name"] for r in VM_rows(h)]
+    assert names() == ["기준 7", "기준 0", "기준 1", "기준 2", "기준 3"]   # 현재 위치가 맨 앞 (즐겨찾기 없음)
+    assert h.pager.isVisibleTo(h) and sorted(h.page_btns) == [1, 2, 3]
+    assert h.page_btns[1].isChecked() and not h.prev_btn.isEnabled() and h.next_btn.isEnabled()
+    assert h.combo.count() == 12                                         # 드롭다운은 전부
+    full = h.grid_box.minimumHeight()
+    h.next_btn.click()
+    assert h.page == 2 and names() == ["기준 4", "기준 5", "기준 6", "기준 8", "기준 9"]
+    h.page_btns[3].click()
+    assert h.page == 3 and names() == ["기준 10", "기준 11"] and not h.next_btn.isEnabled()
+    assert h.grid_box.minimumHeight() == full > 0                       # 마지막 페이지가 짧아도 표 높이 그대로
+    h.refresh(ov, match, NetworkInfo(ssid="Home"), None, None)           # 새로 그려도 보던 페이지 그대로
+    assert h.page == 3
+    h.refresh(ov[:8], match, NetworkInfo(ssid="Home"), None, None)       # 줄이 줄면(숨기기) 마지막 페이지로 당김
+    assert h.page == 2 and h.pages == 2
+    h.refresh(ov[:3], match, NetworkInfo(ssid="Home"), None, None)       # 5개 이하면 페이지 버튼 없음
+    assert h.page == 1 and not h.pager.isVisibleTo(h) and len(h.remove_btns) == 3
     win.close()
 
 
@@ -212,7 +219,7 @@ def test_home_star_moves_baseline_to_top(app):
 
 def VM_rows(h):
     from netdiag.ui import viewmodel as VM
-    return VM.limit_rows(h.rows, expanded=h.expanded)[0]
+    return VM.page_rows(h.rows, h.page)[0]
 
 
 def test_diagnosis_screen_renders_own_traffic_as_my_usage(app):

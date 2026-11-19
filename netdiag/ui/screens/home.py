@@ -88,11 +88,14 @@ class HomeScreen(QWidget):
         self.grid.setHorizontalSpacing(0)
         self.grid.setVerticalSpacing(0)
         table.lay.addWidget(self.grid_box)
-        self.rows, self.expanded = [], False      # 기준이 많으면 최근 5개만 + '더 보기'
-        self.more = button("", "link")
-        self.more.clicked.connect(self._toggle_more)
-        self.more.hide()
-        table.lay.addWidget(self.more)
+        self.rows, self.page, self.pages = [], 1, 1   # 한 페이지 5개 (< 1 2 3 >)
+        self._full_h = 0                          # 꽉 찬 페이지의 표 높이 (마지막 페이지가 짧아도 버튼이 안 움직이게)
+        self.pager = QWidget()
+        self.pager_row = QHBoxLayout(self.pager)
+        self.pager_row.setContentsMargins(0, 8, 0, 0)
+        self.pager_row.setSpacing(6)
+        self.pager.hide()
+        table.lay.addWidget(self.pager)
         col.addWidget(table)
         self.recent = label("", "muted")
         col.addWidget(self.recent)
@@ -157,20 +160,47 @@ class HomeScreen(QWidget):
                                f"어느 구간이 문제인지 알려드려요." if name else
                                "인터넷이 느리거나 끊긴다고 느껴질 때 눌러 주세요. <b>일반 기준값</b>과 비교해요 (정확도가 낮아요).")
 
-    def _toggle_more(self):
-        self.expanded = not self.expanded
+    def go_page(self, page):
+        self.page = page
         self._fill_table()
 
+    def _fill_pager(self):
+        """< 1 2 3 > (페이지가 하나면 숨김). 지금 페이지는 눌린 모양, 양 끝의 < > 는 비활성화."""
+        while self.pager_row.count():
+            it = self.pager_row.takeAt(0)
+            if it.widget():
+                it.widget().hide()
+                it.widget().deleteLater()
+        self.pager.setVisible(self.pages > 1)
+        if self.pages <= 1:
+            return
+        self.pager_row.addStretch(1)
+        self.page_btns = {}
+
+        def add(text, target, enabled=True, checked=False, tip=None):
+            b = button(text, "page")
+            b.setCheckable(True)
+            b.setChecked(checked)
+            b.setEnabled(enabled)
+            if tip:
+                b.setToolTip(tip)
+            b.clicked.connect(lambda _=False, t=target: self.go_page(t))
+            self.pager_row.addWidget(b)
+            return b
+
+        self.prev_btn = add("<", self.page - 1, self.page > 1, tip="이전 페이지")
+        for n in VM.page_buttons(self.page, self.pages):
+            self.page_btns[n] = add(str(n), n, checked=n == self.page)
+        self.next_btn = add(">", self.page + 1, self.page < self.pages, tip="다음 페이지")
+        self.pager_row.addStretch(1)
+
     def _fill_table(self):
-        rows, rest = VM.limit_rows(self.rows, expanded=self.expanded)
-        if rest:
-            self.more.setText(f"더 보기 ({rest}개)")
-        elif self.expanded and len(self.rows) > VM.HOME_ROWS:
-            self.more.setText("접기")
-        self.more.setVisible(len(self.rows) > VM.HOME_ROWS)
+        rows, self.page, self.pages = VM.page_rows(self.rows, self.page)
+        self._fill_pager()
         while self.grid.count():
             w = self.grid.takeAt(0).widget()
             if w:
+                w.hide()                         # 실제 삭제는 다음 이벤트 때라, 그 전에 화면에 남지 않게
                 w.deleteLater()
         for c, h in enumerate(COLS):
             hl = label(h, "muted")
@@ -194,6 +224,16 @@ class HomeScreen(QWidget):
             self.grid.setColumnStretch(c, (3, 3, 3, 2, 0)[c])
         if not rows:
             self.grid.addWidget(label("저장된 기준이 없어요.", "muted"), 1, 0)
+        for r in range(self.grid.rowCount() + 1):
+            self.grid.setRowStretch(r, 0)
+        self.grid.setRowStretch(len(rows) + 1, 1)    # 줄이 적은 페이지는 위로 붙고 아래가 빔
+        if self.pages > 1:                            # 페이지가 여럿이면 표 높이를 꽉 찬 페이지에 맞춰 고정
+            if len(rows) == VM.HOME_ROWS:
+                self.grid_box.setMinimumHeight(0)
+                self._full_h = max(self._full_h, self.grid_box.sizeHint().height())
+            self.grid_box.setMinimumHeight(self._full_h)
+        else:
+            self.grid_box.setMinimumHeight(0)
 
     def _name_cell(self, row, name_html, bg):
         """표 맨 왼쪽: 즐겨찾기 별 + 기준 이름."""
