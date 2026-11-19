@@ -223,6 +223,44 @@ def VM_rows(h):
     return VM.page_rows(h.rows, h.page)[0]
 
 
+def test_ping_pulses_follow_real_pings(app):
+    """구간 그림의 막대 = 실제 ping 하나. 공유기 ping 은 Wi-Fi 선만, 외부 ping 은 두 선, 답 없음은 마지막 선 중간에서 흐려짐."""
+    from netdiag.ui.widgets.segment_chain import (LEG_SEC, LOST_STOP, SegmentChain, pulse_done,
+                                                  pulse_states)
+    gw_ok, ext_ok, ext_lost, gw_lost = (0.0, "gw", True, True), (0.0, "ext", True, True), (0.0, "ext", False, True),         (0.0, "gw", False, False)
+    ext_lost_early = (0.0, "ext", False, False)                          # 공유기 ping 도 실패 중일 때
+    t = LEG_SEC * 0.5                                                    # 첫 선 중간
+    assert pulse_states([gw_ok], "wifi", t) == [(0.5, True, 1.0)] and pulse_states([gw_ok], "ext", t) == []
+    assert pulse_states([ext_ok], "wifi", t) == [(0.5, True, 1.0)] and pulse_states([ext_ok], "ext", t) == []
+    t = LEG_SEC * 1.5                                                    # 둘째 선 중간
+    assert pulse_states([ext_ok], "ext", t) == [(0.5, True, 1.0)] and pulse_states([ext_ok], "wifi", t) == []
+    assert pulse_states([ext_lost], "wifi", LEG_SEC * 0.5)[0][1] is True      # 공유기까지는 갔음 (파랑)
+    prog, ok, alpha = pulse_states([ext_lost], "ext", LEG_SEC * 1.7)[0]
+    assert prog == LOST_STOP and ok is False and 0 < alpha < 1                 # 인터넷 회선 중간에서 멈춰 흐려짐 (주황)
+    assert pulse_states([gw_lost], "wifi", LEG_SEC * 0.3)[0][1] is False       # 공유기 ping 손실은 처음부터 주황
+    assert pulse_states([ext_lost_early], "wifi", LEG_SEC * 0.3)[0][1] is False  # 공유기도 끊겼으면 첫 선에서 주황으로 멈춤
+    assert pulse_states([ext_lost_early], "ext", LEG_SEC * 1.5) == [] and pulse_done(*ext_lost_early, LEG_SEC * 0.9)
+    assert pulse_done(*gw_ok, LEG_SEC * 1.01) and not pulse_done(*ext_ok, LEG_SEC * 1.5)
+    assert pulse_done(*ext_lost, LEG_SEC * 2) and pulse_done(*gw_lost, LEG_SEC * 0.9)
+
+    c = SegmentChain()
+    assert not c.timer.isActive()
+    c.add_ping("gw", True)
+    c.add_ping("dns", True)                                              # ping 이 아닌 것은 무시
+    assert len(c.pulses) == 1 and c.timer.isActive()
+    c.add_ping("gw", False)
+    c.add_ping("ext", False)
+    assert c.pulses[-1][3] is False                                      # 직전 공유기 ping 실패 → 공유기까지 못 감
+    for _ in range(30):
+        c.add_ping("ext", False)
+    assert len(c.pulses) == 12                                           # 쌓이지 않게 최근 12개만
+    c.stop_pulses()
+    assert c.pulses == [] and not c.timer.isActive()
+    c.add_ping("gw", True)
+    assert _pump(app, 2, lambda: not c.timer.isActive())                # 막대가 다 지나가면 타이머가 꺼짐
+    assert c.pulses == []
+
+
 def test_diagnosis_screen_renders_own_traffic_as_my_usage(app):
     eng, ctl, win = _window(app)
     base = {"gw_rtt_p90": {"median": 3, "p10": 2, "p90": 6}, "ext_rtt_p90": {"median": 33, "p10": 30, "p90": 48},

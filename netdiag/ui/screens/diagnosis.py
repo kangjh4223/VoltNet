@@ -7,6 +7,7 @@ from PySide6.QtWidgets import QComboBox, QGridLayout, QHBoxLayout, QVBoxLayout, 
 from netdiag.analysis.rules import NORMAL, WARMUP
 from netdiag.config import measured_label
 from netdiag.explain.fallback import fallback_text
+from netdiag.models import PingResult
 from netdiag.ui import text as T
 from netdiag.ui import theme
 from netdiag.ui import viewmodel as VM
@@ -147,6 +148,7 @@ class DiagnosisScreen(QWidget):
         self.explain.btn_recheck.setEnabled(True)
         self.stop_btn.setEnabled(True)
         self.timeline.clear()
+        self.banner.chain.stop_pulses()          # 이전 진단의 ping 막대가 남지 않게
         self.timeline.add("진단 시작", f"기준: {self.current_name or '일반 기준값'}", ts=self.start_ts)
         self._render(None)
         self.clock.start(1000)
@@ -180,6 +182,9 @@ class DiagnosisScreen(QWidget):
         t, d = ev.type, ev.data
         if t == "tick":
             self.series.feed(d.get("items", []))
+            for x in d.get("items", []):          # 구간 그림의 ping 막대 (실제 ping 하나 = 막대 하나)
+                if isinstance(x, PingResult):
+                    self.banner.chain.add_ping(x.target, x.rtt_ms is not None)
             self._render_graphs()
         elif t == "window":
             self.result = d["result"]
@@ -202,6 +207,7 @@ class DiagnosisScreen(QWidget):
             self.explain.set_text(d["text"], d.get("ok", False))
         elif t == "stopped":
             self.clock.stop()
+            self.banner.chain.stop_pulses()
             self.status.setText("진단 끝")
             self.status.setStyleSheet(f"color: {theme.MUTED}; font-weight: 700;")
 

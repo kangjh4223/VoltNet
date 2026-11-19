@@ -3,8 +3,13 @@
 예전 4칸(Wi-Fi 신호 → 노트북↔공유기 → 공유기↔인터넷 → DNS)은 화살표 때문에 '신호를 지나 공유기에 닿고, 인터넷을 지나
 DNS 에 닿는' 순서처럼 읽혔다. 실제로는 길이 2개(노트북↔공유기, 공유기↔인터넷)이고, 신호는 첫 길의 상태, DNS 는 그 길 위에서
 쓰는 서비스다. 그래서 신호·응답을 첫 길 아래에 함께 두고, DNS 는 인터넷에 점선으로 매단 별도 칸으로 그린다.
-상태 4개(wifi, gw, ext, dns)의 계산은 그대로 viewmodel.segments (화면 배치만 다름)."""
-from PySide6.QtCore import QPointF, QRectF, Qt
+상태 4개(wifi, gw, ext, dns)의 계산은 그대로 viewmodel.segments (화면 배치만 다름).
+
+선 위 짧은 막대 = 실제 확인 신호(ping) 하나 (add_ping). 장식이 아니라 측정 결과에 묶여 있어서 끊기면 막대도 안 온다.
+공유기 ping 은 노트북→공유기, 외부 ping 은 노트북→공유기→인터넷을 지나고, 답이 없던 ping 은 주황으로 가다가 흐려진다.
+속도는 고정 (선 하나 0.5초): 응답 시간(ms)대로 그리면 실제보다 수백 배 느린 그림이 되어 오해를 만든다."""
+import time
+from PySide6.QtCore import QPointF, QRectF, Qt, QTimer
 from PySide6.QtGui import QColor, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import QFrame, QGridLayout, QHBoxLayout, QSizePolicy, QVBoxLayout, QWidget
 
@@ -12,6 +17,11 @@ from netdiag.ui import theme
 from netdiag.ui.widgets.common import draw_wifi, label
 
 ICON = 34                 # 장소 아이콘 크기
+LEG_SEC = 0.5             # ping 막대가 선 하나를 지나는 시간 (초)
+LOST_STOP = 0.55          # 답이 없던 ping 이 마지막 선의 어디까지 가는지 (그다음 흐려짐)
+LOST_FADE = 0.3           # 흐려지는 데 걸리는 선 비율
+PULSE_LEN = 16            # 막대 길이 (px)
+FRAME_MS = 33             # 막대가 있을 때만 약 30fps 로 다시 그림
 ROW_Y = ICON / 2 + 2      # 선이 지나가는 높이 (아이콘 가운데)
 
 # 칸 이름표: (앞 글자, 놓이는 곳)
@@ -92,12 +102,43 @@ class Place(QWidget):
         col.addWidget(nm)
 
 
-class Link(QWidget):
-    """두 장소 사이 선 + 선 위 이름 (Wi-Fi / 인터넷 회선). 색은 구간 상태."""
+def pulse_states(pulses, link, now):
+    """링크 위 막대들 -> [(진행 0..1, 답이 왔는지, 불투명도)] (순수 함수, 테스트).
+    pulses: [(시작 시각, 'gw'|'ext', 답이 왔는지, 공유기까지 갔는지)]. link: 'wifi'(노트북↔공유기) | 'ext'(공유기↔인터넷).
+    gw ping 은 wifi 선 하나, ext ping 은 wifi 선 → ext 선을 이어서 지난다. 답이 없던 ping 은 마지막 선의 LOST_STOP 에서 멈춰 흐려진다.
+    답이 없던 ext ping 은 '공유기까지 갔는지'(직전 공유기 ping 이 성공했는지)가 아니면 wifi 선에서 멈춘다
+    (공유기 연결이 끊겼는데 공유기까지 간 것처럼 그리지 않게)."""
+    out = []
+    for t0, target, ok, reached_gw in pulses:
+        legs = ["wifi"] if target == "gw" or (not ok and not reached_gw) else ["wifi", "ext"]
+        if link not in legs:
+            continue
+        e = (now - t0) / LEG_SEC - legs.index(link)          # 이 선에서의 진행 (선 하나 = 1)
+        if e < 0:
+            continue
+        last = link == legs[-1]
+        if ok or not last:
+            if e <= 1:
+                out.append((e, True if ok else not last, 1.0))
+        else:                                                 # 답 없음: 마지막 선 중간에서 멈추고 흐려짐
+            fade = (e - LOST_STOP) / LOST_FADE
+            if fade < 1:
+                out.append((min(e, LOST_STOP), False, 1.0 if fade <= 0 else 1.0 - fade))
+    return out
 
-    def __init__(self, caption):
+
+def pulse_done(t0, target, ok, reached_gw, now):
+    legs = 1 if target == "gw" or (not ok and not reached_gw) else 2
+    end = (legs - 1 + (1 if ok else LOST_STOP + LOST_FADE)) * LEG_SEC
+    return now - t0 > end
+
+
+class Link(QWidget):
+    """두 장소 사이 선 + 선 위 이름 (Wi-Fi / 인터넷 회선). 색은 구간 상태. 위로 ping 막대가 지나감."""
+
+    def __init__(self, caption, key=None, chain=None):
         super().__init__()
-        self.caption = caption
+        self.caption, self.key, self.chain = caption, key, chain
         self.tone = "pending"
         self.setMinimumWidth(110)
         self.setFixedHeight(ICON + 4)
@@ -121,6 +162,15 @@ class Link(QWidget):
         p.setFont(f)
         p.setPen(QColor(theme.MUTED if self.tone not in ("issue", "check") else theme.ORANGE))
         p.drawText(QRectF(0, 0, self.width(), y - 4), Qt.AlignHCenter | Qt.AlignBottom, self.caption)
+        if self.chain is None:
+            return
+        p.setPen(Qt.NoPen)
+        span = self.width() - 6 - PULSE_LEN
+        for prog, ok, alpha in pulse_states(self.chain.pulses, self.key, time.monotonic()):
+            c = QColor(theme.BLUE if ok else theme.ORANGE)
+            c.setAlphaF(max(0.0, min(1.0, alpha)))
+            p.setBrush(c)
+            p.drawRoundedRect(QRectF(3 + span * prog, y - 2.5, PULSE_LEN, 5), 2.5, 2.5)
 
 
 class Pill(QFrame):
@@ -179,7 +229,12 @@ class SegmentChain(QWidget):
         g.setContentsMargins(0, 0, 0, 0)
         g.setHorizontalSpacing(4)
         g.setVerticalSpacing(8)
-        self.links = {"wifi": Link("Wi-Fi"), "ext": Link("인터넷 회선")}
+        self.pulses = []                         # [(시작 시각, 'gw'|'ext', 답이 왔는지, 공유기까지 갔는지)] ping 막대
+        self.gw_ok = True                        # 직전 공유기 ping 결과 (답 없는 외부 ping 을 어디서 멈출지)
+        self.timer = QTimer(self)
+        self.timer.setInterval(FRAME_MS)
+        self.timer.timeout.connect(self._frame)
+        self.links = {"wifi": Link("Wi-Fi", "wifi", self), "ext": Link("인터넷 회선", "ext", self)}
         g.addWidget(Place("laptop", "노트북"), 0, 0, Qt.AlignTop | Qt.AlignHCenter)
         g.addWidget(self.links["wifi"], 0, 1, Qt.AlignTop)
         g.addWidget(Place("router", "공유기"), 0, 2, Qt.AlignTop | Qt.AlignHCenter)
@@ -208,6 +263,33 @@ class SegmentChain(QWidget):
         g.setColumnStretch(1, 1)
         g.setColumnStretch(3, 1)
         self.set_segments([])
+
+    def add_ping(self, target, ok):
+        """확인 신호 하나가 끝났을 때 (target: 'gw' | 'ext', ok: 답이 왔는지) 막대 하나를 보냄."""
+        if target not in ("gw", "ext"):
+            return
+        if target == "gw":
+            self.gw_ok = bool(ok)
+        self.pulses.append((time.monotonic(), target, bool(ok), bool(ok) if target == "gw" else self.gw_ok))
+        del self.pulses[:-12]                    # 화면이 오래 멈췄다 와도 막대가 쌓이지 않게
+        if not self.timer.isActive():
+            self.timer.start()
+
+    def stop_pulses(self):
+        """진단이 끝나면 막대를 지우고 다시 그리기 타이머도 끔."""
+        self.pulses = []
+        self.gw_ok = True
+        self.timer.stop()
+        for ln in self.links.values():
+            ln.update()
+
+    def _frame(self):
+        now = time.monotonic()
+        self.pulses = [x for x in self.pulses if not pulse_done(*x, now)]
+        for ln in self.links.values():
+            ln.update()
+        if not self.pulses:
+            self.timer.stop()                    # 막대가 없으면 다시 그리지 않음
 
     def set_segments(self, segments):
         segs = {s.key: s for s in segments or []}
