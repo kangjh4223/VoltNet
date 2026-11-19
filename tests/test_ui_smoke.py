@@ -280,6 +280,32 @@ def test_ping_pulses_follow_real_pings(app):
     assert c.pulses == []
 
 
+def test_new_baseline_screen_hints_and_steps(app):
+    from netdiag.ui.screens.first_run import FirstRunScreen
+    f = FirstRunScreen(600)
+    f.show()
+    assert f.start_btn.text() == "측정 시작 · 10분"
+    assert all(w.isVisibleTo(f) for w in f.steps) and not f.back_btn.isVisibleTo(f)      # 처음 실행: 단계 표시
+    f.set_mode(first=False, count=3)
+    assert not any(w.isVisibleTo(f) for w in f.steps) and f.back_btn.isVisibleTo(f)    # 새 기준점 측정: 숨김
+    f.set_known({"집 오후": False, "집-오후-주말": True})
+    f.name_edit.setText("집 오후")
+    assert f.hint.isVisibleTo(f) and "예전 기록이 바뀌어요" in f.hint.text() and f.start_btn.isEnabled()
+    got = []
+    f.startBaseline.connect(got.append)
+    f.name_edit.setText("집-오후-주말")
+    assert "실험에 쓰인 기준점" in f.hint.text() and not f.start_btn.isEnabled()
+    f._start()
+    assert got == []                                                     # 실험에 쓰인 이름은 시작 안 함
+    f.name_edit.setText("도서관 저녁")
+    assert not f.hint.isVisibleTo(f) and f.start_btn.isEnabled()
+    f.start_btn.click()
+    assert got == ["도서관 저녁"]
+    f.set_busy(True)
+    assert f.start_btn.text() == "준비 중…" and not f.start_btn.isEnabled()
+    f.close()
+
+
 def test_diagnosis_screen_renders_own_traffic_as_my_usage(app):
     eng, ctl, win = _window(app)
     base = {"gw_rtt_p90": {"median": 3, "p10": 2, "p90": 6}, "ext_rtt_p90": {"median": 33, "p10": 30, "p90": 48},

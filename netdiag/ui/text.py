@@ -9,6 +9,15 @@ USAGE_METRICS = ("bg_mbps",)
 CONFIDENCE_KO = {"높음": "근거 충분", "보통": "근거 보통", "낮음": "근거 적음"}
 
 
+def span(sec):
+    """측정 길이 '10분', '1분 30초', '30초' (버튼 글자. '10:00' 은 시각처럼 읽혀서 안 씀)."""
+    sec = int(round(sec or 0))
+    m, s = divmod(sec, 60)
+    if m and s:
+        return f"{m}분 {s}초"
+    return f"{m}분" if m else f"{s}초"
+
+
 def confidence(conf):
     """판정 확신도('높음'·'보통'·'낮음') -> 화면 글자 ('근거 충분' 등). 없으면 ''."""
     return CONFIDENCE_KO.get(conf, f"근거 {conf}") if conf else ""

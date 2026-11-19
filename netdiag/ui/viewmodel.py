@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from netdiag.analysis.rules import (CONGESTION, DISCONNECTED, DNS, ISP, NORMAL, OWN_TRAFFIC, UNCERTAIN, WARMUP,
                                     WEAK_SIGNAL)
 from netdiag.analysis.stats import rssi_value
-from netdiag.config import measured_label
+from netdiag.config import measured_label, normalize_name
 from netdiag.models import PingResult, SlowSample, TrafficSample
 from netdiag.ui import text as T
 
@@ -300,6 +300,18 @@ def page_buttons(page, pages, count=PAGE_BUTTONS):
     """보여 줄 페이지 번호들 (예: 7쪽 중 5쪽 -> [3, 4, 5, 6, 7])."""
     start = min(max(1, page - count // 2), max(1, pages - count + 1))
     return list(range(start, min(pages, start + count - 1) + 1))
+
+
+def name_hint(name, known):
+    """기준점 이름 입력칸 바로 아래 한 줄 안내 -> (종류, 글자) 또는 None.
+    known: {이름: 실험에 쓰였는지}. 실험에 쓰인 기준점은 교체가 안 돼서(설계 결정 2) 다른 이름을 쓰게 하고 ('blocked'),
+    그냥 같은 이름이면 측정이 끝나면 예전 기록이 바뀐다고 알려 줌 ('replace')."""
+    name = normalize_name(name or "")
+    if not name or name not in known:
+        return None
+    if known[name]:
+        return "blocked", "실험에 쓰인 기준점이라 다른 이름을 써 주세요"
+    return "replace", "같은 이름이 있어요. 측정이 끝나면 예전 기록이 바뀌어요"
 
 
 def baseline_choices(overview, auto_name=None, ssid=None):

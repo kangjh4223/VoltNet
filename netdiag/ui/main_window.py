@@ -78,7 +78,8 @@ class MainWindow(QMainWindow):
         self.stack.setCurrentWidget(self.first)
 
     def _suggest_name(self):
-        """기준 이름 입력칸에 추천 이름 ('집 오후': 같은 Wi-Fi 의 기준 장소 + 지금 시간대)."""
+        """기준점 이름 입력칸에 추천 이름 ('집 오후': 같은 Wi-Fi 의 기준 장소 + 지금 시간대) + 이미 있는 이름 (같은 이름 안내용)."""
+        self.first.set_known({b["name"]: bool(b.get("experiment_sessions")) for b in self.engine.baseline_overview()})
         self.first.set_suggestion(self.engine.suggest_baseline_name(self.net_info)["name"])
 
     def _refresh_home(self, ov=None):

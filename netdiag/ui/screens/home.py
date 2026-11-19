@@ -70,7 +70,7 @@ class HomeScreen(QWidget):
                                "(실험에 쓰인 기준은 바뀌지 않아요).", "muted", wrap=True))
         c2.lay.addStretch(1)
         r2 = QHBoxLayout()
-        self.base_btn = button(f"기준 측정   {T.clock(duration_sec)}", "secondary")
+        self.base_btn = button("새로 측정하기", "secondary")      # 측정은 다음 화면에서 시작 (시간 표시는 거기 버튼에)
         self.base_btn.setMinimumHeight(52)
         self.base_btn.clicked.connect(self.newBaseline)
         r2.addWidget(self.base_btn)

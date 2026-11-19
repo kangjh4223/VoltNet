@@ -319,3 +319,11 @@ def test_confidence_words():
     """화면에서는 '확신도'(근거 지표 개수·세기)를 '근거 충분/보통/적음'으로. '정확도'(맞은 비율)와 헷갈리지 않게."""
     assert [T.confidence(c) for c in ("높음", "보통", "낮음")] == ["근거 충분", "근거 보통", "근거 적음"]
     assert T.confidence(None) == ""
+
+
+def test_name_hint_for_existing_names():
+    known = {"집 오후": False, "집-오후-주말": True}
+    assert VM.name_hint("새 장소 오후", known) is None and VM.name_hint("", known) is None
+    assert VM.name_hint("  집 오후 ", known) == ("replace", "같은 이름이 있어요. 측정이 끝나면 예전 기록이 바뀌어요")
+    assert VM.name_hint("집-오후-주말", known) == ("blocked", "실험에 쓰인 기준점이라 다른 이름을 써 주세요")
+    assert T.span(600) == "10분" and T.span(90) == "1분 30초" and T.span(30) == "30초"
