@@ -418,6 +418,13 @@ def copy_profile(src_alias, dst_alias, name):
     return name if ("added" in out.lower() or "추가" in out) else None
 
 
+def default_route():
+    """지금 기본 경로(0.0.0.0/0)의 인터페이스 이름. Windows 처럼 경로 메트릭 + 인터페이스 메트릭이 가장 작은 것."""
+    return run(["powershell", "-NoProfile", "-NonInteractive", "-Command",
+                "(Get-NetRoute -DestinationPrefix 0.0.0.0/0 | Sort-Object { $_.RouteMetric + $_.InterfaceMetric } | "
+                "Select-Object -First 1).InterfaceAlias"]).strip()
+
+
 def disconnect(alias):
     run(["netsh", "wlan", "disconnect", f"interface={alias}"])
 

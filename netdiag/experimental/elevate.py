@@ -4,6 +4,7 @@
 묶어서 보내므로, 외장의 메트릭만 크게(우선순위 낮게) 하면 사용자 트래픽은 내장으로 그대로 간다.
 메트릭 변경은 관리자 권한이 필요해서, UAC 를 한 번 띄워 작은 도우미(PowerShell)를 관리자로 실행한다.
 도우미는 원래 값을 저장 → 바꿈 → 이 프로그램이 끝나거나(정지 파일) 죽으면(부모 PID 사라짐) 원래 값으로 되돌린다.
+도는 동안 'set' 파일로 메트릭을 다시 바꿀 수 있다 (끊김 없이 갈아타기: 잠깐 외장을 기본 경로로. UAC 는 처음 한 번만).
 """
 import ctypes
 import json
@@ -27,7 +28,8 @@ def _ps_str(s):
 
 
 def metric_script(alias, metric, parent_pid, work_dir):
-    """도우미 PowerShell 스크립트 (순수 함수). work_dir 에 state.json / ready / done / stop 파일."""
+    """도우미 PowerShell 스크립트 (순수 함수). work_dir 에 state.json / ready / done / stop 파일,
+    도는 동안 set(바꿀 메트릭, 1~9999 정수만) → set_ok."""
     a, d = _ps_str(alias), _ps_str(work_dir)
     return f"""$ErrorActionPreference = 'SilentlyContinue'
 $alias = {a}; $dir = {d}
@@ -37,13 +39,31 @@ $orig | ConvertTo-Json -Compress | Set-Content -Encoding UTF8 (Join-Path $dir 's
 Set-NetIPInterface -InterfaceAlias $alias -InterfaceMetric {int(metric)}
 $now = @(Get-NetIPInterface -InterfaceAlias $alias | ForEach-Object {{ [int]$_.InterfaceMetric }}) -join ','
 Set-Content -Encoding UTF8 (Join-Path $dir 'ready') $now
+$set = Join-Path $dir 'set'
 while ((Get-Process -Id {int(parent_pid)} -ErrorAction SilentlyContinue) -and -not (Test-Path (Join-Path $dir 'stop'))) {{
-  Start-Sleep -Milliseconds 500 }}
+  if (Test-Path $set) {{
+    $v = 0
+    $ok = [int]::TryParse(([string](Get-Content $set -Raw)).Trim(), [ref]$v) -and $v -ge 1 -and $v -le 9999
+    if ($ok) {{ Set-NetIPInterface -InterfaceAlias $alias -InterfaceMetric $v }}
+    Remove-Item $set -Force
+    $now = @(Get-NetIPInterface -InterfaceAlias $alias | ForEach-Object {{ [int]$_.InterfaceMetric }}) -join ','
+    Set-Content -Encoding UTF8 (Join-Path $dir 'set_ok') $now }}
+  Start-Sleep -Milliseconds 200 }}
 foreach ($o in $orig) {{
   if ($o.auto -eq 'Enabled') {{ Set-NetIPInterface -InterfaceAlias $alias -AddressFamily $o.af -AutomaticMetric Enabled }}
   else {{ Set-NetIPInterface -InterfaceAlias $alias -AddressFamily $o.af -InterfaceMetric $o.metric }} }}
 Set-Content -Encoding UTF8 (Join-Path $dir 'done') 'ok'
 """
+
+
+def bridge_metric(other_metrics):
+    """외장을 잠깐 기본 경로로 만들 메트릭 (순수 함수): 다른 어댑터(내장)의 메트릭들보다 작은 값.
+    내장이 이미 1 이면 더 낮출 수 없어서 None."""
+    m = [x for x in other_metrics if isinstance(x, int)]
+    if not m:
+        return None
+    v = min(m) - 1
+    return max(1, min(v, 5)) if v >= 1 else None
 
 
 def current_metrics(alias):
@@ -94,6 +114,30 @@ class MetricGuard:
         self.note = "도우미가 시작되지 않았어요"
         open(os.path.join(self.dir, "stop"), "w").close()
         return self
+
+    def set_metric(self, metric, timeout=10.0):
+        """도우미가 도는 동안 메트릭을 다시 바꾼다. 반영되면 True."""
+        if not (self.active and self.dir):
+            return False
+        ok_path, path = os.path.join(self.dir, "set_ok"), os.path.join(self.dir, "set")
+        if os.path.exists(ok_path):
+            os.remove(ok_path)
+        tmp = path + ".tmp"
+        with open(tmp, "w", encoding="ascii") as f:
+            f.write(str(int(metric)))
+        os.replace(tmp, path)  # 도우미가 반쯤 쓴 파일을 읽지 않게
+        t0 = time.time()
+        while time.time() - t0 < timeout:
+            if os.path.exists(ok_path):
+                try:
+                    with open(ok_path, encoding="utf-8-sig") as f:
+                        now = [int(x) for x in f.read().strip().split(",") if x.strip().isdigit()]
+                except OSError:
+                    time.sleep(0.2)
+                    continue
+                return bool(now) and all(x == int(metric) for x in now)
+            time.sleep(0.2)
+        return False
 
     def original(self):
         try:

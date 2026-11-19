@@ -159,9 +159,7 @@ def _prepare(args, cfg):
         targets = targets[:args.max or pc["max_networks"]]
     if not targets:
         sys.exit("잴 네트워크가 없어요. (wifi-scan 으로 후보를 확인해 주세요)")
-    route = pl.run(["powershell", "-NoProfile", "-NonInteractive", "-Command",
-                    "(Get-NetRoute -DestinationPrefix 0.0.0.0/0 | Sort-Object RouteMetric,InterfaceMetric | "
-                    "Select-Object -First 1).InterfaceAlias"]).strip()
+    route = pl.default_route()
     print(f"인터페이스: {alias} ({st0.get('description')}) · 지금 {orig_ssid or '연결 안 됨'}")
     if args.probe_iface:
         ps = pl.wifi_state(args.probe_iface)
@@ -324,11 +322,16 @@ def _save(args, kind, payload):
     print(f"저장했어요: {path}")
 
 
-def _measure_phase(alias, targets, cfg, args, t_start, created):
+def _measure_phase(alias, targets, cfg, args, t_start, created, then=None):
     """측정 단계. --probe-iface 면 그 어댑터로 재고(메트릭 보호 → 끝나면 그 어댑터만 원래대로),
-    아니면 alias 로 잰다 (alias 복구는 부르는 쪽)."""
+    아니면 alias 로 잰다 (alias 복구는 부르는 쪽).
+    then(results, ctx): 측정 직후, 측정 어댑터를 정리하기 전에 부른다 (갈아타기).
+    ctx = {"meas", "guard"} (--probe-iface 일 때) 또는 None."""
     if not args.probe_iface:
-        return _run_probes(alias, targets, cfg, args, t_start, created)
+        results = _run_probes(alias, targets, cfg, args, t_start, created)
+        if then:
+            then(results, None)
+        return results
     from netdiag.experimental import probe_live as pl
     from netdiag.experimental.elevate import MetricGuard
     meas = args.probe_iface
@@ -345,6 +348,8 @@ def _measure_phase(alias, targets, cfg, args, t_start, created):
             print("  ※ 재는 동안 인터넷 트래픽 일부가 측정 어댑터로 갈 수 있어요")
     try:
         results = _run_probes(alias, targets, cfg, args, t_start, created)
+        if then:
+            then(results, {"meas": meas, "guard": guard})
     finally:
         print()
         _restore(meas, p_prof, p_ssid, cfg)
@@ -389,36 +394,34 @@ def cmd_wifi_switch(args):
         cfg["switch"]["min_gain_pct"] = args.min_gain
     alias, orig_ssid, orig_profile, targets, route = _prepare(args, cfg)
     t_start = time.perf_counter()
-    results, decision, final, created = [], None, {}, []
-    switched = False
-    try:
-        results = _measure_phase(alias, targets, cfg, args, t_start, created)
-        decision = choose_switch(results, cfg["switch"])
+    st = {"results": [], "decision": None, "switched": False, "seamless": None}
+    final, created = {}, []
+
+    def then(results, ctx):
+        st["results"] = results
+        decision = st["decision"] = choose_switch(results, cfg["switch"])
         best = decision["best"]
         print(f"\n판단: {decision['reason']}")
         if decision["switch"] and not args.dry_run:
-            print(f"{alias}: {best['ssid']} 로 갈아타는 중…", end="", flush=True)
-            if not best["profile"] and best.get("open"):
-                best["profile"] = pl.add_open_profile(alias, best["ssid"])
-                if best["profile"]:
-                    created.append((alias, best["profile"]))
-            ok, csec, (ip, _, _), note = pl.connect(alias, best["profile"], best["ssid"],
-                                                    cfg["probe"]["connect_timeout_sec"])
-            net = ok and pl.internet_ok(ip)
-            if ok and not net and (best.get("portal") or {}).get("login"):
-                _try_portal(ip, cfg, args)
-                net = pl.internet_ok(ip)
-            print(f" {'완료' if net else '실패: ' + (note or '인터넷 확인 실패')} ({csec:.1f}초)")
-            switched = net
+            if ctx and not args.no_seamless:
+                st["switched"], st["seamless"] = _seamless_switch(
+                    alias, ctx["meas"], ctx["guard"], best, cfg, args, created, (orig_profile, orig_ssid))
+            else:
+                st["switched"] = _switch_internal(alias, best, cfg, args, created)
         elif decision["switch"]:
             print("(--dry-run) 갈아타지 않고 원래대로 돌아가요.")
+
+    try:
+        _measure_phase(alias, targets, cfg, args, t_start, created, then=then)
     except KeyboardInterrupt:
         print("\n중단했어요.")
     finally:
+        switched, decision = st["switched"], st["decision"]
         if not switched:
             _restore(alias, orig_profile, orig_ssid, cfg)
         _cleanup(created, keep=(alias, decision["best"]["profile"]) if switched else None)
         final = pl.wifi_state(alias)
+    results = st["results"]
     total = time.perf_counter() - t_start
     _print_results(results, total, args.verbose)
     print(f"지금 연결: {final.get('ssid') or '연결 안 됨'}"
@@ -431,7 +434,70 @@ def cmd_wifi_switch(args):
                            "total_sec": total, "orig_ssid": orig_ssid, "dry_run": args.dry_run,
                            "decision": {k: (v["ssid"] if isinstance(v, dict) else v)
                                         for k, v in (decision or {}).items()},
-                           "switched": switched, "final_ssid": final.get("ssid"), "results": results})
+                           "switched": switched, "seamless": st["seamless"], "final_ssid": final.get("ssid"),
+                           "results": results})
+
+
+def _switch_internal(alias, best, cfg, args, created):
+    """내장(alias)을 best 로 연결하고 인터넷까지 확인. 성공하면 True."""
+    from netdiag.experimental import probe_live as pl
+    print(f"{alias}: {best['ssid']} 로 갈아타는 중…", end="", flush=True)
+    if not best["profile"] and best.get("open"):
+        best["profile"] = pl.add_open_profile(alias, best["ssid"])
+        if best["profile"]:
+            created.append((alias, best["profile"]))
+    if not best["profile"]:
+        print(" 실패: 프로필이 없어요")
+        return False
+    ok, csec, (ip, _, _), note = pl.connect(alias, best["profile"], best["ssid"],
+                                            cfg["probe"]["connect_timeout_sec"])
+    net = ok and pl.internet_ok(ip)
+    if ok and not net and (best.get("portal") or {}).get("login"):
+        _try_portal(ip, cfg, args)
+        net = pl.internet_ok(ip)
+    print(f" {'완료' if net else '실패: ' + (note or '인터넷 확인 실패')} ({csec:.1f}초)")
+    return net
+
+
+def _seamless_switch(alias, meas, guard, best, cfg, args, created, orig):
+    """끊김 없이 갈아타기: 측정 어댑터(meas)를 best 에 붙여 인터넷을 잠깐 그쪽으로 보내고 →
+    내장(alias)을 best 로 갈아탐 (실패하면 원래 네트워크로) → 인터넷을 다시 내장으로.
+    외장 쪽 준비가 안 되면 보통 방식(잠깐 끊김)으로. 반환: (switched, {"used", "note"})."""
+    from netdiag.experimental import probe_live as pl
+    from netdiag.experimental.elevate import bridge_metric, current_metrics
+
+    def fallback(why):
+        print(f"  끊김 없이 갈아타기 못 함 ({why}) → 보통 방식으로 (몇 초 끊길 수 있어요)")
+        return _switch_internal(alias, best, cfg, args, created), {"used": False, "note": why}
+
+    if not (guard and guard.active):
+        return fallback("측정 어댑터 우선순위를 바꿀 권한이 없음")
+    ext_prof = best["profile"] or (best["ssid"] if best.get("open") else None)
+    if not ext_prof:
+        return fallback("측정 어댑터용 프로필이 없음")
+    print(f"{meas}: {best['ssid']} 에 붙여서 잠깐 인터넷을 넘겨받아요…", end="", flush=True)
+    ok, csec, (ip, _, _), note = pl.connect(meas, ext_prof, best["ssid"], cfg["probe"]["connect_timeout_sec"])
+    if not ok or not pl.internet_ok(ip):
+        print(" 실패")
+        return fallback(note or "측정 어댑터로 인터넷이 안 됨")
+    m = bridge_metric([c["metric"] for c in current_metrics(alias)])
+    if m is None or not guard.set_metric(m):
+        print(" 실패")
+        guard.set_metric(guard.metric)
+        return fallback("측정 어댑터 우선순위를 높이지 못함")
+    t0 = time.perf_counter()
+    while pl.default_route() != meas and time.perf_counter() - t0 < 5:
+        time.sleep(0.5)
+    routed = pl.default_route() == meas
+    print(" 완료" if routed else " 우선순위는 바꿨는데 기본 경로가 안 바뀌었어요")
+    try:
+        switched = _switch_internal(alias, best, cfg, args, created)
+        if not switched:
+            _restore(alias, *orig, cfg)  # 넘겨받은 채로 원래 네트워크에 다시 붙임
+    finally:
+        back = guard.set_metric(guard.metric)
+        print(f"{meas}: 인터넷을 다시 {alias} 로 돌려요" + ("" if back else " (확인 못 함, 끝나면 원래대로 돌아가요)"))
+    return switched, {"used": True, "routed": routed, "note": "" if routed else "기본 경로 안 바뀜"}
 
 
 def cmd_wifi_bench(args):
@@ -540,6 +606,8 @@ def add_parsers(sub):
     s = sub.add_parser("wifi-switch", help="(실험) 후보를 재고 지금보다 확실히 좋으면 갈아타기")
     _common_args(s)
     s.add_argument("--dry-run", action="store_true", help="판단만 하고 갈아타지 않음")
+    s.add_argument("--no-seamless", action="store_true",
+                   help="--probe-iface 여도 끊김 없이 갈아타기를 쓰지 않음 (내장만 바로 갈아탐)")
     s.add_argument("--min-gain", type=float, default=None,
                    help="(실험) 지금보다 이 %% 이상 높을 때만 갈아타기 (기본 0 = 점수 최고로)")
     s.set_defaults(func=cmd_wifi_switch)

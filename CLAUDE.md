@@ -178,7 +178,8 @@ netdiag/
     probe.py           연결 후 측정 요약·점수(postscore), 갈아탈지(choose_switch: 점수 최고로, 실험용 min_gain),
                        열린 Wi-Fi 임시 프로필 XML, netsh 여러 인터페이스 나누기 (순수 함수)
     portal.py          캡티브 포털 페이지 해석: 자동 제출해도 되는 동의 form 고르기 / meta·JS 리다이렉트 (순수 함수)
-    elevate.py         외장 측정 어댑터 메트릭 보호 (UAC 1번, 끝나면/부모가 죽으면 자동 복구)
+    elevate.py         외장 측정 어댑터 메트릭 보호 (UAC 1번, 끝나면/부모가 죽으면 자동 복구).
+                       도는 동안 set_metric 으로 다시 바꿀 수 있음 (끊김 없이 갈아타기, bridge_metric)
     probe_live.py      후보에 연결 → 그 인터페이스 IP 에 묶어서(source bind) 3초 ping(ICMP API 50ms)·DNS·TCP
                        + 2초 다운로드(사용 중 지연) → 원래 네트워크로. 외장 어댑터가 기본 경로면 내장을 끊어도 인터넷 유지
     설정: config/wifi_switch.json (thresholds.json 과 무관)
@@ -231,6 +232,10 @@ python -m netdiag wifi-probe --probe-iface "Wi-Fi 2" -v   # (실험) 외장 어�
                                                    # 재는 동안 외장 메트릭을 500 으로 (elevate.MetricGuard: UAC 요청 →
                                                    # 숨은 PowerShell 도우미가 원래 값 저장·변경, 이 프로그램이 끝나면(강제 종료 포함) 원래대로.
                                                    # --no-metric-guard). wifi-switch --probe-iface 는 외장으로 재고 내장을 갈아탐
+                                                   # 끊김 없이(기본): 외장을 1등에 붙임 → 외장 메트릭을 내장보다 낮게(기본 경로를 외장으로)
+                                                   # → 내장 갈아탐(실패면 원래 네트워크로) → 외장 메트릭 500 → 외장 정리.
+                                                   # 외장 준비 실패(권한·프로필·인터넷)면 보통 방식. --no-seamless 로 끔.
+                                                   # 새 연결은 안 끊기고, 이미 열린 연결(TCP)은 IP 가 바뀌어 다시 연결됨
 python -m netdiag wifi-bench [--rounds 3] [--gap 0]   # (실험) 짧은 측정 신뢰도: 네트워크마다 긴 측정(30+10초) 한 번에서 앞부분을
                                                    # 잘라 짧은 측정(3+2 ~ 20+10초)과 비교 (bench.py). 점수차·1등 일치·지표별 오차·
                                                    # 라운드 간 범위 → reports/experimental/bench-*.json. --analyze FILE 로 다시 분석
@@ -259,8 +264,8 @@ LLM: 환경변수 `ANTHROPIC_API_KEY` 가 있으면 사용, 없으면 기본 문
 - **나중에 할 일 (맨 마지막)**: 사용자용 기준 삭제 기능 (화면·CLI). 실험에 쓰인 기준은 삭제도 막을 것 (교체 보호와 같은 이유)
 - **실험 브랜치(wifi-switch) 아이디어 메모** (2026-11-19, 아직 안 함)
   - 하고 싶음
-    - **끊김 없이 갈아타기** (외장 + 내장): 외장이 1등 네트워크에 붙어 있는 동안 기본 경로를 외장으로 → 내장을 1등으로
-      갈아탐 → 끝나면 메트릭 원래대로 (`elevate.MetricGuard` 를 반대 방향으로)
+    - [x] **끊김 없이 갈아타기** (2026-11-19 만듦, `cli._seamless_switch`, `tests/test_experimental_seamless.py`).
+      도우미 스크립트는 가짜 어댑터 이름으로 set → set_ok → 정지 흐름만 확인. **실기(외장 어댑터로 실제 갈아타기)는 아직**
     - **진단 중 미리 재 두기** (외장): 진단이 켜져 있으면 외장이 후보를 조용히 재 둠 → 문제가 확정되면 바로 추천.
       가볍게 하려면 다운로드 측정 빼고 ping·DNS·TCP 만(몇 KB), 주기 길게 또는 원판정이 나빠질 때만,
       스캔은 외장만(내장 스캔은 RTT 를 튀게 함). **주의**: 외장이 같은 채널에서 트래픽을 내면 진단 중인 내장의 공유기
