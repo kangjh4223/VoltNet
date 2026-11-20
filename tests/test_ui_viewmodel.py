@@ -327,3 +327,14 @@ def test_name_hint_for_existing_names():
     assert VM.name_hint("  집 오후 ", known) == ("replace", "같은 이름이 있어요. 측정이 끝나면 예전 기록이 바뀌어요")
     assert VM.name_hint("집-오후-주말", known) == ("blocked", "실험에 쓰인 기준점이라 다른 이름을 써 주세요")
     assert T.span(600) == "10분" and T.span(90) == "1분 30초" and T.span(30) == "30초"
+
+
+def test_isp_verdict_shown_as_internet_line():
+    """'회선(통신사) 문제'는 화면에서 '인터넷 회선 문제' (통신사 탓으로 단정하지 않게). 판정 이름 자체는 그대로."""
+    assert ISP == "회선(통신사) 문제" and T.verdict_name(ISP) == "인터넷 회선 문제"
+    assert T.verdict_name(CONGESTION) == CONGESTION and T.verdict_name(None) is None
+    assert VM.mark_label(ISP) == "인터넷 회선 문제 감지"
+    r = _res(ext_loss_pct=15)
+    assert r.verdict == ISP and VM.banner(r, 900, 1000).title == "인터넷 회선 문제"
+    line = VM.before_after({"verdict": ISP, "evidence": [], "stats": {}}, {"verdict": NORMAL, "evidence": [], "stats": {}})
+    assert line.startswith("조치 전: 인터넷 회선 문제 → 조치 후: 정상")

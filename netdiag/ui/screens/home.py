@@ -136,7 +136,7 @@ class HomeScreen(QWidget):
         self._fill_table()
         if recent:
             self.recent.setText(f"최근 진단: {T.stamp(recent['started_at'])} · {recent['place'] or '-'} · "
-                                f"{recent['verdict'] or '판정 없음'}")
+                                f"{T.verdict_name(recent['verdict']) or '판정 없음'}")
         else:
             self.recent.setText("")
 

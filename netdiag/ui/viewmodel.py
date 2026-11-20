@@ -94,7 +94,7 @@ def segments(verdict, status, detail=None, evidence=None, pending=None):
 
 
 MARK_LABEL = {CONGESTION: "혼잡 감지", WEAK_SIGNAL: "신호 약함 감지", OWN_TRAFFIC: "내 사용량 많음",
-              DISCONNECTED: "연결 끊김 감지", ISP: "인터넷 구간 문제 감지", DNS: "DNS 문제 감지",
+              DISCONNECTED: "연결 끊김 감지", ISP: "인터넷 회선 문제 감지", DNS: "DNS 문제 감지",
               UNCERTAIN: "확인 필요", NORMAL: "정상 복귀"}
 
 
@@ -167,7 +167,7 @@ def banner(result, verdict_since=None, now=None, elapsed=None, warmup_sec=60):
     conf = result.confidence          # 원판정이 확정 판정과 다르면 None (다른 판정의 확신도를 보여 주지 않게)
     evidence = result.raw.evidence if result.raw.label == v else []
     parts = [T.confidence(conf), f"{dur} 지속" if dur else "", reason_sentence(v, evidence, detail)]
-    return Banner("uncertain" if v == UNCERTAIN else "problem", v, " · ".join(p for p in parts if p))
+    return Banner("uncertain" if v == UNCERTAIN else "problem", T.verdict_name(v), " · ".join(p for p in parts if p))
 
 
 # ---------------------------------------------------------------- 그래프 머리말, 숫자 카드
@@ -257,7 +257,7 @@ def before_after(before, after):
     """'조치 전: Wi-Fi 혼잡·간섭 → 조치 후: 정상 (공유기 RTT 48ms → 13ms)'."""
     if not before or not after:
         return None
-    line = f"조치 전: {before['verdict']} → 조치 후: {after['verdict']}"
+    line = f"조치 전: {T.verdict_name(before['verdict'])} → 조치 후: {T.verdict_name(after['verdict'])}"
     keys = [m for m in before.get("evidence", []) if m != "bg_mbps" and m in T.METRIC_VIEW] or \
            [m for m in before.get("evidence", []) if m in T.METRIC_VIEW]
     if keys:

@@ -203,7 +203,7 @@ class DiagnosisScreen(QWidget):
                 self.series.mark(r.ts, VM.mark_label(r.verdict))
             self.series.verdict(r.ts, r.verdict)
             sub = "첫 판정 (평소와 비교할 측정값을 모은 뒤)" if first else T.confidence(r.confidence)
-            self.timeline.add(r.verdict, sub, problem=r.verdict != NORMAL, ts=r.ts)
+            self.timeline.add(T.verdict_name(r.verdict), sub, problem=r.verdict != NORMAL, ts=r.ts)
             if r.verdict == NORMAL:
                 self.explain.set_text(fallback_text(NORMAL), False)
         elif t == "explanation":
@@ -247,7 +247,7 @@ class DiagnosisScreen(QWidget):
         if r is None or r.verdict == WARMUP:
             return None
         for ts, title, _, _ in self.timeline.entries:
-            if title == r.verdict:
+            if title == T.verdict_name(r.verdict):
                 return ts
         return None
 
