@@ -119,7 +119,7 @@ def test_isp_text_checks_other_devices_first():
     from netdiag.explain.llm import PROMPT_VERSION, SYSTEM_PROMPT
     t = fallback_text("회선(통신사) 문제")
     assert "같은 Wi-Fi 를 쓰는 다른 기기(TV, 휴대폰, 다른 컴퓨터)" in t
-    assert t.index("다른 기기") < t.index("통신사 회선 문제일 수 있어요")
+    assert t.index("다른 기기") < t.index("통신사 회선 문제일 수 있으니")
     assert "그런 기기가 없는데도 계속되면" in t
     assert "회선(통신사) 문제" in SYSTEM_PROMPT and "다른 기기" in SYSTEM_PROMPT and PROMPT_VERSION == "v1.4"
     assert "이 노트북 자신이 주고받는 양" in SYSTEM_PROMPT and "내 트래픽 포화" in SYSTEM_PROMPT
@@ -209,3 +209,12 @@ def test_llm_off_by_default_even_with_key(monkeypatch):
     out = Explainer(LLM_CFG).explain({"판정": "회선(통신사) 문제", "근거 지표": [], "상세": {}})
     assert called == [] and out["fallback"] and not out["ok"] and "NETDIAG_USE_LLM" in out["error"]
     assert out["text"] == fallback_text("회선(통신사) 문제", [], {})
+
+
+def test_fallback_texts_are_short():
+    """안내 문구는 2~3문장 (11-20: 길어서 줄임). 복합·불확실의 지표 목록 문구도."""
+    import re
+    for label, text in FALLBACK.items():
+        n = len([x for x in re.split(r"(?<=요)\.\s*", text) if x.strip()])
+        assert 2 <= n <= 3, (label, n)
+    assert len(fallback_text(UNCERTAIN, [{"항목": "TCP 연결", "평소": 46, "현재": 200, "단위": "ms"}]).split(". ")) == 2
