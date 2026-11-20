@@ -147,6 +147,7 @@ class _Resp(io.BytesIO):
 
 def _explainer(monkeypatch, handler):
     monkeypatch.setenv("ND_TEST_KEY", "test-key")
+    monkeypatch.setenv(L.ENABLE_ENV, "1")                              # LLM 은 따로 켜야 부름
     sent = {}
 
     def fake(req, timeout):
@@ -197,3 +198,14 @@ def test_event_llm_error_saved():
     eid = st.insert_event(sid, 0, "verdict_change")
     st.update_event_llm(eid, None, "v1.3", {}, "기본 문구", 5, False, True, error="HTTP 400 x")
     assert st.list_events(sid)[0]["llm_error"] == "HTTP 400 x"
+
+
+def test_llm_off_by_default_even_with_key(monkeypatch):
+    """설계 결정 1: API 키가 있어도 NETDIAG_USE_LLM=1 이 아니면 부르지 않고 기본 문구."""
+    monkeypatch.setenv("ND_TEST_KEY", "test-key")
+    monkeypatch.delenv(L.ENABLE_ENV, raising=False)
+    called = []
+    monkeypatch.setattr(L.urllib.request, "urlopen", lambda *a, **k: called.append(1))
+    out = Explainer(LLM_CFG).explain({"판정": "회선(통신사) 문제", "근거 지표": [], "상세": {}})
+    assert called == [] and out["fallback"] and not out["ok"] and "NETDIAG_USE_LLM" in out["error"]
+    assert out["text"] == fallback_text("회선(통신사) 문제", [], {})
