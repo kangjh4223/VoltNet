@@ -375,3 +375,14 @@ def test_recheck_button_only_on_problem_verdict(app):
         d.on_event(Event("window", {"result": r}))
         assert d.explain.btn_recheck.isHidden() is (not shown), r.verdict
     win.close()
+
+
+def test_new_baseline_title_matches_home_card(app):
+    """시작 화면에서 들어오면 제목 '새 기준점 측정' (머리글 작은 글씨 숨김), 처음 실행은 풀어 쓴 제목 (11-20)."""
+    eng, ctl, win = _window(app)
+    f = win.first
+    f.set_mode(False, 2)
+    assert f.title.text() == "새 기준점 측정" and f.header.subtitle.isHidden()
+    f.set_mode(True, 0)
+    assert f.title.text().startswith("먼저 이 장소의") and not f.header.subtitle.isHidden()
+    win.close()
