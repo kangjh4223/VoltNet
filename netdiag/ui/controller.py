@@ -155,10 +155,6 @@ class AppController(QObject):
         self.restart_before = before
         self.stop(then=lambda: self.start_diagnosis(baseline_name))
 
-    def mark_discomfort(self):
-        if self.engine.mark_discomfort() is not None:
-            self.toast.emit("기록했어요. 나중에 이 시점의 상태를 다시 볼 수 있어요.", "info")
-
     def set_sim_scenario(self, name):
         if self.engine.set_sim_scenario(name):
             self.toast.emit(f"(시뮬레이션) 상황을 '{name}' 로 바꿨어요.", "info")

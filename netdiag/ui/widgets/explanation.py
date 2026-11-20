@@ -1,5 +1,7 @@
-"""안내 카드: 판정을 쉬운 말로 설명 + 조치 전후 비교 줄 + [지금 불편해요] [조치 후 다시 확인].
-제목 옆 작은 글씨는 안내를 만든 시각만 (LLM 을 쓰지 않아서 'LLM 설명/기본 안내' 구분은 없앰)."""
+"""안내 카드: 판정을 쉬운 말로 설명 + 조치 전후 비교 줄 + [조치 후 다시 확인].
+제목 옆 작은 글씨는 안내를 만든 시각만 (LLM 을 쓰지 않아서 'LLM 설명/기본 안내' 구분은 없앰).
+11-20: [지금 불편해요] 는 화면에서 뺌 (DB 에 표시만 남기고 다시 보여 주는 곳이 없었음. Engine.mark_discomfort·콘솔 mark 는 그대로).
+[조치 후 다시 확인] 은 확정 판정이 문제일 때만 보임 (정상이면 고칠 게 없어서 '조치 후'가 어색함)."""
 import time
 
 from PySide6.QtCore import Signal
@@ -10,7 +12,6 @@ from netdiag.ui.widgets.common import Card, button, label
 
 
 class ExplanationPanel(Card):
-    discomfort = Signal()
     recheck = Signal()
 
     def __init__(self):
@@ -32,11 +33,9 @@ class ExplanationPanel(Card):
         self.lay.addWidget(self.body)
         self.lay.addStretch(1)
         row = QHBoxLayout()
-        self.btn_mark = button("지금 불편해요", "primary")
-        self.btn_recheck = button("조치 후 다시 확인", "secondary")
-        self.btn_mark.clicked.connect(self.discomfort)
+        self.btn_recheck = button("조치 후 다시 확인", "primary")
         self.btn_recheck.clicked.connect(self.recheck)
-        row.addWidget(self.btn_mark)
+        self.btn_recheck.hide()
         row.addWidget(self.btn_recheck)
         row.addStretch(1)
         self.lay.addLayout(row)
@@ -45,6 +44,10 @@ class ExplanationPanel(Card):
         """llm_ok 는 이벤트 형식 때문에 받기만 한다 (화면에는 시각만)."""
         self.body.setText(text)
         self.meta.setText(time.strftime("%H:%M:%S"))
+
+    def set_recheck_visible(self, show):
+        """문제 판정일 때만 [조치 후 다시 확인]."""
+        self.btn_recheck.setVisible(bool(show))
 
     def set_compare(self, line):
         self.compare.setText(line or "")

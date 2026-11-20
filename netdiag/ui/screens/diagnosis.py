@@ -31,7 +31,6 @@ class DiagnosisScreen(QWidget):
     stopRequested = Signal()
     recheckRequested = Signal(object)          # 조치 전 판정 요약
     baselineChangeRequested = Signal(str)
-    discomfort = Signal()
     simScenario = Signal(str)
 
     def __init__(self, cfg, sim_scenarios=None, settings=None):
@@ -69,7 +68,6 @@ class DiagnosisScreen(QWidget):
         brow = QHBoxLayout()
         brow.setSpacing(18)
         self.explain = ExplanationPanel()
-        self.explain.discomfort.connect(self.discomfort)
         self.explain.recheck.connect(lambda: self.recheckRequested.emit(VM.snapshot(self.result)))
         self.timeline = Timeline()
         brow.addWidget(self.explain, 7)
@@ -233,6 +231,7 @@ class DiagnosisScreen(QWidget):
                            pending=r.raw.label if r else None)
         self.banner.set_banner(b, segs)
         warm = r is None or r.verdict == WARMUP
+        self.explain.set_recheck_visible(not warm and r.verdict != NORMAL)     # 고칠 게 있을 때만
         base = info.get("baseline_stats") or {}
         for m, _ in GRAPHS:
             value, unit, badge, sub = VM.graph_header(m, r.stats if r else {}, r.status if r else {}, base, self.window_sec)
