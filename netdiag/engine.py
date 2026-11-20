@@ -21,7 +21,7 @@ Engine 은 화면을 직접 건드리지 않는다 (측정 스레드에서 UI �
                      from_session(측정 중이라 세션 정보를 돌려줌), error
 
 읽기 전용 조회 (화면용, 측정·판정 동작은 바꾸지 않음)
-  request_network_info(), baseline_overview(), match_baseline(net), suggest_baseline_name(net), session_info(),
+  request_network_info(), baseline_overview(), match_baseline(net), session_info(),
   recent_diagnosis()
 """
 import dataclasses
@@ -33,7 +33,7 @@ from collections import namedtuple
 from netdiag.analysis.analyzer import Analyzer
 from netdiag.analysis.rules import WARMUP
 from netdiag.baseline.service import compute_baseline
-from netdiag.config import day_type, normalize_name, place_from_name, slot_distance, suggest_name, time_slot
+from netdiag.config import day_type, normalize_name, place_from_name, slot_distance, time_slot
 from netdiag.explain.llm import Explainer, build_payload
 from netdiag.models import ProbeNote, SlowSample
 from netdiag.pipeline.window import WindowBuilder
@@ -242,16 +242,6 @@ class Engine:
         slot = time_slot(now)
         best = min(cands, key=lambda b: (slot_distance(b["time_slot"], slot), -(b["measured_at"] or b["updated_at"])))
         return {"baseline": best, "exact": best["time_slot"] == slot}
-
-    def suggest_baseline_name(self, net, now=None):
-        """새 기준 이름 추천 (화면 입력칸에 미리 채움): 같은 Wi-Fi 의 최근 기준 장소 + 지금 시간대 → '집 오후'.
-        같은 Wi-Fi 기준이 없으면 '새 장소 오후'. -> {"name": 추천 이름, "known": 장소를 아는지}"""
-        now = time.time() if now is None else now
-        cands = [b for b in self.storage.list_baselines(visible_only=True) if net and net.ssid and b["ssid"] == net.ssid]
-        if not cands:
-            return {"name": suggest_name(None, now), "known": False}
-        recent = max(cands, key=lambda b: b["measured_at"] or b["updated_at"])
-        return {"name": suggest_name(place_from_name(recent["name"]), now), "known": True}
 
     def session_info(self):
         """진행 중인 세션 요약 (메모리만 읽음). 없으면 None."""

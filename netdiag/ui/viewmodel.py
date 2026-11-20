@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from netdiag.analysis.rules import (CONGESTION, DISCONNECTED, DNS, ISP, NORMAL, OWN_TRAFFIC, UNCERTAIN, WARMUP,
                                     WEAK_SIGNAL)
 from netdiag.analysis.stats import rssi_value
-from netdiag.config import measured_label
+from netdiag.config import measured_label, normalize_name
 from netdiag.models import PingResult, SlowSample, TrafficSample
 from netdiag.ui import text as T
 
@@ -23,7 +23,8 @@ SEGMENTS = (
 SEG_ORDER = [k for k, _, _ in SEGMENTS]
 ISSUE_SEGMENT = {WEAK_SIGNAL: "wifi", CONGESTION: "gw", OWN_TRAFFIC: "gw", DISCONNECTED: "gw", ISP: "ext", DNS: "dns"}
 # 고장 난 곳이 없는 판정은 '이상' 대신 다른 말로 (내 트래픽 포화를 Wi-Fi 고장으로 오해하지 않게)
-ISSUE_LABEL = {OWN_TRAFFIC: ("내 사용량 많음", "busy")}
+ISSUE_LABEL = {OWN_TRAFFIC: ("내 사용량 많음", "warn")}   # 11-20: 하늘색(정보) → 주의(옅은 주황). 배너가 주황 '문제'라 맞춤.
+                                                         # '이상'(굵은 주황 테두리)보다 한 단계 약하게: 고장이 아니라 내 사용량
 DEFAULT_ISSUE = ("이상", "issue")
 SEG_OF_METRIC = {"rssi_med": "wifi", "gw_rtt_p90": "gw", "gw_loss_pct": "gw", "gw_jitter": "gw",
                  "ext_rtt_p90": "ext", "ext_loss_pct": "ext", "tcp_med": "ext", "dns_med": "dns",
@@ -165,7 +166,7 @@ def banner(result, verdict_since=None, now=None, elapsed=None, warmup_sec=60):
         return Banner("normal", "정상", " · ".join(x for x in (dur and dur + " 유지", "모든 구간이 평소 범위 안에 있어요") if x))
     conf = result.confidence          # 원판정이 확정 판정과 다르면 None (다른 판정의 확신도를 보여 주지 않게)
     evidence = result.raw.evidence if result.raw.label == v else []
-    parts = [f"확신도 {conf}" if conf else "", f"{dur} 지속" if dur else "", reason_sentence(v, evidence, detail)]
+    parts = [T.confidence(conf), f"{dur} 지속" if dur else "", reason_sentence(v, evidence, detail)]
     return Banner("uncertain" if v == UNCERTAIN else "problem", v, " · ".join(p for p in parts if p))
 
 
@@ -175,7 +176,10 @@ def _base(baseline, m):
 
 
 def badge(status, m):
+    """-> (배지 모양, 글자). 사용량 지표(내 기기 트래픽)는 '나쁨' 대신 '많음'·'매우 많음' + 주의 모양 ('usage')."""
     lv = (status or {}).get(m, {}).get("level")
+    if m in T.USAGE_METRICS and lv in T.USAGE_KO:
+        return "usage", T.USAGE_KO[lv]
     return (lv or "unknown"), T.LEVEL_KO.get(lv or "unknown")
 
 
@@ -196,32 +200,37 @@ def graph_header(m, stats, status, baseline, window_sec=60):
 
 
 def cards(stats, status, baseline, cfg, availability=None):
-    """숫자 카드 5개 -> [{key, title, value, badge, sub}]."""
+    """숫자 카드 5개 -> [{key, title, value, badge, sub, detail}].
+    sub: 카드에 보이는 짧은 줄 ('평소 …' 비교 하나). detail: ⓘ 툴팁에 덧붙일 자세한 내용 (손실 개수, 판정 기준) 또는 None."""
     stats, status, availability = stats or {}, status or {}, availability or {"gw": True, "ext": True}
     recent = T.recent_label(cfg.get("window_sec", 60))
     out = []
 
-    def add(m, sub):
+    def add(m, sub, detail=None):
         lv, lt = badge(status, m)
         out.append({"key": m, "title": T.METRIC_VIEW[m]["title"], "value": T.with_unit(stats.get(m), " " + T.METRIC_VIEW[m]["unit"]),
-                    "badge": (lv, lt), "sub": sub})
+                    "badge": (lv, lt), "sub": sub, "detail": detail})
 
     j = _base(baseline, "gw_jitter")
     add("gw_jitter", f"평소 보통 {T.with_unit(j.get('p90'), 'ms')} 이하" if availability.get("gw", True)
         else "이 네트워크는 공유기 ping 이 막혀 있어요")
     sent, loss = stats.get("gw_sent"), stats.get("gw_loss_pct")
+    detail = f"지금: {recent} 동안 {sent}개 중 {round(sent * loss / 100)}개 손실" if sent and loss is not None else None
     if not availability.get("gw", True):
-        sub = "이 네트워크는 공유기 ping 이 막혀 있어요"
+        sub, detail = "이 네트워크는 공유기 ping 이 막혀 있어요", None
     elif sent and loss is not None:
-        sub = f"{sent}개 중 {round(sent * loss / 100)}개 손실 · 평소 {T.with_unit(_base(baseline, 'gw_loss_pct').get('median'), '%')}"
+        sub = f"평소 {T.with_unit(_base(baseline, 'gw_loss_pct').get('median'), '%')}"   # 개수는 ⓘ 에 (칸 띠가 보여 줌)
     else:
         sub = "응답을 모으는 중이에요"
-    add("gw_loss_pct", sub)
+    add("gw_loss_pct", sub, detail)
     abs_ = cfg["metrics"]["ext_loss_pct"]["bad"]["abs"]
-    add("ext_loss_pct", f"평소 {T.with_unit(_base(baseline, 'ext_loss_pct').get('median'), '%')} · 기준 +{abs_:g}%p 미만"
-        if availability.get("ext", True) else "외부 ping 을 비교할 수 없어서 TCP 연결로 대신 봐요")
+    if availability.get("ext", True):
+        add("ext_loss_pct", f"평소 {T.with_unit(_base(baseline, 'ext_loss_pct').get('median'), '%')}",
+            f"평소보다 {abs_:g}%p 이상 많아지면 '나쁨'이에요")
+    else:
+        add("ext_loss_pct", "외부 ping 을 비교할 수 없어서 TCP 연결로 대신 봐요")
     thr = cfg["metrics"]["bg_mbps"]["bad"]["value"]
-    add("bg_mbps", f"{recent} · 많음 기준 {thr:g}Mbps")
+    add("bg_mbps", f"많음 기준 {thr:g}Mbps")                # 모든 카드가 최근 1분 값이라 '최근 1분' 은 반복이라 뺌
     add("tcp_med", f"평소 {T.with_unit(_base(baseline, 'tcp_med').get('median'), 'ms')}")
     return out
 
@@ -262,38 +271,47 @@ def before_after(before, after):
 
 # ---------------------------------------------------------------- 시작 화면
 def baseline_rows(overview, current_name=None):
-    """시작 화면 표의 줄. 즐겨찾기 먼저(그 안은 최근 순), 그다음 나머지(최근 순)."""
+    """시작 화면 표의 줄. 즐겨찾기(그 안은 최근 순) → '현재 위치' 기준 → 나머지(최근 순)."""
     rows = []
     for b in overview:
-        mins = round((b.get("duration_sec") or 600) / 60)
         gw = (b["stats"].get("gw_rtt_p90") or {}).get("median")
         ext = (b["stats"].get("ext_rtt_p90") or {}).get("median")
         rows.append({"name": b["name"], "current": b["name"] == current_name, "favorite": bool(b.get("favorite")),
-                     "measured": f"{measured_label(b.get('measured_at'), b.get('time_slot'))} · {mins}분",
+                     "measured": measured_label(b.get("measured_at"), b.get("time_slot")),   # '· 10분' 은 늘 같아서 뺌
                      "locked": bool(b.get("experiment_sessions")),     # 실험에 쓰인 기준: 교체·지우기 안 됨
                      "usual": f"{T.with_unit(gw, 'ms')} / {T.with_unit(ext, 'ms')}",
                      "wifi": b.get("ssid") or "-"})
-    return sorted(rows, key=lambda r: not r["favorite"])      # 안정 정렬: 각 묶음 안의 최근 순은 그대로
+    return sorted(rows, key=lambda r: (not r["favorite"], not r["current"]))   # 안정 정렬: 묶음 안의 최근 순은 그대로
 
 
-HOME_ROWS = 5      # 시작 화면 '저장된 기준' 표에 처음 보이는 줄 수 (나머지는 '더 보기')
+HOME_ROWS = 5      # 시작 화면 '저장된 기준' 표의 한 페이지 줄 수
+PAGE_BUTTONS = 5   # 페이지 번호 버튼은 최대 이만큼 (지금 페이지가 가운데 오게 밀림)
 
 
-def limit_rows(rows, limit=HOME_ROWS, expanded=False):
-    """-> (보일 줄, 접힌 줄 수). 앞에서부터 limit 개만 보이되, 즐겨찾기와 '현재 위치' 기준은 개수와 상관없이
-    항상 보인다 (남는 자리만 나머지로 채움, 순서는 그대로). expanded 거나 limit 개 이하면 전부."""
-    if expanded or len(rows) <= limit:
-        return list(rows), 0
-    must = [r for r in rows if r.get("favorite") or r.get("current")]
-    slots = max(0, limit - len(must))
-    shown = []
-    for r in rows:
-        if r in must:
-            shown.append(r)
-        elif slots:
-            shown.append(r)
-            slots -= 1
-    return shown, len(rows) - len(shown)
+def page_rows(rows, page=1, size=HOME_ROWS):
+    """-> (이 페이지의 줄, 실제 페이지 번호(1부터, 범위 안으로 당김), 전체 페이지 수).
+    순서는 baseline_rows 그대로라 즐겨찾기·현재 위치가 앞 페이지에 온다. 줄이 줄면(숨기기) 마지막 페이지로 당긴다."""
+    pages = max(1, -(-len(rows) // size))
+    page = min(max(1, page), pages)
+    return list(rows[(page - 1) * size: page * size]), page, pages
+
+
+def page_buttons(page, pages, count=PAGE_BUTTONS):
+    """보여 줄 페이지 번호들 (예: 7쪽 중 5쪽 -> [3, 4, 5, 6, 7])."""
+    start = min(max(1, page - count // 2), max(1, pages - count + 1))
+    return list(range(start, min(pages, start + count - 1) + 1))
+
+
+def name_hint(name, known):
+    """기준점 이름 입력칸 바로 아래 한 줄 안내 -> (종류, 글자) 또는 None.
+    known: {이름: 실험에 쓰였는지}. 실험에 쓰인 기준점은 교체가 안 돼서(설계 결정 2) 다른 이름을 쓰게 하고 ('blocked'),
+    그냥 같은 이름이면 측정이 끝나면 예전 기록이 바뀐다고 알려 줌 ('replace')."""
+    name = normalize_name(name or "")
+    if not name or name not in known:
+        return None
+    if known[name]:
+        return "blocked", "실험에 쓰인 기준점이라 다른 이름을 써 주세요"
+    return "replace", "같은 이름이 있어요. 측정이 끝나면 예전 기록이 바뀌어요"
 
 
 def baseline_choices(overview, auto_name=None, ssid=None):

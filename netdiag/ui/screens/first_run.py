@@ -1,15 +1,18 @@
-"""① 첫 실행 / 새 기준 측정: 기준 이름 입력(추천 이름이 미리 채워짐) → 기준 측정 시작."""
+"""① 첫 실행 / 새 기준점 측정: 기준점 이름 입력 → 측정 시작.
+이름은 미리 채우지 않음 (11-20 사용자 결정: 추천 '장소 + 시간대'가 '집1115 새벽'처럼 엇나가거나 이미 있는 이름을 내놓아서.
+측정 시각은 따로 기록되니 '집'처럼 장소만 써도 됨). 이름을 쓰기 전에는 측정 버튼이 눌리지 않음.
+단계 표시(① 기준점 등록 — ② 불편할 때 진단)는 처음 실행에만. 이름이 이미 있으면 입력칸 바로 아래에 한 줄 안내.
+(11-20: 장소 버튼 집·도서관·카페·강의실은 추천 이름과 겹치고 네 곳뿐이라 뺌)"""
 import time
 
 from PySide6.QtCore import Qt, Signal
-from PySide6.QtWidgets import QButtonGroup, QHBoxLayout, QLineEdit, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QHBoxLayout, QLineEdit, QVBoxLayout, QWidget
 
 from netdiag.config import normalize_name, time_slot
 from netdiag.ui import text as T
 from netdiag.ui import theme
+from netdiag.ui import viewmodel as VM
 from netdiag.ui.widgets.common import Card, Header, WifiIcon, button, label, scroll_page
-
-QUICK = ("집", "도서관", "카페", "강의실")
 
 
 class FirstRunScreen(QWidget):
@@ -27,7 +30,7 @@ class FirstRunScreen(QWidget):
         lay.addWidget(area)
 
         self.header = Header("처음 오셨네요")
-        self.count = self.header.add_right(label("저장된 기준 0개", "muted"))
+        self.count = self.header.add_right(label("기준점 0개", "muted"))
         col.addWidget(self.header)
 
         center = QHBoxLayout()
@@ -38,9 +41,12 @@ class FirstRunScreen(QWidget):
         st = QHBoxLayout(self.stepper)
         st.setContentsMargins(0, 8, 0, 0)
         st.setSpacing(10)
-        for i, (n, t) in enumerate((("1", "기준 등록"), ("2", "불편할 때 진단"))):
+        self.steps = []                          # 단계 표시 (처음 실행에만 보임)
+        for i, (n, t) in enumerate((("1", "기준점 등록"), ("2", "불편할 때 진단"))):
             if i:
-                st.addWidget(label("—", "faint"))
+                dash = label("—", "faint")
+                st.addWidget(dash)
+                self.steps.append(dash)
             dot = label(n)
             dot.setAlignment(Qt.AlignCenter)
             dot.setFixedSize(30, 30)
@@ -52,6 +58,7 @@ class FirstRunScreen(QWidget):
             tl = label(t)
             tl.setStyleSheet(f"font-weight: {'700' if on else '400'}; color: {theme.TEXT if on else theme.MUTED};")
             st.addWidget(tl)
+            self.steps += [dot, tl]
         st.addStretch(1)
         self.back_btn = button("← 처음 화면으로", "link")
         self.back_btn.clicked.connect(self.back)
@@ -78,33 +85,24 @@ class FirstRunScreen(QWidget):
         card.lay.addSpacing(8)
         card.lay.addWidget(net)
         card.lay.addSpacing(8)
-        card.lay.addWidget(label("기준 이름", "h3"))
+        card.lay.addWidget(label("기준점 이름", "h3"))
         self.name_edit = QLineEdit()
-        self.name_edit.setPlaceholderText("예: 도서관 저녁, 집")
-        self.name_edit.textEdited.connect(self._edited)      # 사용자가 직접 고친 뒤에는 추천 이름으로 덮어쓰지 않음
+        self.name_edit.setPlaceholderText("예: 집, 도서관, 카페 2층")
         self.name_edit.textChanged.connect(self._update_name)
         self.name_edit.returnPressed.connect(self._start)
         card.lay.addWidget(self.name_edit)
-        self.user_edited = False
-        chips = QHBoxLayout()
-        chips.setSpacing(10)
-        self.chip_group = QButtonGroup(self)
-        self.chip_group.setExclusive(True)
-        for q in QUICK:
-            b = button(q, "chip")
-            b.setCheckable(True)
-            b.clicked.connect(lambda _=False, q=q: self._chip(q))
-            self.chip_group.addButton(b)
-            chips.addWidget(b)
-        chips.addStretch(1)
-        card.lay.addLayout(chips)
+        self.known = {}                          # {이미 있는 기준점 이름: 실험에 쓰였는지} (메인 창이 Engine 조회로 넘겨 줌)
+        self.blocked = False                     # 실험에 쓰인 이름이면 측정 시작 막음 (Engine 도 거절함)
+        self.busy = False
+        self.hint = label("", wrap=True)         # 같은 이름 안내 한 줄
+        self.hint.hide()
+        card.lay.addWidget(self.hint)
         self.name_lb = label("", "muted", rich=True)
         card.lay.addWidget(self.name_lb)
         card.lay.addSpacing(10)
-        card.lay.addWidget(label("측정하는 동안", "h3"))
+        card.lay.addWidget(label("주의 사항", "h3"))
         for t in ("다운로드나 영상 시청은 잠시 멈춰 주세요. 평소 상태가 정확하게 저장돼요.",
-                  "노트북을 평소 쓰는 자리에 두고 측정해 주세요.",
-                  "창을 닫지 않으면 다른 일은 해도 괜찮아요. 측정은 뒤에서 조용히 진행돼요."):
+                  "노트북을 평소 쓰는 자리에 두고 측정해 주세요."):
             card.lay.addWidget(label(f"•  {t}", "muted", wrap=True))
         card.lay.addSpacing(14)
         row = QHBoxLayout()
@@ -127,49 +125,55 @@ class FirstRunScreen(QWidget):
         self._update_name()
 
     def set_mode(self, first, count=0):
-        """first: 기준이 하나도 없을 때(처음), 아니면 시작 화면에서 [새 기준 측정]으로 들어옴.
-        들어올 때마다 추천 이름을 다시 채울 수 있게 '직접 고침' 표시를 지운다."""
-        self.user_edited = False
+        """first: 기준점이 하나도 없을 때(처음), 아니면 시작 화면에서 [새로 측정하기]로 들어옴.
+        들어올 때마다 이름 칸을 비우고 커서를 둔다 (바로 타이핑)."""
+        self.name_edit.clear()
+        self.name_edit.setFocus()
+        for w in self.steps:                     # 단계 안내는 처음 쓰는 사람에게만 ('← 처음 화면으로' 는 그대로)
+            w.setVisible(first)
         self.back_btn.setVisible(not first)
         self.skip.setVisible(first)
-        self.header.subtitle.setText("처음 오셨네요" if first else "새 기준 측정")
+        self.header.subtitle.setText("처음 오셨네요" if first else "새 기준점 측정")
         self.title.setText("먼저 이 장소의 ‘평소 상태’를\n등록해 주세요" if first else "이 장소의 ‘평소 상태’를\n새로 등록해요")
-        self.count.setText(f"저장된 기준 {count}개")
+        self.count.setText(f"기준점 {count}개")
 
     def set_network(self, line):
         self.net_box.setText(f"<b>지금 연결된 네트워크</b>&nbsp;&nbsp; <span style='color:{theme.MUTED}'>{line}</span>")
 
+    def set_known(self, known):
+        """이미 있는 기준점 이름 {이름: 실험에 쓰였는지} (같은 이름 안내용)."""
+        self.known = dict(known or {})
+        self._update_name()
+
     def set_busy(self, busy):
-        self.start_btn.setEnabled(not busy)
+        self.busy = busy
+        self.start_btn.setEnabled(self._can_start())
         self.skip.setEnabled(not busy)
-        self.start_btn.setText("준비 중…" if busy else f"기준 측정 시작   {T.clock(self.duration_sec)}")
-
-    def set_suggestion(self, name):
-        """추천 이름('집 오후')을 입력칸에 미리 채운다. 사용자가 이미 고쳤으면 그대로 둔다.
-        전체 선택해 두어서 그대로 쓰거나, 바로 타이핑해서 바꿀 수 있다."""
-        if self.user_edited or not name:
-            return
-        self.name_edit.setText(name)
-        self.name_edit.selectAll()
-
-    def _edited(self, _text):
-        self.user_edited = True
-
-    def _chip(self, place):
-        self.user_edited = True
-        self.name_edit.setText(f"{place} {time_slot(time.time())}")
+        self.start_btn.setText("준비 중…" if busy else f"측정 시작 · {T.span(self.duration_sec)}")
 
     def _update_name(self):
         name = normalize_name(self.name_edit.text())
         self.name_lb.setText(f"이름은 자유롭게 정해도 돼요. 측정한 날짜와 시간대는 따로 기록돼요 "
                              f"(목록에 ‘{time.strftime('%m/%d')} {time_slot(time.time())} 측정’처럼 보여요).")
-        for b in self.chip_group.buttons():
-            b.setChecked(name.startswith(b.text() + " ") or name == b.text())
+        hint = VM.name_hint(name, self.known)
+        self.blocked = bool(hint and hint[0] == "blocked")
+        if hint:
+            color = theme.ORANGE if hint[0] == "blocked" else theme.MUTED
+            self.hint.setText(hint[1])
+            self.hint.setStyleSheet(f"color: {color}; font-size: 14px; font-weight: 700; background: transparent;")
+        self.hint.setVisible(bool(hint))
+        self.start_btn.setEnabled(self._can_start())
+
+    def _can_start(self):
+        """이름이 있고, 실험에 쓰인 이름이 아니고, 준비 중이 아닐 때만 측정 시작."""
+        return bool(normalize_name(self.name_edit.text())) and not self.blocked and not self.busy
 
     def _start(self):
         name = normalize_name(self.name_edit.text())
         if not name:
             self.name_edit.setFocus()
-            self.name_lb.setText(f"<span style='color:{theme.ORANGE}'>기준 이름을 입력해 주세요.</span>")
+            self.name_lb.setText(f"<span style='color:{theme.ORANGE}'>기준점 이름을 입력해 주세요.</span>")
+            return
+        if self.blocked:
             return
         self.startBaseline.emit(name)

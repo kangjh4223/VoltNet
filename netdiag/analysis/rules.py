@@ -88,7 +88,15 @@ def diagnose(stats, status, cfg, availability=None):
         return _make(WEAK_SIGNAL, status, ["rssi_med"] + gw_bad)
 
     # 3. 내 트래픽 포화 (내 트래픽도 공유기 RTT를 올리므로 혼잡보다 먼저)
-    if bad("bg_mbps") and (bad("gw_rtt_p90") or bad("ext_rtt_p90")):
+    #    rules.own_traffic_symptoms = any (config-v4): 노트북이 많이 쓰는 중에 성능 지표가 하나라도 나빠지면 내 트래픽 탓.
+    #    실측(세션 72·77): 다운로드 중 ping RTT 는 그대로인데 DNS·TCP 만 느려지거나(→ 'DNS 문제'), 외부 ping 만 끊겨서
+    #    (→ '회선 문제') 다른 곳 탓을 했다. 트래픽만 많고 아무것도 안 느려지면 그대로 7번 '정상'(busy).
+    #    rtt (v1~v3, 칸이 없을 때): 공유기 또는 외부 RTT 나쁨만.
+    if rules.get("own_traffic_symptoms", "rtt") == "any":
+        symptoms3 = gw_bad + ext_bad + [m for m in ("dns_med", "dns_fail_pct", "tcp_med") if bad(m) and m not in ext_bad]
+        if bad("bg_mbps") and symptoms3:
+            return _make(OWN_TRAFFIC, status, ["bg_mbps"] + symptoms3)
+    elif bad("bg_mbps") and (bad("gw_rtt_p90") or bad("ext_rtt_p90")):
         return _make(OWN_TRAFFIC, status, ["bg_mbps", "gw_rtt_p90", "ext_rtt_p90"])
 
     # 4. Wi-Fi 혼잡·간섭

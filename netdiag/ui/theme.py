@@ -49,6 +49,7 @@ BADGE = {   # 지표 상태 배지
     "ok": (MUTED, GREY_SOFT),
     "bad": (ORANGE, ORANGE_SOFT),
     "very_bad": (ORANGE, ORANGE_SOFT),
+    "usage": (ORANGE, GREY_SOFT),       # 내 기기 트래픽 '많음': 주황 글씨만 (나쁨처럼 주황 바탕은 아님)
     "unknown": (MUTED, GREY_SOFT),
 }
 BANNER = {  # 배너 종류 -> (배경, 테두리, 제목 색)
@@ -126,6 +127,14 @@ def stylesheet(font, mono):
     QPushButton#remove:disabled {{ color: {DISABLED}; }}
     QPushButton#fold {{ background: transparent; border: none; border-radius: 8px; min-width: 30px; min-height: 26px; }}
     QPushButton#fold:hover {{ background: {GREY_SOFT}; }}
+    QPushButton#foldSmall {{ background: transparent; border: none; border-radius: 6px; min-width: 22px; min-height: 22px;
+                             max-width: 22px; max-height: 22px; padding: 0; }}
+    QPushButton#foldSmall:hover {{ background: {GREY_SOFT}; }}
+    QPushButton#page {{ background: {CARD}; color: {MUTED}; border: 1px solid {LINE}; border-radius: 8px;
+                        min-width: 34px; min-height: 32px; padding: 0 6px; font-size: 14px; }}
+    QPushButton#page:hover {{ border-color: {BLUE_LINE}; color: {TEXT}; }}
+    QPushButton#page:checked {{ background: {GREY_SOFT}; color: {TEXT}; border: 1px solid {ACCENT}; font-weight: 800; }}
+    QPushButton#page:disabled {{ color: {DISABLED}; border-color: {BORDER}; }}
     QPushButton#link {{ background: transparent; border: none; color: {MUTED}; text-decoration: underline;
                         padding: 0; text-align: left; }}
     QLineEdit {{ background: {GREY_SOFT}; color: {TEXT}; border: 1px solid {LINE}; border-radius: 10px; padding: 12px 14px; font-size: 16px; }}

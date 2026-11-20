@@ -69,17 +69,17 @@ class MainWindow(QMainWindow):
             self.stack.setCurrentWidget(self.home)
         else:
             self.first.set_mode(first=True, count=0)
-            self._suggest_name()
+            self._prepare_name()
             self.stack.setCurrentWidget(self.first)
 
     def show_new_baseline(self):
         self.first.set_mode(first=False, count=len(self.engine.baseline_overview()))
-        self._suggest_name()
+        self._prepare_name()
         self.stack.setCurrentWidget(self.first)
 
-    def _suggest_name(self):
-        """기준 이름 입력칸에 추천 이름 ('집 오후': 같은 Wi-Fi 의 기준 장소 + 지금 시간대)."""
-        self.first.set_suggestion(self.engine.suggest_baseline_name(self.net_info)["name"])
+    def _prepare_name(self):
+        """기준점 이름 입력칸 준비: 이미 있는 이름(같은 이름 안내용). 추천 이름은 미리 채우지 않음 (설계 결정 2, 11-20)."""
+        self.first.set_known({b["name"]: bool(b.get("experiment_sessions")) for b in self.engine.baseline_overview()})
 
     def _refresh_home(self, ov=None):
         ov = ov if ov is not None else self.engine.baseline_overview()
@@ -99,8 +99,6 @@ class MainWindow(QMainWindow):
                 self.net_info, self.wifi = d["info"], d.get("wifi")
             line = T.network_line(d.get("info"), d.get("wifi")) if d.get("info") else "Wi-Fi 연결을 확인하지 못했어요"
             self.first.set_network(line)
-            if self.stack.currentWidget() is self.first:
-                self._suggest_name()
             if self.stack.currentWidget() is self.home:
                 self._refresh_home()
         elif t == "baseline_progress":

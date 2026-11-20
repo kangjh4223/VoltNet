@@ -283,3 +283,18 @@ def test_migration_adds_repro_columns(tmp_path):
     lid = st.add_label(sid, 0, 10, "a", "정상")
     st.set_label_repro(lid, "재현됨", "근거")
     assert st.get_label(lid)["repro"] == "재현됨"
+
+
+def test_own_download_repro_and_plan():
+    """config-v4 '내 다운로드' 단계: 재현 = 노트북 트래픽 3Mbps 이상만 (성능 지표는 안 봄, 순환 평가 방지)."""
+    from netdiag.analysis import reproduction as rp
+    from netdiag.config import load_config
+    cfg = load_config()
+    assert rp.check("내 트래픽 포화", {"bg_mbps": 86.0, "gw_rtt_p90": 6.0}, None, cfg, kind="own_download")[0] == rp.REPRODUCED
+    st, why = rp.check("내 트래픽 포화", {"bg_mbps": 1.0}, None, cfg, kind="own_download")
+    assert st == rp.NOT_REPRODUCED and "다운로드" in why
+    assert rp.check("내 트래픽 포화", {}, None, cfg, kind="own_download")[0] == rp.NO_DATA
+    name, _, steps = load_plan(os.path.join(ROOT, "plans", "own_download.json"))
+    dl = steps[1]
+    assert name == "own_download" and dl.repro == "own_download" and dl.accept == ["내 트래픽 포화", "정상+busy"]
+    assert [s.expected for s in steps] == ["정상", "내 트래픽 포화", "정상"]

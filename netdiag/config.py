@@ -76,11 +76,6 @@ def place_from_name(name):
     return " ".join(parts) or name
 
 
-def suggest_name(place, ts):
-    """추천 기준 이름 '집 오후' (장소 + 지금 시간대). 장소를 모르면 '새 장소 오후'."""
-    return f"{place or '새 장소'} {time_slot(ts)}"
-
-
 def measured_label(ts, slot=None):
     """기준 목록 표시: '11/15 오후 측정' (측정 시각의 날짜 + 기록된 측정 시간대)."""
     if not ts:

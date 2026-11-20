@@ -199,15 +199,32 @@ class StatusIcon(QWidget):
 class InfoIcon(StatusIcon):
     """제목 옆 ⓘ: 마우스를 올리면 설명 툴팁, 눌러도 같은 설명 (터치스크린은 '올리기'가 없어서)."""
 
-    def __init__(self, text, size=16):
+    def __init__(self, text, size=16, how=None):
         super().__init__("info", size, theme.FAINT)
-        self.text = text
+        self.text, self.how, self.detail = text, how, None
         self.setToolTip(self.tooltip_html())
         self.setCursor(Qt.PointingHandCursor)
 
+    def set_detail(self, detail):
+        """설명 아래 덧붙일 자세한 내용 (예: '지금: 최근 1분 동안 60개 중 0개 손실'). 바뀔 때만 다시 만듦."""
+        if detail != self.detail:
+            self.detail = detail
+            self.setToolTip(self.tooltip_html())
+
+    def set_how(self, how):
+        """'재는 방법' 줄 바꾸기 (예: 외부 ping 대상이 1.1.1.1 로 바뀜)."""
+        self.how = how
+        self.setToolTip(self.tooltip_html())
+
     def tooltip_html(self):
         # 서식 있는 글(<p>)이어야 Qt 가 긴 설명을 줄바꿈해서 보여 준다
-        return f"<p style='margin: 2px; line-height: 140%'>{self.text}</p>"
+        html = f"<p style='margin: 2px; line-height: 140%'>{self.text}</p>"
+        if self.detail:
+            html += f"<p style='margin: 6px 2px 2px 2px; font-weight: 700'>{self.detail}</p>"
+        if self.how:
+            html += (f"<hr style='border: none; height: 1px; background: {theme.LINE}'/>"
+                     f"<p style='margin: 2px; color: {theme.MUTED}; font-size: 12px'>재는 방법: {self.how}</p>")
+        return html
 
     def enterEvent(self, e):
         self.set_kind("info", theme.MUTED)

@@ -7,7 +7,7 @@ from netdiag.ui import theme
 from netdiag.ui import viewmodel as VM
 from netdiag.ui.widgets.common import Card, Header, StarButton, StatusIcon, button, label, scroll_page
 
-COLS = ("기준 이름", "측정", "평소 공유기 / 외부 RTT", "Wi-Fi", "")     # 마지막 칸: 지우기(X)
+COLS = ("기준 이름", "측정 시각", "평소 공유기 / 외부 RTT", "Wi-Fi", "")     # 마지막 칸: 지우기(X)
 
 
 class HomeScreen(QWidget):
@@ -27,7 +27,7 @@ class HomeScreen(QWidget):
         lay.addWidget(area)
 
         self.header = Header("Wi-Fi 확인하는 중…")
-        self.count = self.header.add_right(label("저장된 기준 0개", "muted"))
+        self.count = self.header.add_right(label("기준점 0개", "muted"))
         col.addWidget(self.header)
 
         self.match_box = QWidget()
@@ -64,13 +64,13 @@ class HomeScreen(QWidget):
         r1.addStretch(1)
         c1.lay.addLayout(r1)
         c2 = Card(margins=(36, 32, 36, 32), spacing=14)
-        c2.lay.addWidget(label("새 기준 측정", "h2"))
+        c2.lay.addWidget(label("새 기준점 측정", "h2"))
         c2.lay.addWidget(label("새로운 장소에 왔거나, 같은 장소의 기준을 새로 만들고 싶을 때 써요. 이름은 자유롭게 정할 수 "
                                "있어요. 같은 이름으로 측정하면 측정이 끝난 뒤 이전 기록은 삭제되고 새 기준으로 바뀌어요 "
                                "(실험에 쓰인 기준은 바뀌지 않아요).", "muted", wrap=True))
         c2.lay.addStretch(1)
         r2 = QHBoxLayout()
-        self.base_btn = button(f"기준 측정   {T.clock(duration_sec)}", "secondary")
+        self.base_btn = button("새로 측정하기", "secondary")      # 측정은 다음 화면에서 시작 (시간 표시는 거기 버튼에)
         self.base_btn.setMinimumHeight(52)
         self.base_btn.clicked.connect(self.newBaseline)
         r2.addWidget(self.base_btn)
@@ -81,18 +81,21 @@ class HomeScreen(QWidget):
         col.addLayout(cards)
 
         table = Card(margins=(32, 26, 32, 26), spacing=10)
-        table.lay.addWidget(label("저장된 기준", "h2"))
+        table.lay.addWidget(label("저장된 기준점", "h2"))
         self.grid_box = QWidget()
         self.grid = QGridLayout(self.grid_box)
         self.grid.setContentsMargins(0, 6, 0, 0)
         self.grid.setHorizontalSpacing(0)
         self.grid.setVerticalSpacing(0)
         table.lay.addWidget(self.grid_box)
-        self.rows, self.expanded = [], False      # 기준이 많으면 최근 5개만 + '더 보기'
-        self.more = button("", "link")
-        self.more.clicked.connect(self._toggle_more)
-        self.more.hide()
-        table.lay.addWidget(self.more)
+        self.rows, self.page, self.pages = [], 1, 1   # 한 페이지 5개 (< 1 2 3 >)
+        self._full_h = 0                          # 꽉 찬 페이지의 표 높이 (마지막 페이지가 짧아도 버튼이 안 움직이게)
+        self.pager = QWidget()
+        self.pager_row = QHBoxLayout(self.pager)
+        self.pager_row.setContentsMargins(0, 8, 0, 0)
+        self.pager_row.setSpacing(6)
+        self.pager.hide()
+        table.lay.addWidget(self.pager)
         col.addWidget(table)
         self.recent = label("", "muted")
         col.addWidget(self.recent)
@@ -110,7 +113,7 @@ class HomeScreen(QWidget):
         self.diag_btn.setText("준비 중…" if busy else "진단 시작")
 
     def refresh(self, overview, match, info, wifi, recent):
-        self.count.setText(f"저장된 기준 {len(overview)}개")
+        self.count.setText(f"기준점 {len(overview)}개")
         self.header.subtitle.setText(f"Wi-Fi · {T.network_line(info, wifi)}" if info else "Wi-Fi 확인하는 중…")
         tone, text = VM.match_text(match, info) if info else ("none", "지금 연결된 Wi-Fi 를 확인하고 있어요…")
         bg, line, fg = {"ok": (theme.BLUE_SOFT, theme.BLUE_LINE, theme.TEXT),
@@ -157,20 +160,47 @@ class HomeScreen(QWidget):
                                f"어느 구간이 문제인지 알려드려요." if name else
                                "인터넷이 느리거나 끊긴다고 느껴질 때 눌러 주세요. <b>일반 기준값</b>과 비교해요 (정확도가 낮아요).")
 
-    def _toggle_more(self):
-        self.expanded = not self.expanded
+    def go_page(self, page):
+        self.page = page
         self._fill_table()
 
+    def _fill_pager(self):
+        """< 1 2 3 > (페이지가 하나면 숨김). 지금 페이지는 눌린 모양, 양 끝의 < > 는 비활성화."""
+        while self.pager_row.count():
+            it = self.pager_row.takeAt(0)
+            if it.widget():
+                it.widget().hide()
+                it.widget().deleteLater()
+        self.pager.setVisible(self.pages > 1)
+        if self.pages <= 1:
+            return
+        self.pager_row.addStretch(1)
+        self.page_btns = {}
+
+        def add(text, target, enabled=True, checked=False, tip=None):
+            b = button(text, "page")
+            b.setCheckable(True)
+            b.setChecked(checked)
+            b.setEnabled(enabled)
+            if tip:
+                b.setToolTip(tip)
+            b.clicked.connect(lambda _=False, t=target: self.go_page(t))
+            self.pager_row.addWidget(b)
+            return b
+
+        self.prev_btn = add("<", self.page - 1, self.page > 1, tip="이전 페이지")
+        for n in VM.page_buttons(self.page, self.pages):
+            self.page_btns[n] = add(str(n), n, checked=n == self.page)
+        self.next_btn = add(">", self.page + 1, self.page < self.pages, tip="다음 페이지")
+        self.pager_row.addStretch(1)
+
     def _fill_table(self):
-        rows, rest = VM.limit_rows(self.rows, expanded=self.expanded)
-        if rest:
-            self.more.setText(f"더 보기 ({rest}개)")
-        elif self.expanded and len(self.rows) > VM.HOME_ROWS:
-            self.more.setText("접기")
-        self.more.setVisible(len(self.rows) > VM.HOME_ROWS)
+        rows, self.page, self.pages = VM.page_rows(self.rows, self.page)
+        self._fill_pager()
         while self.grid.count():
             w = self.grid.takeAt(0).widget()
             if w:
+                w.hide()                         # 실제 삭제는 다음 이벤트 때라, 그 전에 화면에 남지 않게
                 w.deleteLater()
         for c, h in enumerate(COLS):
             hl = label(h, "muted")
@@ -193,7 +223,17 @@ class HomeScreen(QWidget):
         for c in range(len(COLS)):
             self.grid.setColumnStretch(c, (3, 3, 3, 2, 0)[c])
         if not rows:
-            self.grid.addWidget(label("저장된 기준이 없어요.", "muted"), 1, 0)
+            self.grid.addWidget(label("저장된 기준점이 없어요.", "muted"), 1, 0)
+        for r in range(self.grid.rowCount() + 1):
+            self.grid.setRowStretch(r, 0)
+        self.grid.setRowStretch(len(rows) + 1, 1)    # 줄이 적은 페이지는 위로 붙고 아래가 빔
+        if self.pages > 1:                            # 페이지가 여럿이면 표 높이를 꽉 찬 페이지에 맞춰 고정
+            if len(rows) == VM.HOME_ROWS:
+                self.grid_box.setMinimumHeight(0)
+                self._full_h = max(self._full_h, self.grid_box.sizeHint().height())
+            self.grid_box.setMinimumHeight(self._full_h)
+        else:
+            self.grid_box.setMinimumHeight(0)
 
     def _name_cell(self, row, name_html, bg):
         """표 맨 왼쪽: 즐겨찾기 별 + 기준 이름."""

@@ -2,6 +2,25 @@
 import datetime as dt
 
 LEVEL_KO = {"ok": "정상", "bad": "나쁨", "very_bad": "매우 나쁨", "unknown": "모름"}
+# 사용량 지표(내 기기 트래픽)는 많은 게 나쁜 게 아니라서 배지 글자를 따로 (판정 단계는 그대로: 3 / 10Mbps)
+USAGE_KO = {"bad": "많음", "very_bad": "매우 많음"}
+USAGE_METRICS = ("bg_mbps",)
+# 판정의 확신도(근거 지표의 개수·세기)를 화면에서는 무엇을 세는지 그대로. '정확도'는 실험에서 잰 '맞은 비율'이라 쓰지 않음
+CONFIDENCE_KO = {"높음": "근거 충분", "보통": "근거 보통", "낮음": "근거 적음"}
+
+
+def span(sec):
+    """측정 길이 '10분', '1분 30초', '30초' (버튼 글자. '10:00' 은 시각처럼 읽혀서 안 씀)."""
+    sec = int(round(sec or 0))
+    m, s = divmod(sec, 60)
+    if m and s:
+        return f"{m}분 {s}초"
+    return f"{m}분" if m else f"{s}초"
+
+
+def confidence(conf):
+    """판정 확신도('높음'·'보통'·'낮음') -> 화면 글자 ('근거 충분' 등). 없으면 ''."""
+    return CONFIDENCE_KO.get(conf, f"근거 {conf}") if conf else ""
 
 # 화면에 나오면 안 되는 개발 용어 (테스트에서 확인)
 DEV_TERMS = ("윈도우", "p90", "p10", "window", "rtt_p90", "median", "중앙값", "히스테리시스", "detail", "busy",
@@ -95,8 +114,8 @@ METRIC_VIEW = {
     "gw_jitter": {"title": "공유기 지터", "unit": "ms"},
     "gw_loss_pct": {"title": "공유기 손실률", "unit": "%"},
     "ext_loss_pct": {"title": "외부 손실률", "unit": "%"},
-    "bg_mbps": {"title": "내 배경 트래픽", "unit": "Mbps"},
-    "tcp_med": {"title": "TCP 연결 (보조)", "unit": "ms"},
+    "bg_mbps": {"title": "내 기기 트래픽", "unit": "Mbps"},     # 11-20: '배경'은 뜻이 안 와닿아서
+    "tcp_med": {"title": "TCP 연결", "unit": "ms"},            # 11-20: '(보조)'는 개발용 표시라 뺌 (대신 쓰인다는 건 ⓘ)
 }
 # 제목 옆 ⓘ 에 마우스를 올리면(또는 누르면) 보이는 설명: 무엇을 재는지 + 나빠지면 무슨 뜻인지 (네트워크를 모르는 사용자용)
 METRIC_HELP = {
@@ -119,3 +138,21 @@ METRIC_HELP = {
     "tcp_med": "웹사이트(google.com)에 실제로 접속하는 데 걸린 시간이에요. "
                "바깥 서버가 응답 확인 신호(ping)를 막는 곳에서는 이걸로 대신 판단해요.",
 }
+# ⓘ 설명 아래 흐린 글씨 '재는 방법' (예전 그래프 제목 아래 회색 줄 '노트북 ↔ 공유기 · 1초 간격' 을 여기로 옮김)
+# {target}: 외부 ping 대상 (8.8.8.8, 막히면 1.1.1.1 로 바뀜)
+METRIC_HOW = {
+    "gw_rtt_p90": "공유기에 1초마다 확인 신호(ping)를 보내요",
+    "ext_rtt_p90": "인터넷 바깥 서버({target})에 1초마다 확인 신호(ping)를 보내요",
+    "rssi_med": "5초마다 Wi-Fi 신호 세기(%)를 읽어 dBm 단위로 바꿔요",
+    "dns_med": "5초마다 이 PC 가 쓰는 주소 찾기 서버에 직접 물어봐요",
+    "gw_jitter": "공유기 확인 신호의 응답 시간이 앞뒤로 얼마나 다른지 최근 1분 동안 봐요",
+    "gw_loss_pct": "최근 1분 동안 공유기로 보낸 확인 신호 중 답이 없던 비율이에요",
+    "ext_loss_pct": "최근 1분 동안 인터넷 바깥 서버({target})로 보낸 확인 신호 중 답이 없던 비율이에요",
+    "bg_mbps": "1초마다 이 노트북이 주고받은 데이터 양을 재요",
+    "tcp_med": "5초마다 google.com 에 실제로 접속해 걸린 시간을 재요",
+}
+
+
+def metric_how(m, target="8.8.8.8"):
+    return METRIC_HOW[m].format(target=target or "8.8.8.8")
+

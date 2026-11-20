@@ -50,7 +50,7 @@ def test_own_traffic_segment_says_my_usage_not_broken():
     assert r.verdict == OWN_TRAFFIC
     segs = VM.segments(r.verdict, r.status)
     assert _labels(segs) == [("wifi", "정상"), ("gw", "내 사용량 많음"), ("ext", "앞 구간 영향"), ("dns", "정상")]
-    assert segs[1].tone == "busy" and all(s.label != "이상" for s in segs)
+    assert segs[1].tone == "warn" and all(s.label != "이상" for s in segs)     # 주의 모양 (고장 '이상'보다 약하게)
 
 
 @pytest.mark.parametrize("verdict, issue", [
@@ -91,7 +91,7 @@ def test_banner_kinds():
     r = _res(gw_rtt_p90=48, gw_loss_pct=7, gw_jitter=14)
     b = VM.banner(r, verdict_since=948, now=1000)
     assert (b.kind, b.title) == ("problem", CONGESTION)
-    assert b.sub == "확신도 높음 · 52초째 지속 · 신호는 평소와 같은데 공유기 구간 지표 3개가 평소 범위를 벗어났어요"
+    assert b.sub == "근거 충분 · 52초째 지속 · 신호는 평소와 같은데 공유기 구간 지표 3개가 평소 범위를 벗어났어요"
     assert VM.banner(_res(), 900, 1000).kind == "normal"
     weak = _res(rssi_med=-70)
     weak.raw.detail.update(rx_rate=360, rx_rate_base=1201)
@@ -118,8 +118,11 @@ def test_graph_header_and_cards_use_plain_words():
     assert VM.graph_header("rssi_med", r.stats, r.status, BASE)[3] == "최근 1분 · 평소 -52dBm"
     assert VM.graph_header("gw_rtt_p90", r.stats, r.status, BASE, window_sec=20)[3].startswith("최근 20초")
     cs = {c["key"]: c for c in VM.cards(_res(gw_loss_pct=6.7).stats, None, BASE, CFG)}
-    assert cs["gw_loss_pct"]["sub"] == "60개 중 4개 손실 · 평소 0.0%"
-    assert cs["bg_mbps"]["sub"] == "최근 1분 · 많음 기준 3Mbps"
+    assert cs["gw_loss_pct"]["sub"] == "평소 0.0%"                              # 짧게: 평소 비교 하나
+    assert cs["gw_loss_pct"]["detail"] == "지금: 최근 1분 동안 60개 중 4개 손실"   # 개수는 ⓘ 에
+    assert cs["ext_loss_pct"]["sub"] == "평소 0.0%"
+    assert cs["ext_loss_pct"]["detail"] == "평소보다 4%p 이상 많아지면 '나쁨'이에요"
+    assert cs["bg_mbps"]["sub"] == "많음 기준 3Mbps" and cs["bg_mbps"]["detail"] is None
     blocked = {c["key"]: c for c in VM.cards({}, {}, BASE, CFG, {"gw": False, "ext": False})}
     assert "막혀" in blocked["gw_jitter"]["sub"] and "TCP" in blocked["ext_loss_pct"]["sub"]
 
@@ -139,7 +142,7 @@ def test_baseline_rows_and_match_text():
     ov = [{"name": "도서관-오후-평일", "ssid": "LIB_WiFi", "duration_sec": 599, "measured_at": ts, "time_slot": "오후",
            "stats": BASE, "experiment_sessions": [15]}]
     [row] = VM.baseline_rows(ov, current_name="도서관-오후-평일")
-    assert row["measured"] == "11/15 오후 측정 · 10분" and row["usual"] == "3.0ms / 33ms" and row["current"]
+    assert row["measured"] == "11/15 오후 측정" and row["usual"] == "3.0ms / 33ms" and row["current"]
     assert row["locked"] is True
     info = NetworkInfo(ssid="LIB_WiFi")
     assert VM.match_text({"baseline": {"name": "도서관-오후-평일"}, "exact": True}, info)[1] == \
@@ -277,28 +280,50 @@ def test_problem_spans():
     assert ls.spans_x(now) == []
 
 
-def test_limit_rows_keeps_current():
-    rows = [{"name": f"b{i}", "current": i == 6} for i in range(8)]       # 최근 순, '현재 위치'는 7번째
-    shown, rest = VM.limit_rows(rows, 5)
-    assert [r["name"] for r in shown] == ["b0", "b1", "b2", "b3", "b6"] and rest == 3
-    shown, rest = VM.limit_rows(rows, 5, expanded=True)
-    assert len(shown) == 8 and rest == 0
-    shown, rest = VM.limit_rows(rows[:5], 5)                            # 5개 이하는 그대로
-    assert len(shown) == 5 and rest == 0
-    rows[6]["current"] = False
-    rows[1]["current"] = True                                           # 이미 위 5개 안이면 그대로
-    assert [r["name"] for r in VM.limit_rows(rows, 5)[0]] == ["b0", "b1", "b2", "b3", "b4"]
+def test_page_rows_and_buttons():
+    rows = [{"name": f"b{i}"} for i in range(12)]
+    assert VM.page_rows(rows, 1) == (rows[:5], 1, 3)
+    assert VM.page_rows(rows, 3) == (rows[10:], 3, 3)                   # 마지막 페이지는 짧음
+    assert VM.page_rows(rows, 9)[1:] == (3, 3)                          # 범위 밖은 당김
+    assert VM.page_rows(rows, 0)[1] == 1
+    assert VM.page_rows([], 1) == ([], 1, 1)
+    assert VM.page_rows(rows[:5], 2) == (rows[:5], 1, 1)                # 5개 이하는 한 페이지
+    assert VM.page_buttons(1, 3) == [1, 2, 3]
+    assert VM.page_buttons(5, 7) == [3, 4, 5, 6, 7]
+    assert VM.page_buttons(1, 9) == [1, 2, 3, 4, 5] and VM.page_buttons(9, 9) == [5, 6, 7, 8, 9]
+    assert VM.page_buttons(5, 9) == [3, 4, 5, 6, 7]
 
 
-def test_favorites_first_and_always_visible():
+def test_favorites_then_current_first():
     ov = [{"name": f"b{i}", "ssid": "Home" if i < 2 else "X", "favorite": i in (4, 6), "measured_at": 0,
            "time_slot": "오후", "stats": {}} for i in range(8)]                 # 최근 순
     rows = VM.baseline_rows(ov, current_name="b7")
-    assert [r["name"] for r in rows] == ["b4", "b6", "b0", "b1", "b2", "b3", "b5", "b7"]   # 즐겨찾기 먼저
-    shown, rest = VM.limit_rows(rows, 5)
-    assert [r["name"] for r in shown] == ["b4", "b6", "b0", "b1", "b7"] and rest == 3     # 즐겨찾기·현재 위치는 항상
-    many = [dict(r, favorite=True) for r in rows[:6]] + rows[6:]
-    shown, rest = VM.limit_rows(many, 5)
-    assert len(shown) == 7 and rest == 1                                  # 즐겨찾기 6 + 현재 위치: 5개를 넘어도 보임
+    assert [r["name"] for r in rows] == ["b4", "b6", "b7", "b0", "b1", "b2", "b3", "b5"]   # 즐겨찾기 → 현재 위치 → 나머지
+    assert [r["name"] for r in VM.page_rows(rows, 1)[0]] == ["b4", "b6", "b7", "b0", "b1"]
     choices = VM.baseline_choices(ov, auto_name="b0", ssid="Home")
     assert [n for _, n in choices] == ["b0", "b1", "b4", "b6", "b2", "b3", "b5", "b7"]   # 묶음(같은 Wi-Fi) 안에서만
+
+
+def test_usage_badge_says_much_not_bad():
+    """내 기기 트래픽은 많은 게 나쁜 게 아니라서 '많음'·'매우 많음' (판정 단계 그대로), 다른 지표는 그대로 '나쁨'."""
+    st = {"bg_mbps": {"level": "bad"}, "gw_rtt_p90": {"level": "bad"}}
+    assert VM.badge(st, "bg_mbps") == ("usage", "많음")
+    assert VM.badge({"bg_mbps": {"level": "very_bad"}}, "bg_mbps") == ("usage", "매우 많음")
+    assert VM.badge({"bg_mbps": {"level": "ok"}}, "bg_mbps") == ("ok", "정상")
+    assert VM.badge(st, "gw_rtt_p90") == ("bad", "나쁨")
+    cs = {c["key"]: c for c in VM.cards({}, {"bg_mbps": {"level": "very_bad"}}, {}, CFG)}
+    assert cs["bg_mbps"]["badge"] == ("usage", "매우 많음")
+
+
+def test_confidence_words():
+    """화면에서는 '확신도'(근거 지표 개수·세기)를 '근거 충분/보통/적음'으로. '정확도'(맞은 비율)와 헷갈리지 않게."""
+    assert [T.confidence(c) for c in ("높음", "보통", "낮음")] == ["근거 충분", "근거 보통", "근거 적음"]
+    assert T.confidence(None) == ""
+
+
+def test_name_hint_for_existing_names():
+    known = {"집 오후": False, "집-오후-주말": True}
+    assert VM.name_hint("새 장소 오후", known) is None and VM.name_hint("", known) is None
+    assert VM.name_hint("  집 오후 ", known) == ("replace", "같은 이름이 있어요. 측정이 끝나면 예전 기록이 바뀌어요")
+    assert VM.name_hint("집-오후-주말", known) == ("blocked", "실험에 쓰인 기준점이라 다른 이름을 써 주세요")
+    assert T.span(600) == "10분" and T.span(90) == "1분 30초" and T.span(30) == "30초"

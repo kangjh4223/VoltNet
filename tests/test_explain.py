@@ -29,7 +29,7 @@ def _fallback(res):
 
 
 def test_uncertain_single_metric_names_it():
-    res = _result(tcp_med=200, bg_mbps=17)               # TCP 만 나쁨, 트래픽은 근거에서 빠짐
+    res = _result(tcp_med=200, bg_mbps=0.5)              # TCP 만 나쁨 (v4 에서는 트래픽이 많으면 '내 트래픽 포화')
     assert res.raw.label == UNCERTAIN
     r = _fallback(res)
     assert r["fallback"] and not r["ok"]

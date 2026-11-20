@@ -7,6 +7,7 @@ from PySide6.QtWidgets import QComboBox, QGridLayout, QHBoxLayout, QVBoxLayout, 
 from netdiag.analysis.rules import NORMAL, WARMUP
 from netdiag.config import measured_label
 from netdiag.explain.fallback import fallback_text
+from netdiag.models import PingResult
 from netdiag.ui import text as T
 from netdiag.ui import theme
 from netdiag.ui import viewmodel as VM
@@ -22,7 +23,7 @@ DEFAULT_ITEM = "일반 기준값 (정확도 낮음)"
 GRAPHS = (("gw_rtt_p90", "rtt"), ("ext_rtt_p90", "rtt"), ("rssi_med", "signal"), ("dns_med", "dns"))
 CARDS = ("gw_jitter", "gw_loss_pct", "ext_loss_pct", "bg_mbps", "tcp_med")
 SPARK_FLOOR = {"gw_jitter": 5.0, "bg_mbps": 4.0, "tcp_med": 60.0}     # 작은 그래프 세로 범위 최소값 (평온할 때 납작하게)
-SMALL = "small"                     # 접힘 상태 이름: 숫자 카드의 작은 그래프 전체
+SMALL = "small"                     # 예전(11-18) 저장값: 숫자 카드 작은 그래프 전체 -> 읽을 때 카드 5개로 풀어 씀
 FOLD_KEY = "diagnosis/collapsed"    # QSettings: 접어 둔 그래프 (다음 실행에도 기억)
 
 
@@ -90,14 +91,9 @@ class DiagnosisScreen(QWidget):
         grid = QGridLayout()
         grid.setSpacing(18)
         H = T.METRIC_HELP
-        self.graphs = {
-            "gw_rtt_p90": MetricGraph("공유기 RTT", "노트북 ↔ 공유기 · 1초 간격", "rtt", "ms", help_text=H["gw_rtt_p90"]),
-            "ext_rtt_p90": MetricGraph("외부 RTT", "노트북 ↔ 8.8.8.8 · 1초 간격", "rtt", "ms", help_text=H["ext_rtt_p90"]),
-            "rssi_med": MetricGraph("Wi-Fi 신호 세기", "netsh 신호(%) → dBm 환산 · 5초 간격", "signal", "dBm",
-                                    help_text=H["rssi_med"]),
-            "dns_med": MetricGraph("DNS 응답 시간", "시스템 DNS 서버 직접 질의 · 5초 간격", "dns", "ms",
-                                   help_text=H["dns_med"]),
-        }
+        self.graphs = {m: MetricGraph(T.METRIC_VIEW[m]["title"], None, kind, T.METRIC_VIEW[m]["unit"],
+                                      help_text=H[m], how=T.metric_how(m))
+                       for m, kind in GRAPHS}           # 재는 방법은 제목 아래 회색 줄 대신 ⓘ 에
         for i, (m, _) in enumerate(GRAPHS):
             grid.addWidget(self.graphs[m], i // 2, i % 2, Qt.AlignTop)   # 한쪽만 접혀도 위로 붙게
             self.graphs[m].foldToggled.connect(lambda c, m=m: self._set_folded({m}, c))
@@ -108,14 +104,17 @@ class DiagnosisScreen(QWidget):
         self.cards = {}
         for m in CARDS:
             g = PingStrip() if m.endswith("loss_pct") else Sparkline(floor=SPARK_FLOOR[m])
-            self.cards[m] = MetricCard(T.METRIC_VIEW[m]["title"], g, T.METRIC_HELP[m])
-            crow.addWidget(self.cards[m], 1)
+            self.cards[m] = MetricCard(T.METRIC_VIEW[m]["title"], g, T.METRIC_HELP[m], T.metric_how(m))
+            crow.addWidget(self.cards[m], 1, Qt.AlignTop)          # 하나만 접혀도 위로 붙게
+            self.cards[m].foldToggled.connect(lambda c, m=m: self._set_folded({m}, c))
         col.addLayout(crow)
         self.refs = {}
         self.settings = settings
         self.folded = set()
-        saved = settings.value(FOLD_KEY, "") if settings is not None else ""
-        self._set_folded({k for k in str(saved or "").split(",") if k}, True, save=False)
+        saved = {k for k in str((settings.value(FOLD_KEY, "") if settings is not None else "") or "").split(",") if k}
+        if SMALL in saved:                       # 예전 저장값 (작은 그래프 전체)
+            saved = (saved - {SMALL}) | set(CARDS)
+        self._set_folded(saved, True, save=False)
 
 
         self.clock = QTimer(self)
@@ -140,7 +139,9 @@ class DiagnosisScreen(QWidget):
         self.combo.setCurrentIndex(idx if self.current_name else 0)
         self.combo.blockSignals(False)
         ext = (info or {}).get("ext_target") or "8.8.8.8"
-        self.graphs["ext_rtt_p90"].subtitle.setText(f"노트북 ↔ {ext} · 1초 간격")
+        for m in ("ext_rtt_p90", "ext_loss_pct"):           # 외부 ping 대상이 바뀌면 '재는 방법'도
+            w = self.graphs.get(m) or self.cards.get(m)
+            w.info.set_how(T.metric_how(m, ext))
         base = (info or {}).get("baseline_stats") or {}
         for m, _ in GRAPHS:
             self.graphs[m].set_baseline(base.get(m))
@@ -150,6 +151,7 @@ class DiagnosisScreen(QWidget):
         self.explain.btn_recheck.setEnabled(True)
         self.stop_btn.setEnabled(True)
         self.timeline.clear()
+        self.banner.chain.stop_pulses()          # 이전 진단의 ping 막대가 남지 않게
         self.timeline.add("진단 시작", f"기준: {self.current_name or '일반 기준값'}", ts=self.start_ts)
         self._render(None)
         self.clock.start(1000)
@@ -183,6 +185,9 @@ class DiagnosisScreen(QWidget):
         t, d = ev.type, ev.data
         if t == "tick":
             self.series.feed(d.get("items", []))
+            for x in d.get("items", []):          # 구간 그림의 ping 막대 (실제 ping 하나 = 막대 하나)
+                if isinstance(x, PingResult):
+                    self.banner.chain.add_ping(x.target, x.rtt_ms is not None)
             self._render_graphs()
         elif t == "window":
             self.result = d["result"]
@@ -197,7 +202,7 @@ class DiagnosisScreen(QWidget):
             if not (first and r.verdict == NORMAL):
                 self.series.mark(r.ts, VM.mark_label(r.verdict))
             self.series.verdict(r.ts, r.verdict)
-            sub = "첫 판정 (평소와 비교할 측정값을 모은 뒤)" if first else (f"확신도 {r.confidence}" if r.confidence else "")
+            sub = "첫 판정 (평소와 비교할 측정값을 모은 뒤)" if first else T.confidence(r.confidence)
             self.timeline.add(r.verdict, sub, problem=r.verdict != NORMAL, ts=r.ts)
             if r.verdict == NORMAL:
                 self.explain.set_text(fallback_text(NORMAL), False)
@@ -205,6 +210,7 @@ class DiagnosisScreen(QWidget):
             self.explain.set_text(d["text"], d.get("ok", False))
         elif t == "stopped":
             self.clock.stop()
+            self.banner.chain.stop_pulses()
             self.status.setText("진단 끝")
             self.status.setStyleSheet(f"color: {theme.MUTED}; font-weight: 700;")
 
@@ -255,9 +261,9 @@ class DiagnosisScreen(QWidget):
             s = self.series.s[m]
             xs, ys = s.xy(now)
             self.graphs[m].update_data(xs, ys, s.loss_x(now), marks, now, spans)
-        if SMALL in self.folded:
-            return
         for m in CARDS:
+            if m in self.folded:
+                continue
             g = self.cards[m].graph
             if m.endswith("loss_pct"):
                 g.set_data(self.series.pings["gw" if m.startswith("gw") else "ext"])
@@ -268,20 +274,22 @@ class DiagnosisScreen(QWidget):
 
     # ------------------------------------------------------------------ 그래프 접기
     def _set_folded(self, keys, collapsed, save=True):
-        """keys: 큰 그래프 지표 이름들 또는 SMALL(숫자 카드의 작은 그래프 전체)."""
-        keys = {k for k in keys if k in self.graphs or k == SMALL}
+        """keys: 큰 그래프·숫자 카드의 지표 이름들 (카드마다 따로 접힘)."""
+        keys = {k for k in keys if k in self.graphs or k in self.cards}
         self.folded = (self.folded | keys) if collapsed else (self.folded - keys)
         for m in keys & set(self.graphs):
             self.graphs[m].set_collapsed(collapsed)
-        if SMALL in keys:
-            for c in self.cards.values():
-                c.set_graph_visible(not collapsed)
-        self.fold_all.setText("그래프 모두 펴기" if self.folded >= set(self.graphs) | {SMALL} else "그래프 모두 접기")
+        for m in keys & set(self.cards):
+            self.cards[m].set_graph_visible(not collapsed)
+        self.fold_all.setText("그래프 모두 펴기" if self.folded >= self._all_folds() else "그래프 모두 접기")
         if save and self.settings is not None:
             self.settings.setValue(FOLD_KEY, ",".join(sorted(self.folded)))
         if not collapsed:
             self._render_graphs()                # 다시 펴면 지난 3분을 바로 그림
 
+    def _all_folds(self):
+        return set(self.graphs) | {m for m, c in self.cards.items() if c.graph is not None}
+
     def _toggle_all(self):
-        everything = set(self.graphs) | {SMALL}
+        everything = self._all_folds()
         self._set_folded(everything, not self.folded >= everything)

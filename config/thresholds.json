@@ -36,7 +36,9 @@
 
   "rules": {
     "disconnect_loss_pct": 80,
-    "internet_down_loss_pct": 80
+    "internet_down_loss_pct": 80,
+    "own_traffic_symptoms": "any",
+    "_comment": "config-v4 (2026-11-20): '내 트래픽 포화'의 두 번째 조건. any = 성능 지표(공유기 RTT·손실·지터, 외부 RTT·손실, DNS 응답·실패율, TCP) 하나라도 나쁨. rtt = 공유기 또는 외부 RTT 나쁨만 (v1~v3, 이 칸이 없으면 rtt)"
   },
 
   "default_baseline": {

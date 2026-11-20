@@ -6,7 +6,7 @@ import pytest
 from netdiag import cli
 from netdiag.baseline.service import compute_baseline
 from netdiag.config import (load_config, measured_label, normalize_name, place_from_name, slot_distance,
-                            suggest_name, time_slot)
+                            time_slot)
 from netdiag.engine import Engine
 from netdiag.models import NetworkInfo
 from netdiag.probes.sim import SimProbeSet, generate
@@ -38,7 +38,6 @@ def test_name_helpers():
     assert place_from_name("집-오후-주말") == "집"                       # 예전 이름
     assert place_from_name("카페 2층 오후 주말") == "카페 2층"
     assert place_from_name("저녁") == "저녁"                             # 이름이 시간대뿐이면 그대로
-    assert suggest_name("집", _ts(14)) == "집 오후" and suggest_name(None, _ts(20)) == "새 장소 저녁"
     assert slot_distance("오후", "오후") == 0 and slot_distance("오후", "저녁") == 1
     assert slot_distance("새벽", "저녁") == 1 and slot_distance("오전", "저녁") == 2   # 원으로 돎
     assert measured_label(_ts(14), "오후") == "11/15 오후 측정" and measured_label(None) == "측정 시각 모름"
@@ -97,16 +96,6 @@ def test_match_prefers_same_slot_then_nearest_then_recent():
     _baseline(st, "집 저녁 다시", slot="저녁", measured=_ts(19, d=14))
     assert eng.match_baseline(home, now=_ts(21))["baseline"]["name"] == "집 저녁 다시"   # 같은 시간대 여럿 → 최근
     assert eng.match_baseline(NetworkInfo(ssid="없음"))["baseline"] is None
-
-
-def test_suggest_name_uses_place_of_same_wifi():
-    st = Storage(":memory:")
-    eng = Engine(st, CFG, None)
-    assert eng.suggest_baseline_name(NetworkInfo(ssid="Home"), now=_ts(14)) == {"name": "새 장소 오후", "known": False}
-    _baseline(st, "집-오후-주말", measured=_ts(14, d=10))
-    _baseline(st, "우리집 저녁", measured=_ts(19, d=14))
-    assert eng.suggest_baseline_name(NetworkInfo(ssid="Home"), now=_ts(8)) == {"name": "우리집 오전", "known": True}
-    assert eng.suggest_baseline_name(None, now=_ts(8))["name"] == "새 장소 오전"
 
 
 def test_start_diagnosis_unknown_name_is_an_error():
