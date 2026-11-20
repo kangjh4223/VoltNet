@@ -78,7 +78,9 @@ class DiagnosisScreen(QWidget):
         legend.addWidget(label(f"<span style='color:{theme.BLUE}'>━</span> 현재 값 (1초) &nbsp;&nbsp; "
                                f"<span style='color:{theme.BAND}'>■</span> 평소 범위 &nbsp;&nbsp; "
                                f"<span style='color:{theme.FAINT}'>- - -</span> 평소 값 &nbsp;&nbsp; "
-                               f"<span style='color:{theme.ORANGE}'>┃</span> 패킷 손실 · 판정 변경 &nbsp;&nbsp; "
+                               # 손실은 그래프 맨 위 작은 네모 점, 판정 변경은 세로선이라 따로 (11-20: 묶여 있어 점이 뭔지 몰랐음)
+                               f"<span style='color:{theme.ORANGE}; font-size:9px'>■</span> 패킷 손실 (위쪽 점) &nbsp;&nbsp; "
+                               f"<span style='color:{theme.ORANGE}'>┃</span> 판정 변경 &nbsp;&nbsp; "
                                f"<span style='color:{theme.blend(theme.ORANGE, theme.BG, 0.45)}'>■</span> 문제 판정 구간", "muted", rich=True))
         legend.addStretch(1)
         self.fold_all = button("그래프 모두 접기", "link")
