@@ -301,6 +301,24 @@ def graph_top(ys, base_p90=None, floor=GRAPH_TOP_MIN):
     return math.ceil(top / 10 - 1e-9) * 10
 
 
+# 신호 세기(dBm) 그래프 범위. 11-20: -90~-30 고정은 위쪽 1/3 이 늘 비었음 (판정 신호값 = 신호%/2-100 이라 -50 이 최고).
+# 위쪽 = max(-45, 보이는 값 최대 + 3), 아래쪽 = min(평소 값 - 20, 보이는 값 최소 - 5) 를 5 단위로 (집 -52.5 -> -75~-45).
+# 기준이 없으면(기준 측정 중) 평소 값 대신 -65 -> -85~-45.
+SIGNAL_TOP = -45.0
+SIGNAL_SPAN = 20.0
+SIGNAL_REF = -65.0
+
+
+def signal_range(ys, base_median=None):
+    """신호 세기 그래프의 (아래, 위)."""
+    import math
+    vals = [v for v in ys if v is not None]
+    ref = base_median if base_median is not None else SIGNAL_REF
+    lo = min([ref - SIGNAL_SPAN] + [v - 5 for v in vals])
+    hi = max([SIGNAL_TOP] + [v + 3 for v in vals])
+    return math.floor(lo / 5 + 1e-9) * 5, math.ceil(hi / 5 - 1e-9) * 5
+
+
 HOME_ROWS = 5      # 시작 화면 '저장된 기준' 표의 한 페이지 줄 수
 PAGE_BUTTONS = 5   # 페이지 번호 버튼은 최대 이만큼 (지금 페이지가 가운데 오게 밀림)
 

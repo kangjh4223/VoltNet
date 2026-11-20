@@ -348,3 +348,12 @@ def test_graph_top_follows_baseline():
     assert VM.graph_top([300], 16) == 380                        # 크게 튀면 늘어남
     assert VM.graph_top([2, 4], None) == 20                      # 기준 없음 (기준 측정 중)
     assert VM.graph_top([None, 5], 4) == 20
+
+
+def test_signal_range_follows_baseline():
+    """신호 세기 그래프: 위 max(-45, 최대+3), 아래 min(평소-20, 최소-5), 5 단위 (11-20)."""
+    assert VM.signal_range([], None) == (-85, -45)                   # 기준 없음
+    assert VM.signal_range([-52, -53.5], -52.5) == (-75, -45)        # 집: '매우 나쁨' -75 가 아래 끝
+    assert VM.signal_range([-52, -76], -52.5) == (-85, -45)          # 멀어지면 아래로 늘어남
+    assert VM.signal_range([-34, -36], -35) == (-55, -30)            # 예전 RSSI 기준 (-50 보다 높음)
+    assert VM.signal_range([None, -55], -55) == (-75, -45)
