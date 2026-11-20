@@ -284,6 +284,23 @@ def baseline_rows(overview, current_name=None):
     return sorted(rows, key=lambda r: (not r["favorite"], not r["current"]))   # 안정 정렬: 묶음 안의 최근 순은 그대로
 
 
+# ---------------------------------------------------------------- 큰 그래프 세로축
+# 11-20: 예전엔 응답 시간 0~80ms·DNS 0~60ms 고정이라 평소 12ms 인 공유기 RTT 가 아래 1/4 에 눌려 보였다.
+# 위쪽 끝 = max(평소 범위 위쪽(p90) x 2.5, 보이는 값 최대 x 1.25, 최소값) 을 10 단위로 올림.
+# 평소 범위 띠와 같은 숫자(기준 p90)만 쓰고 판정 경계는 화면에서 다시 계산하지 않는다.
+GRAPH_TOP_BASE = 2.5
+GRAPH_TOP_DATA = 1.25
+GRAPH_TOP_MIN = 20.0
+
+
+def graph_top(ys, base_p90=None, floor=GRAPH_TOP_MIN):
+    """큰 그래프(응답 시간·DNS)의 세로축 위쪽 끝."""
+    import math
+    top = max([floor] + [v * GRAPH_TOP_DATA for v in ys if v is not None]
+              + ([base_p90 * GRAPH_TOP_BASE] if base_p90 else []))
+    return math.ceil(top / 10 - 1e-9) * 10
+
+
 HOME_ROWS = 5      # 시작 화면 '저장된 기준' 표의 한 페이지 줄 수
 PAGE_BUTTONS = 5   # 페이지 번호 버튼은 최대 이만큼 (지금 페이지가 가운데 오게 밀림)
 

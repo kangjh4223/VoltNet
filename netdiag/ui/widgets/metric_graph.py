@@ -9,11 +9,12 @@ from PySide6.QtGui import QColor, QFont, QFontMetricsF
 from PySide6.QtWidgets import QHBoxLayout
 
 from netdiag.ui import theme
+from netdiag.ui import viewmodel as VM
 from netdiag.ui.widgets.common import Badge, Card, FoldButton, InfoIcon, label
 
 pg.setConfigOptions(antialias=True, background=theme.CARD, foreground=theme.MUTED)
 TICKS = [[(-180, "-3분"), (-120, "-2분"), (-60, "-1분"), (0, "지금")]]
-Y_RANGE = {"rtt": (0, 80), "dns": (0, 60), "signal": (-90, -30)}
+SIGNAL_RANGE = (-90, -30)     # 신호 세기(dBm). 응답 시간·DNS 는 평소 값에 맞춰 늘고 줄음 (VM.graph_top)
 
 
 class MetricGraph(Card):
@@ -70,8 +71,7 @@ class MetricGraph(Card):
             a.setStyle(tickFont=QFont("", 9), hideOverlappingLabels=False)   # 양 끝 눈금(-3분, 지금)도 항상 표시
         pi.getAxis("bottom").setTicks(TICKS)
         pi.setXRange(-horizon - 4, 4, padding=0)       # 양 끝 눈금(-3분, 지금)이 보이게
-        lo, hi = Y_RANGE.get(kind, (0, 80))
-        pi.setYRange(lo, hi, padding=0)
+        pi.setYRange(*(SIGNAL_RANGE if kind == "signal" else (0, VM.graph_top([]))), padding=0)
 
         self.band = pg.LinearRegionItem(values=(0, 0), orientation="horizontal", movable=False,
                                         brush=pg.mkBrush(QColor(theme.BAND)), pen=pg.mkPen(None))
@@ -86,6 +86,7 @@ class MetricGraph(Card):
         self.span_items = []
         self.lay.addWidget(self.plot)
         self._base = None
+        self._ys = []
 
     def set_collapsed(self, collapsed):
         """그래프만 숨김 (측정값은 화면이 계속 모으므로 다시 펴면 지난 3분이 그대로 보인다)."""
@@ -111,6 +112,11 @@ class MetricGraph(Card):
             self.median.show()
         else:
             self.median.hide()
+        if self.kind != "signal":                 # 데이터가 오기 전에도 평소 범위 띠가 보이게
+            self.plot.getPlotItem().setYRange(0, VM.graph_top(self._ys, self._p90()), padding=0)
+
+    def _p90(self):
+        return (self._base or {}).get("p90")
 
     def update_data(self, xs, ys, loss_x=(), marks=(), now=None, spans=()):
         pi = self.plot.getPlotItem()
@@ -126,11 +132,11 @@ class MetricGraph(Card):
             pi.addItem(it)
             self.span_items.append(it)
         self.curve.setData(xs, ys)
-        lo, hi = Y_RANGE.get(self.kind, (0, 80))
+        self._ys = list(ys)
         if self.kind != "signal":
-            top = max([hi] + [v * 1.25 for v in ys] + [(self._base or {}).get("p90") or 0])
-            hi = top
+            lo, hi = 0, VM.graph_top(ys, self._p90())
         else:
+            lo, hi = SIGNAL_RANGE
             lo = min([lo] + [v - 5 for v in ys])
         pi.setYRange(lo, hi, padding=0)
         self.loss.setData([x for x in loss_x], [hi * 0.97 if self.kind != "signal" else hi - 2] * len(loss_x))

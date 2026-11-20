@@ -338,3 +338,13 @@ def test_isp_verdict_shown_as_internet_line():
     assert r.verdict == ISP and VM.banner(r, 900, 1000).title == "인터넷 회선 문제"
     line = VM.before_after({"verdict": ISP, "evidence": [], "stats": {}}, {"verdict": NORMAL, "evidence": [], "stats": {}})
     assert line.startswith("조치 전: 인터넷 회선 문제 → 조치 후: 정상")
+
+
+def test_graph_top_follows_baseline():
+    """큰 그래프 세로축: 평소 p90 x 2.5 / 값 최대 x 1.25 / 최소 20 중 큰 값, 10 단위 올림 (11-20)."""
+    assert VM.graph_top([]) == 20
+    assert VM.graph_top([3, 19, 8], 16) == 40                    # 집 공유기: 예전 0~80 -> 0~40
+    assert VM.graph_top([40, 88], 50) == 130                     # 외부: 값 최대 88 x 1.25 = 110 < 50 x 2.5 = 125 -> 130
+    assert VM.graph_top([300], 16) == 380                        # 크게 튀면 늘어남
+    assert VM.graph_top([2, 4], None) == 20                      # 기준 없음 (기준 측정 중)
+    assert VM.graph_top([None, 5], 4) == 20
