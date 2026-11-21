@@ -101,8 +101,8 @@ def signal_label(pct):
     return "양호" if pct >= _SIGNAL["good"] else "보통" if pct >= _SIGNAL["weak"] else "약함"
 
 
-def network_line(info, wifi=None):
-    """'LIB_WiFi · 2.4GHz · 채널 6 · 신호 양호'."""
+def network_line(info, wifi=None, line=None):
+    """'LIB_WiFi · 2.4GHz · 채널 6 · 신호 양호 · SK브로드밴드' (line = 회선 정보, 통신사를 알면 끝에)."""
     if not info or not info.ssid:
         return "Wi-Fi 연결을 확인하지 못했어요"
     parts = [info.ssid]
@@ -113,6 +113,8 @@ def network_line(info, wifi=None):
     sig = signal_label((wifi or {}).get("signal_pct"))
     if sig:
         parts.append(f"신호 {sig}")
+    if (line or {}).get("isp"):
+        parts.append(line["isp"])
     return " · ".join(parts)
 
 
