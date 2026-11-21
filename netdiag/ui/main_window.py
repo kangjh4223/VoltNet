@@ -16,7 +16,7 @@ class MainWindow(QMainWindow):
         self.engine = controller.engine
         self.setWindowTitle("기준 비교 네트워크 진단")
         self.resize(1360, 920)
-        self.net_info, self.wifi = None, None
+        self.net_info, self.wifi, self.line = None, None, None
         self._closing = False
         self._baseline_done = False
 
@@ -83,7 +83,7 @@ class MainWindow(QMainWindow):
     def _refresh_home(self, ov=None):
         ov = ov if ov is not None else self.engine.baseline_overview()
         match = self.engine.match_baseline(self.net_info) if self.net_info else None
-        self.home.refresh(ov, match, self.net_info, self.wifi, self.engine.recent_diagnosis())
+        self.home.refresh(ov, match, self.net_info, self.wifi, self.engine.recent_diagnosis(), line=self.line)
 
     def _busy(self, busy):
         self.first.set_busy(busy)
@@ -95,8 +95,9 @@ class MainWindow(QMainWindow):
         t, d = ev.type, ev.data
         if t == "network_info":
             if d.get("info") is not None and not d.get("from_session"):
-                self.net_info, self.wifi = d["info"], d.get("wifi")
-            line = T.network_line(d.get("info"), d.get("wifi")) if d.get("info") else "Wi-Fi 연결을 확인하지 못했어요"
+                self.net_info, self.wifi, self.line = d["info"], d.get("wifi"), d.get("line")
+            line = (T.network_line(d.get("info"), d.get("wifi"), d.get("line")) if d.get("info")
+                    else "Wi-Fi 연결을 확인하지 못했어요")
             self.first.set_network(line)
             if self.stack.currentWidget() is self.home:
                 self._refresh_home()

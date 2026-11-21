@@ -31,8 +31,9 @@ def weak_signal_text(detail):
             f"공유기에 더 가까이 가면 좋아져요.")
 
 
-def fallback_text(label, evidence=None, detail=None):
+def fallback_text(label, evidence=None, detail=None, isp=None):
     """기본 문구. evidence: build_payload 의 '근거 지표' 목록 [{항목, 평소, 현재, 단위, 상태}]. detail: 판정 상세.
+    isp: 통신사 이름 (lineinfo, 알면). '회선(통신사) 문제' 안내에서 어디에 문의할지 이름으로 알려 준다.
 
     '복합·불확실'은 상황이 매번 달라서 고정 문구로는 오해를 주므로, 실제로 나빠진 지표를 넣어 만든다.
     '정상'인데 신호만 약하면(detail.weak_signal) 경고 문구를 쓴다.
@@ -47,6 +48,9 @@ def fallback_text(label, evidence=None, detail=None):
                     f"잠시 후 다시 진단해 보세요.")
         return (f"여러 항목이 함께 나빠졌어요: {', '.join(items)}. 원인을 하나로 좁히기 어려우니 "
                 f"잠시 후 다시 진단해 보세요.")
+    if label == "회선(통신사) 문제" and isp:
+        return FALLBACK[label].replace("통신사 회선 문제일 수 있으니 통신사에 문의해 보세요",
+                                       f"{isp} 회선 문제일 수 있으니 {isp} 고객센터에 문의해 보세요")
     return FALLBACK.get(label, FALLBACK["복합·불확실"])
 
 

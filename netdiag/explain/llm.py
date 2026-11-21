@@ -41,8 +41,8 @@ SYSTEM_PROMPT = (
 )
 
 
-def build_payload(result, symptom=None, band=None, time_desc=None):
-    """WindowResult -> LLM 에 보낼 요약 (개인정보 없음)."""
+def build_payload(result, symptom=None, band=None, time_desc=None, isp=None):
+    """WindowResult -> LLM 에 보낼 요약 (개인정보 없음). isp: 통신사 이름만 (공인 IP 는 넣지 않음)."""
     table = []
     for m, s in result.status.items():
         if s.get("value") is None:
@@ -55,7 +55,8 @@ def build_payload(result, symptom=None, band=None, time_desc=None):
             "상태": LEVEL_KO.get(s.get("level"), s.get("level")),
         })
     return {
-        "상황": {k: v for k, v in {"대역": band, "시간대": time_desc, "증상": symptom}.items() if v},
+        "상황": {k: v for k, v in {"대역": band, "시간대": time_desc, "증상": symptom, "인터넷 회선": isp}.items()
+               if v},
         "비교표": table,
         "판정": result.raw.label,
         "확신도": result.raw.confidence,
@@ -115,7 +116,8 @@ class Explainer:
                 error = f"{type(e).__name__}: {e}"[:300]
         latency = int((time.perf_counter() - t0) * 1000)
         if not ok:
-            text = fallback_text(payload.get("판정"), payload.get("근거 지표"), payload.get("상세"))
+            text = fallback_text(payload.get("판정"), payload.get("근거 지표"), payload.get("상세"),
+                                 isp=(payload.get("상황") or {}).get("인터넷 회선"))
         return {"text": text, "ok": ok, "fallback": not ok, "latency_ms": latency,
                 "model": self.model if ok else None, "prompt_version": PROMPT_VERSION, "error": error}
 
