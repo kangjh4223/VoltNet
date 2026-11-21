@@ -44,18 +44,29 @@ def _row(ssid, bssid, connected=False):
     return {"ssid": ssid, "connected": connected, "best": {"bssid": bssid}, "bssids": [{"bssid": bssid, "band": "5"}]}
 
 
-def test_memo_drops_known_same_line_before_connecting():
+def test_memo_line_only_reorders_never_drops():
+    """회선은 바뀔 수 있어서(핫스팟 Wi-Fi 공유를 껐다 켬) 기억으로 빼지 않고 재는 순서만: 다른 회선 → 모름 → 같은 회선."""
     from netdiag.experimental.scan import router_key
     d = netmemo.load("없는 파일")
     cur = "LIDHOME"
     targets = [_row("home", "04:09:a5:0b:be:87", True), _row("hotspot", "1a:fb:03:13:ef:6a"),
-               _row("cafe", "22:22:33:44:55:66"), _row("new", "33:22:33:44:55:66")]
+               _row("new", "33:22:33:44:55:66"), _row("cafe", "22:22:33:44:55:66")]
     netmemo.remember_line(d, "hotspot", router_key("1a:fb:03:13:ef:6a"), cur, "SK브로드밴드", NOW - 3 * 86400)
     netmemo.remember_line(d, "cafe", router_key("22:22:33:44:55:66"), "LIDOTHER", "KT", NOW - 3600)
-    keep, out = xcli.memo_same_line_targets(targets, d, "Wi-Fi", cur_lid=cur, now=NOW)
-    assert [r["ssid"] for r in keep] == ["home", "cafe", "new"]             # 모르는 후보(new)는 남김
-    assert [(r["ssid"], w) for r, w in out] == [("hotspot", "같은 회선 (저장된 정보, 3일 전 확인)")]
-    assert xcli.memo_same_line_targets(targets, None, "Wi-Fi", cur_lid=cur) == (targets, [])   # --no-memo
+    order, hints = xcli.memo_line_order(targets, d, "Wi-Fi", cur_lid=cur, now=NOW)
+    assert [r["ssid"] for r in order] == ["home", "cafe", "new", "hotspot"]    # 모두 남고 순서만
+    assert hints["hotspot"] == "지난번엔 지금과 같은 회선이었어요 (SK브로드밴드, 3일 전) → 뒤에 재요"
+    assert hints["cafe"].startswith("지난번엔 지금과 다른 회선") and "new" not in hints
+    assert xcli.memo_line_order(targets, None, "Wi-Fi", cur_lid=cur) == (targets, {})   # --no-memo
+
+
+def test_line_changes_counted():
+    d = netmemo.load("없는 파일")
+    netmemo.remember_line(d, "hotspot", "r1", "LIDHOME", "SK브로드밴드", NOW)
+    netmemo.remember_line(d, "hotspot", "r1", "LIDHOME", "SK브로드밴드", NOW + 60)
+    netmemo.remember_line(d, "hotspot", "r1", "LIDLTE", "LG유플러스", NOW + 120)    # 휴대폰 Wi-Fi 끔
+    n = d["networks"][netmemo.key("hotspot", "r1")]
+    assert n["line_changes"] == 1 and n["isp"] == "LG유플러스"
 
 
 class _Args:

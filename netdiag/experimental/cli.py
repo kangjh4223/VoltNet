@@ -628,27 +628,31 @@ def mark_cause_exclusions(results, mode, cur_router, cur_band):
     return out
 
 
-def memo_same_line_targets(targets, memo, alias, cur_lid=None, now=None):
-    """회선 문제일 때: 저장된 회선이 지금과 같은 후보를 연결하기 전에 뺀다 (지금 연결은 남김).
-    cur_lid 를 안 주면 지금 내장의 공인 IP 를 물어 해시한다. 반환: (남길 후보, [(후보, 이유)])"""
+def memo_line_order(targets, memo, alias, cur_lid=None, now=None):
+    """회선 문제일 때 재는 순서만 정한다 (**빼지 않음**, 2026-11-21 사용자 결정): 지난번에 지금과 다른 회선이었던 후보 →
+    모르는 후보 → 지난번에 같은 회선이었던 후보. 같은 무리 안에서는 원래 순서(사전 점수). 지금 연결은 맨 앞 그대로.
+    빼지 않는 이유: 회선은 바뀔 수 있다 (핫스팟 Wi-Fi 공유를 껐다 켬, 예비 회선으로 넘어간 공유기). 기억만 보고 빼면 막상
+    필요할 때 유일한 탈출구를 재지도 않고, 재지 않으니 기억도 안 고쳐진다. 같은 회선 판단은 늘 실제 측정으로 한다.
+    cur_lid 를 안 주면 지금 내장의 공인 IP 를 물어 해시한다. 반환: (순서 바꾼 후보, {SSID: 참고 문구})"""
     from netdiag.experimental import netmemo
     if not memo:
-        return targets, []
+        return targets, {}
     if cur_lid is None:
         from netdiag import lineinfo
         from netdiag.experimental import probe_live as pl
         src = pl.ip_config(alias)[0]
         cur_lid = netmemo.line_id(memo["salt"], lineinfo.public_ip(src).get("ip") if src else None)
     if not cur_lid:
-        return targets, []
-    keep, out = [], []
-    for r in targets:
+        return targets, {}
+    hints, rank = {}, {}
+    for i, r in enumerate(targets):
         k = None if r.get("connected") else netmemo.known_line(memo, r["ssid"], _row_router(r), now)
-        if k and k[0] == cur_lid:
-            out.append((r, f"같은 회선 (저장된 정보, {netmemo.age_text(k[2])} 확인)"))
-        else:
-            keep.append(r)
-    return keep, out
+        if k:
+            same = k[0] == cur_lid
+            hints[r["ssid"]] = (f"지난번엔 지금과 {'같은' if same else '다른'} 회선이었어요 "
+                                f"({k[1] or '통신사 모름'}, {netmemo.age_text(k[2])})" + (" → 뒤에 재요" if same else ""))
+        rank[id(r)] = (0 if r.get("connected") else (3 if k and k[0] == cur_lid else 1 if k else 2), i)
+    return sorted(targets, key=lambda r: rank[id(r)]), hints
 
 
 def _cause_setup(args, alias):
@@ -696,11 +700,12 @@ def cmd_wifi_switch(args):
     w0 = pl.wifi_state(alias)
     cur_router, cur_band = router_key(w0.get("bssid")), _band(w0.get("band"))
     targets, dropped = cause_targets(targets, cz["mode"], cur_router, cur_band)
-    if cz["mode"] == cause.OTHER_LINE:
-        targets, more = memo_same_line_targets(targets, _memo(args), alias)
-        dropped += more
     for r, why in dropped:
         print(f"  (빼요) {r['ssid']}: {why}")
+    if cz["mode"] == cause.OTHER_LINE:
+        targets, hints = memo_line_order(targets, _memo(args), alias)
+        for ssid, h in hints.items():
+            print(f"  (참고) {ssid}: {h}")
     if not any(not r.get("connected") for r in targets):
         print("판정에 맞는 다른 후보가 없어서 그대로 둬요.")
         return
