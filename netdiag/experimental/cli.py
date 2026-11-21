@@ -1067,7 +1067,16 @@ def cmd_wifi_dual(args):
                         m = bridge_metric([c["metric"] for c in current_metrics(alias)])
                         done = m is not None and guard.set_metric(m)
                         switched = switched or done
-                        print(f"  → 새 연결을 예비({best['ssid']})로 보내요" if done else "  → 우선순위를 바꾸지 못했어요")
+                        routed = False
+                        t0 = time.time()
+                        while done and time.time() - t0 < 5:           # 실제로 기본 경로가 외장으로 넘어갔는지
+                            routed = pl.default_route() == meas
+                            if routed:
+                                break
+                            time.sleep(0.5)
+                        log["events"][-1]["routed"] = routed
+                        print(f"  → 새 연결을 예비({best['ssid']})로 보내요" if routed
+                              else "  → 우선순위는 바꿨는데 기본 경로가 안 넘어갔어요" if done else "  → 우선순위를 바꾸지 못했어요")
                         print("    (이미 열린 연결은 원래 쪽에 남아요. 진단 화면 숫자는 지금부터 섞여요: Wi-Fi·공유기는 내장, "
                               "인터넷 쪽은 예비)")
                     else:

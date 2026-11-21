@@ -87,6 +87,11 @@ while ((Get-Process -Id $ppid -ErrorAction SilentlyContinue) -and -not (Test-Pat
     $ok = $p.Count -eq 2 -and [int]::TryParse($p[0], [ref]$seq) -and [int]::TryParse($p[1], [ref]$v) -and $v -ge 1 -and $v -le 9999
     if ($ok) {
       Set-NetIPInterface -InterfaceAlias $alias -InterfaceMetric $v
+      # 기본 경로는 '경로 메트릭 + 인터페이스 메트릭' 합으로 정해진다. 외장 기본 경로에 경로 메트릭이 붙어 있으면
+      # (11/22 핫스팟: 500) 인터페이스 메트릭을 낮춰도 못 넘어가서, 외장 기본 경로의 경로 메트릭은 0 으로 둔다.
+      # 평소 값(내장 + 10 이상)으로 되돌려도 경로 0 + 인터페이스 값이라 외장이 계속 뒤에 있다. 경로는 연결이 바뀌면 새로 생김
+      Get-NetRoute -InterfaceAlias $alias -DestinationPrefix '0.0.0.0/0','::/0' -ErrorAction SilentlyContinue |
+        Where-Object { $_.RouteMetric -ne 0 } | Set-NetRoute -RouteMetric 0
       $now = @(Get-NetIPInterface -InterfaceAlias $alias | ForEach-Object { [int]$_.InterfaceMetric })
       $res = if ($now.Count -gt 0 -and -not ($now | Where-Object { $_ -ne $v })) { 'ok' } else { 'bad' }
       New-Item -ItemType File -Force (Join-Path $dir "set_${res}_$seq") | Out-Null } }
