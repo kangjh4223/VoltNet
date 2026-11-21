@@ -390,9 +390,9 @@ def _run_probes(alias, targets, cfg, args, t_start, created):
             rec["line"] = _line_of(ip, ref_ip, isp_cache)
             ln = rec["line"]
             if ln["isp"] or ln["same_as_current"] is not None:
-                same = {True: "지금과 같은 회선", False: "다른 회선", None: "같은 회선인지 모름"}[ln["same_as_current"]]
-                print(f"    회선: {ln['isp'] or '통신사 모름'} · {same}")
-        if m["internet"] and m.get("dl_mbps") is None and m.get("dl_error"):
+                line_txt = {True: "지금과 같은 회선", False: "다른 회선", None: "같은 회선인지 모름"}[ln["same_as_current"]]
+                print(f"    회선: {ln['isp'] or '통신사 모름'} · {line_txt}")
+        if m["internet"] and m.get("dl_mbps") is None and m.get("dl_error") and not args.no_download:
             print(f"    ※ {m['dl_error']}")
         if same:
             print(f"    ※ {same} 와 같은 공유기·대역이었어요")
