@@ -204,7 +204,11 @@ netdiag/
     theme.py / text.py 색(어두운 테마)·글꼴 / 화면 문구 (개발 용어 없음: '최근 1분', '보통 6ms 이하', '10분 측정 · 11/14 15:20')
     viewmodel.py       ★ Qt 없는 표시 로직 (테스트): 구간 4칸, 배너, 카드, 조치 전후 비교, 그래프 버퍼
     controller.py      Engine.events 를 0.2초마다 비워 Qt 신호로, 느린 명령은 백그라운드, 알림(toast)
-    main_window.py     화면 전환, 확인 대화상자, 측정 중 닫기(확인 → stop → stopped 기다린 뒤 닫기)
+    main_window.py     화면 전환, 확인 대화상자, 측정 중 닫기(확인 → stop → stopped 기다린 뒤 닫기).
+                       알림 영역 아이콘이 있으면 측정 중 X 는 창만 숨김(측정 계속), 끝내기는 아이콘 메뉴 '완전히 종료'
+    tray.py            알림 영역(날짜 옆 ^) 아이콘 (2026-11-22): 더블클릭=창 열기, 메뉴(창 열기/측정 멈추기/완전히 종료),
+                       마우스 올리면 '진단 중 · 정상', 창이 숨은 동안 판정 변화·기준 측정 끝을 Windows 알림. 판정엔 관여 안 함.
+                       --capture 실행과 알림 영역이 없는 환경에서는 만들지 않음 (예전처럼 닫기 = 측정 끝)
     screens/           first_run(①) home(②) baseline_run(기준 측정 중) diagnosis(③)
     widgets/           카드·배지·아이콘, 판정 배너, 구간 4칸, 그래프(pyqtgraph, 접기), 숫자 카드(+작은 그래프), 설명, 판정 기록
     capture.py         --capture: 정해진 흐름을 자동으로 돌리며 화면 저장 (docs/screenshots)

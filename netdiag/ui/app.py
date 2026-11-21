@@ -47,6 +47,10 @@ def run(engine, cfg, sim=False, baseline_sec=None, capture=None):
         from PySide6.QtCore import QSettings
         settings = QSettings("netdiag", "netdiag-ui")
     ctl, win = build(engine, cfg, sim, baseline_sec, settings)
+    if not capture:                          # 알림 영역 아이콘: 측정 중에 창을 닫아도 숨겨 두고 계속 측정
+        from netdiag.ui import tray
+        if tray.available():
+            win.attach_tray(tray.Tray(win, app.windowIcon()))
     win.show()
     flow = None
     if capture:
