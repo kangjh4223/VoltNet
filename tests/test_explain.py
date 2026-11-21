@@ -119,7 +119,7 @@ def test_isp_text_checks_other_devices_first():
     from netdiag.explain.llm import PROMPT_VERSION, SYSTEM_PROMPT
     t = fallback_text("회선(통신사) 문제")
     assert "같은 Wi-Fi 를 쓰는 다른 기기(TV, 휴대폰, 다른 컴퓨터)" in t
-    assert t.index("다른 기기") < t.index("통신사 회선 문제일 수 있어요")
+    assert t.index("다른 기기") < t.index("통신사 회선 문제일 수 있으니")
     assert "그런 기기가 없는데도 계속되면" in t
     assert "회선(통신사) 문제" in SYSTEM_PROMPT and "다른 기기" in SYSTEM_PROMPT and PROMPT_VERSION == "v1.4"
     assert "이 노트북 자신이 주고받는 양" in SYSTEM_PROMPT and "내 트래픽 포화" in SYSTEM_PROMPT
@@ -147,6 +147,7 @@ class _Resp(io.BytesIO):
 
 def _explainer(monkeypatch, handler):
     monkeypatch.setenv("ND_TEST_KEY", "test-key")
+    monkeypatch.setenv(L.ENABLE_ENV, "1")                              # LLM 은 따로 켜야 부름
     sent = {}
 
     def fake(req, timeout):
@@ -197,3 +198,23 @@ def test_event_llm_error_saved():
     eid = st.insert_event(sid, 0, "verdict_change")
     st.update_event_llm(eid, None, "v1.3", {}, "기본 문구", 5, False, True, error="HTTP 400 x")
     assert st.list_events(sid)[0]["llm_error"] == "HTTP 400 x"
+
+
+def test_llm_off_by_default_even_with_key(monkeypatch):
+    """설계 결정 1: API 키가 있어도 NETDIAG_USE_LLM=1 이 아니면 부르지 않고 기본 문구."""
+    monkeypatch.setenv("ND_TEST_KEY", "test-key")
+    monkeypatch.delenv(L.ENABLE_ENV, raising=False)
+    called = []
+    monkeypatch.setattr(L.urllib.request, "urlopen", lambda *a, **k: called.append(1))
+    out = Explainer(LLM_CFG).explain({"판정": "회선(통신사) 문제", "근거 지표": [], "상세": {}})
+    assert called == [] and out["fallback"] and not out["ok"] and "NETDIAG_USE_LLM" in out["error"]
+    assert out["text"] == fallback_text("회선(통신사) 문제", [], {})
+
+
+def test_fallback_texts_are_short():
+    """안내 문구는 2~3문장 (11-20: 길어서 줄임). 복합·불확실의 지표 목록 문구도."""
+    import re
+    for label, text in FALLBACK.items():
+        n = len([x for x in re.split(r"(?<=요)\.\s*", text) if x.strip()])
+        assert 2 <= n <= 3, (label, n)
+    assert len(fallback_text(UNCERTAIN, [{"항목": "TCP 연결", "평소": 46, "현재": 200, "단위": "ms"}]).split(". ")) == 2

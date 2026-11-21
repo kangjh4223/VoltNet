@@ -1,8 +1,9 @@
-"""구간 그림: 실제 네트워크 구조대로 [노트북] ── Wi-Fi ── [공유기] ── 인터넷 회선 ── [인터넷], 인터넷 옆에 주소 찾기(DNS).
+"""구간 그림: 실제 네트워크 구조대로 [노트북] ── Wi-Fi ── [공유기] ── 인터넷 회선 ── [인터넷].
 
 예전 4칸(Wi-Fi 신호 → 노트북↔공유기 → 공유기↔인터넷 → DNS)은 화살표 때문에 '신호를 지나 공유기에 닿고, 인터넷을 지나
 DNS 에 닿는' 순서처럼 읽혔다. 실제로는 길이 2개(노트북↔공유기, 공유기↔인터넷)이고, 신호는 첫 길의 상태, DNS 는 그 길 위에서
-쓰는 서비스다. 그래서 신호·응답을 첫 길 아래에 함께 두고, DNS 는 인터넷에 점선으로 매단 별도 칸으로 그린다.
+쓰는 서비스다. 그래서 신호·응답을 첫 길 아래에, 응답·주소 찾기(DNS)를 둘째 길 아래에 두 줄씩 둔다
+(11-20: DNS 를 인터넷 아이콘 밑에 점선으로 매달았더니 혼자 아래·오른쪽으로 삐져나와 보여서 옮김. DNS 질의도 인터넷 회선을 지난다).
 상태 4개(wifi, gw, ext, dns)의 계산은 그대로 viewmodel.segments (화면 배치만 다름).
 
 선 위 짧은 막대 = 실제 확인 신호(ping) 하나 (add_ping). 장식이 아니라 측정 결과에 묶여 있어서 끊기면 막대도 안 온다.
@@ -215,26 +216,6 @@ class Pill(QFrame):
         self.state.setText(text)
 
 
-class DashedDrop(QWidget):
-    """인터넷 아이콘에서 DNS 이름표로 내려오는 점선 (DNS 는 길 끝이 아니라 인터넷에서 쓰는 서비스)."""
-
-    def __init__(self):
-        super().__init__()
-        self.tone = "pending"
-        self.setFixedHeight(12)
-
-    def set_tone(self, tone):
-        self.tone = tone
-        self.update()
-
-    def paintEvent(self, _):
-        p = QPainter(self)
-        color, _ = line_style(self.tone)
-        p.setPen(QPen(QColor(color), 2, Qt.DotLine))
-        x = (ICON + 4) / 2                       # 인터넷 아이콘 가운데 (아이콘은 칸 왼쪽에 붙음)
-        p.drawLine(QPointF(x, 0), QPointF(x, self.height()))
-
-
 class SegmentChain(QWidget):
     """[노트북] ─ Wi-Fi ─ [공유기] ─ 인터넷 회선 ─ [인터넷] + 아래에 상태 이름표 4개."""
 
@@ -254,7 +235,7 @@ class SegmentChain(QWidget):
         g.addWidget(self.links["wifi"], 0, 1, Qt.AlignTop)
         g.addWidget(Place("router", "공유기"), 0, 2, Qt.AlignTop | Qt.AlignHCenter)
         g.addWidget(self.links["ext"], 0, 3, Qt.AlignTop)
-        g.addWidget(Place("internet", "인터넷"), 0, 4, Qt.AlignTop | Qt.AlignLeft)   # DNS 이름표가 넓어도 선에 붙게
+        g.addWidget(Place("internet", "인터넷"), 0, 4, Qt.AlignTop | Qt.AlignHCenter)
         self.boxes = {k: Pill(t) for k, t in PILL_PREFIX.items()}
         first = QVBoxLayout()                    # 첫 길(Wi-Fi) 아래: 신호 + 응답
         first.setSpacing(6)
@@ -262,18 +243,12 @@ class SegmentChain(QWidget):
         first.addWidget(self.boxes["gw"])
         first.addStretch(1)
         g.addLayout(first, 1, 1)
-        second = QVBoxLayout()                   # 둘째 길(인터넷 회선) 아래: 응답
+        second = QVBoxLayout()                   # 둘째 길(인터넷 회선) 아래: 응답 + 주소 찾기(DNS)
+        second.setSpacing(6)
         second.addWidget(self.boxes["ext"])
+        second.addWidget(self.boxes["dns"])
         second.addStretch(1)
         g.addLayout(second, 1, 3)
-        self.drop = DashedDrop()                 # 인터넷 → DNS 점선
-        dns = QVBoxLayout()
-        dns.setSpacing(0)
-        dns.setContentsMargins(0, 0, 0, 0)
-        dns.addWidget(self.drop)
-        dns.addWidget(self.boxes["dns"], 0, Qt.AlignLeft)
-        dns.addStretch(1)
-        g.addLayout(dns, 1, 4)
         g.setRowMinimumHeight(1, 0)
         g.setColumnStretch(1, 1)
         g.setColumnStretch(3, 1)
@@ -313,4 +288,3 @@ class SegmentChain(QWidget):
             b.set(s.label if s else "확인 중", s.tone if s else "pending")
         self.links["wifi"].set_tone(worst(self.boxes["wifi"].tone, self.boxes["gw"].tone))
         self.links["ext"].set_tone(self.boxes["ext"].tone)
-        self.drop.set_tone(self.boxes["dns"].tone)

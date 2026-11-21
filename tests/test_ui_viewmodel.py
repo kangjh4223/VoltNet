@@ -327,3 +327,33 @@ def test_name_hint_for_existing_names():
     assert VM.name_hint("  집 오후 ", known) == ("replace", "같은 이름이 있어요. 측정이 끝나면 예전 기록이 바뀌어요")
     assert VM.name_hint("집-오후-주말", known) == ("blocked", "실험에 쓰인 기준점이라 다른 이름을 써 주세요")
     assert T.span(600) == "10분" and T.span(90) == "1분 30초" and T.span(30) == "30초"
+
+
+def test_isp_verdict_shown_as_internet_line():
+    """'회선(통신사) 문제'는 화면에서 '인터넷 회선 문제' (통신사 탓으로 단정하지 않게). 판정 이름 자체는 그대로."""
+    assert ISP == "회선(통신사) 문제" and T.verdict_name(ISP) == "인터넷 회선 문제"
+    assert T.verdict_name(CONGESTION) == CONGESTION and T.verdict_name(None) is None
+    assert VM.mark_label(ISP) == "인터넷 회선 문제 감지"
+    r = _res(ext_loss_pct=15)
+    assert r.verdict == ISP and VM.banner(r, 900, 1000).title == "인터넷 회선 문제"
+    line = VM.before_after({"verdict": ISP, "evidence": [], "stats": {}}, {"verdict": NORMAL, "evidence": [], "stats": {}})
+    assert line.startswith("조치 전: 인터넷 회선 문제 → 조치 후: 정상")
+
+
+def test_graph_top_follows_baseline():
+    """큰 그래프 세로축: 평소 p90 x 2.5 / 값 최대 x 1.25 / 최소 20 중 큰 값, 10 단위 올림 (11-20)."""
+    assert VM.graph_top([]) == 20
+    assert VM.graph_top([3, 19, 8], 16) == 40                    # 집 공유기: 예전 0~80 -> 0~40
+    assert VM.graph_top([40, 88], 50) == 130                     # 외부: 값 최대 88 x 1.25 = 110 < 50 x 2.5 = 125 -> 130
+    assert VM.graph_top([300], 16) == 380                        # 크게 튀면 늘어남
+    assert VM.graph_top([2, 4], None) == 20                      # 기준 없음 (기준 측정 중)
+    assert VM.graph_top([None, 5], 4) == 20
+
+
+def test_signal_range_follows_baseline():
+    """신호 세기 그래프: 위 max(-45, 최대+3), 아래 min(평소-20, 최소-5), 5 단위 (11-20)."""
+    assert VM.signal_range([], None) == (-85, -45)                   # 기준 없음
+    assert VM.signal_range([-52, -53.5], -52.5) == (-75, -45)        # 집: '매우 나쁨' -75 가 아래 끝
+    assert VM.signal_range([-52, -76], -52.5) == (-85, -45)          # 멀어지면 아래로 늘어남
+    assert VM.signal_range([-34, -36], -35) == (-55, -30)            # 예전 RSSI 기준 (-50 보다 높음)
+    assert VM.signal_range([None, -55], -55) == (-75, -45)

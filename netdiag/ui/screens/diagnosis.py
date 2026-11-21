@@ -31,7 +31,6 @@ class DiagnosisScreen(QWidget):
     stopRequested = Signal()
     recheckRequested = Signal(object)          # 조치 전 판정 요약
     baselineChangeRequested = Signal(str)
-    discomfort = Signal()
     simScenario = Signal(str)
 
     def __init__(self, cfg, sim_scenarios=None, settings=None):
@@ -69,7 +68,6 @@ class DiagnosisScreen(QWidget):
         brow = QHBoxLayout()
         brow.setSpacing(18)
         self.explain = ExplanationPanel()
-        self.explain.discomfort.connect(self.discomfort)
         self.explain.recheck.connect(lambda: self.recheckRequested.emit(VM.snapshot(self.result)))
         self.timeline = Timeline()
         brow.addWidget(self.explain, 7)
@@ -80,7 +78,9 @@ class DiagnosisScreen(QWidget):
         legend.addWidget(label(f"<span style='color:{theme.BLUE}'>━</span> 현재 값 (1초) &nbsp;&nbsp; "
                                f"<span style='color:{theme.BAND}'>■</span> 평소 범위 &nbsp;&nbsp; "
                                f"<span style='color:{theme.FAINT}'>- - -</span> 평소 값 &nbsp;&nbsp; "
-                               f"<span style='color:{theme.ORANGE}'>┃</span> 패킷 손실 · 판정 변경 &nbsp;&nbsp; "
+                               # 손실은 그래프 맨 위 작은 네모 점, 판정 변경은 세로선이라 따로 (11-20: 묶여 있어 점이 뭔지 몰랐음)
+                               f"<span style='color:{theme.ORANGE}; font-size:9px'>■</span> 패킷 손실 (위쪽 점) &nbsp;&nbsp; "
+                               f"<span style='color:{theme.ORANGE}'>┃</span> 판정 변경 &nbsp;&nbsp; "
                                f"<span style='color:{theme.blend(theme.ORANGE, theme.BG, 0.45)}'>■</span> 문제 판정 구간", "muted", rich=True))
         legend.addStretch(1)
         self.fold_all = button("그래프 모두 접기", "link")
@@ -203,7 +203,7 @@ class DiagnosisScreen(QWidget):
                 self.series.mark(r.ts, VM.mark_label(r.verdict))
             self.series.verdict(r.ts, r.verdict)
             sub = "첫 판정 (평소와 비교할 측정값을 모은 뒤)" if first else T.confidence(r.confidence)
-            self.timeline.add(r.verdict, sub, problem=r.verdict != NORMAL, ts=r.ts)
+            self.timeline.add(T.verdict_name(r.verdict), sub, problem=r.verdict != NORMAL, ts=r.ts)
             if r.verdict == NORMAL:
                 self.explain.set_text(fallback_text(NORMAL), False)
         elif t == "explanation":
@@ -233,6 +233,7 @@ class DiagnosisScreen(QWidget):
                            pending=r.raw.label if r else None)
         self.banner.set_banner(b, segs)
         warm = r is None or r.verdict == WARMUP
+        self.explain.set_recheck_visible(not warm and r.verdict != NORMAL)     # 고칠 게 있을 때만
         base = info.get("baseline_stats") or {}
         for m, _ in GRAPHS:
             value, unit, badge, sub = VM.graph_header(m, r.stats if r else {}, r.status if r else {}, base, self.window_sec)
@@ -247,7 +248,7 @@ class DiagnosisScreen(QWidget):
         if r is None or r.verdict == WARMUP:
             return None
         for ts, title, _, _ in self.timeline.entries:
-            if title == r.verdict:
+            if title == T.verdict_name(r.verdict):
                 return ts
         return None
 

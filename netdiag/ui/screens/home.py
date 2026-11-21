@@ -66,8 +66,10 @@ class HomeScreen(QWidget):
         c2 = Card(margins=(36, 32, 36, 32), spacing=14)
         c2.lay.addWidget(label("새 기준점 측정", "h2"))
         c2.lay.addWidget(label("새로운 장소에 왔거나, 같은 장소의 기준을 새로 만들고 싶을 때 써요. 이름은 자유롭게 정할 수 "
-                               "있어요. 같은 이름으로 측정하면 측정이 끝난 뒤 이전 기록은 삭제되고 새 기준으로 바뀌어요 "
-                               "(실험에 쓰인 기준은 바뀌지 않아요).", "muted", wrap=True))
+                               "있어요. 같은 이름으로 측정하면 측정이 끝난 뒤 이전 기록은 삭제되고 새 기준으로 바뀌어요.",
+                               "muted", wrap=True))
+        # 11-20: '(실험에 쓰인 기준은 바뀌지 않아요)' 삭제 — 일반 사용자에겐 개발용 말. 막는 기능은 그대로이고
+        # 그런 이름을 쓰면 측정 화면의 이름 칸 아래 안내가 알려 줌 (VM.name_hint)
         c2.lay.addStretch(1)
         r2 = QHBoxLayout()
         self.base_btn = button("새로 측정하기", "secondary")      # 측정은 다음 화면에서 시작 (시간 표시는 거기 버튼에)
@@ -136,7 +138,7 @@ class HomeScreen(QWidget):
         self._fill_table()
         if recent:
             self.recent.setText(f"최근 진단: {T.stamp(recent['started_at'])} · {recent['place'] or '-'} · "
-                                f"{recent['verdict'] or '판정 없음'}")
+                                f"{T.verdict_name(recent['verdict']) or '판정 없음'}")
         else:
             self.recent.setText("")
 

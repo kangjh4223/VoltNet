@@ -71,7 +71,7 @@ class FirstRunScreen(QWidget):
         self.title = label("먼저 이 장소의 ‘평소 상태’를\n등록해 주세요", "h1")
         card.lay.addWidget(self.title)
         card.lay.addWidget(label("10분 동안 네트워크를 측정해서 평소 상태를 저장해요. 나중에 인터넷이 느리다고 느낄 때 "
-                                 "이 기준과 비교해서 <b>어느 구간이 문제인지</b> 알려드려요.", "muted", wrap=True, rich=True))
+                                 "이 기준점과 비교해서 <b>어느 구간이 문제인지</b> 알려드려요.", "muted", wrap=True, rich=True))
         net = QWidget()
         net.setObjectName("netbox")
         net.setStyleSheet(f"#netbox {{ background: {theme.GREY_SOFT}; border-radius: 12px; }}")
@@ -133,8 +133,11 @@ class FirstRunScreen(QWidget):
             w.setVisible(first)
         self.back_btn.setVisible(not first)
         self.skip.setVisible(first)
-        self.header.subtitle.setText("처음 오셨네요" if first else "새 기준점 측정")
-        self.title.setText("먼저 이 장소의 ‘평소 상태’를\n등록해 주세요" if first else "이 장소의 ‘평소 상태’를\n새로 등록해요")
+        # 시작 화면에서 들어오면 제목 = 시작 화면 카드 이름 '새 기준점 측정' (11-20). 머리글 작은 글씨는 같은 말이라 숨김.
+        # 처음 실행은 '기준점'을 아직 모르니 뜻으로 풀어 쓴 제목 그대로
+        self.header.subtitle.setText("처음 오셨네요" if first else "")
+        self.header.subtitle.setVisible(first)
+        self.title.setText("먼저 이 장소의 ‘평소 상태’를\n등록해 주세요" if first else "새 기준점 측정")
         self.count.setText(f"기준점 {count}개")
 
     def set_network(self, line):

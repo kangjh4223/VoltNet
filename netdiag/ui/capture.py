@@ -1,7 +1,7 @@
 """화면 흐름 자동 확인 + 캡처 (python -m netdiag ui --sim --capture docs/screenshots).
 
 첫 실행 → 기준 측정 → 시작 화면 → 진단(판정 중 → 정상 → 혼잡 → 내 사용량 많음) → 조치 후 다시 확인 →
-지금 불편해요 알림 → 닫기 확인까지 실제 Engine 으로 돌리면서 화면을 PNG 로 저장한다.
+닫기 확인까지 실제 Engine 으로 돌리면서 화면을 PNG 로 저장한다.
 '정상 + 신호 경고'는 시뮬레이션 상황에 없어서, 실제 판정 함수로 만든 결과를 화면에 넣어 그린 미리보기다 (파일 이름에 preview).
 """
 import os
@@ -109,9 +109,6 @@ class CaptureFlow(QObject):
                                 and w.diag.explain.compare.text() != ""), 200
         yield self.sleep(3)
         self.shot("10_diagnosis_after_recheck", w.diag)
-        w.diag.explain.btn_mark.click()
-        yield self.sleep(0.5)
-        self.shot("11_toast_marked")
         self.preview_weak_signal()
         self.shot("12_preview_normal_weak_signal", w.diag)
         QTimer.singleShot(0, w.close)

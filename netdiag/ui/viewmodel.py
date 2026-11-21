@@ -94,7 +94,7 @@ def segments(verdict, status, detail=None, evidence=None, pending=None):
 
 
 MARK_LABEL = {CONGESTION: "혼잡 감지", WEAK_SIGNAL: "신호 약함 감지", OWN_TRAFFIC: "내 사용량 많음",
-              DISCONNECTED: "연결 끊김 감지", ISP: "인터넷 구간 문제 감지", DNS: "DNS 문제 감지",
+              DISCONNECTED: "연결 끊김 감지", ISP: "인터넷 회선 문제 감지", DNS: "DNS 문제 감지",
               UNCERTAIN: "확인 필요", NORMAL: "정상 복귀"}
 
 
@@ -167,7 +167,7 @@ def banner(result, verdict_since=None, now=None, elapsed=None, warmup_sec=60):
     conf = result.confidence          # 원판정이 확정 판정과 다르면 None (다른 판정의 확신도를 보여 주지 않게)
     evidence = result.raw.evidence if result.raw.label == v else []
     parts = [T.confidence(conf), f"{dur} 지속" if dur else "", reason_sentence(v, evidence, detail)]
-    return Banner("uncertain" if v == UNCERTAIN else "problem", v, " · ".join(p for p in parts if p))
+    return Banner("uncertain" if v == UNCERTAIN else "problem", T.verdict_name(v), " · ".join(p for p in parts if p))
 
 
 # ---------------------------------------------------------------- 그래프 머리말, 숫자 카드
@@ -257,7 +257,7 @@ def before_after(before, after):
     """'조치 전: Wi-Fi 혼잡·간섭 → 조치 후: 정상 (공유기 RTT 48ms → 13ms)'."""
     if not before or not after:
         return None
-    line = f"조치 전: {before['verdict']} → 조치 후: {after['verdict']}"
+    line = f"조치 전: {T.verdict_name(before['verdict'])} → 조치 후: {T.verdict_name(after['verdict'])}"
     keys = [m for m in before.get("evidence", []) if m != "bg_mbps" and m in T.METRIC_VIEW] or \
            [m for m in before.get("evidence", []) if m in T.METRIC_VIEW]
     if keys:
@@ -282,6 +282,41 @@ def baseline_rows(overview, current_name=None):
                      "usual": f"{T.with_unit(gw, 'ms')} / {T.with_unit(ext, 'ms')}",
                      "wifi": b.get("ssid") or "-"})
     return sorted(rows, key=lambda r: (not r["favorite"], not r["current"]))   # 안정 정렬: 묶음 안의 최근 순은 그대로
+
+
+# ---------------------------------------------------------------- 큰 그래프 세로축
+# 11-20: 예전엔 응답 시간 0~80ms·DNS 0~60ms 고정이라 평소 12ms 인 공유기 RTT 가 아래 1/4 에 눌려 보였다.
+# 위쪽 끝 = max(평소 범위 위쪽(p90) x 2.5, 보이는 값 최대 x 1.25, 최소값) 을 10 단위로 올림.
+# 평소 범위 띠와 같은 숫자(기준 p90)만 쓰고 판정 경계는 화면에서 다시 계산하지 않는다.
+GRAPH_TOP_BASE = 2.5
+GRAPH_TOP_DATA = 1.25
+GRAPH_TOP_MIN = 20.0
+
+
+def graph_top(ys, base_p90=None, floor=GRAPH_TOP_MIN):
+    """큰 그래프(응답 시간·DNS)의 세로축 위쪽 끝."""
+    import math
+    top = max([floor] + [v * GRAPH_TOP_DATA for v in ys if v is not None]
+              + ([base_p90 * GRAPH_TOP_BASE] if base_p90 else []))
+    return math.ceil(top / 10 - 1e-9) * 10
+
+
+# 신호 세기(dBm) 그래프 범위. 11-20: -90~-30 고정은 위쪽 1/3 이 늘 비었음 (판정 신호값 = 신호%/2-100 이라 -50 이 최고).
+# 위쪽 = max(-45, 보이는 값 최대 + 3), 아래쪽 = min(평소 값 - 20, 보이는 값 최소 - 5) 를 5 단위로 (집 -52.5 -> -75~-45).
+# 기준이 없으면(기준 측정 중) 평소 값 대신 -65 -> -85~-45.
+SIGNAL_TOP = -45.0
+SIGNAL_SPAN = 20.0
+SIGNAL_REF = -65.0
+
+
+def signal_range(ys, base_median=None):
+    """신호 세기 그래프의 (아래, 위)."""
+    import math
+    vals = [v for v in ys if v is not None]
+    ref = base_median if base_median is not None else SIGNAL_REF
+    lo = min([ref - SIGNAL_SPAN] + [v - 5 for v in vals])
+    hi = max([SIGNAL_TOP] + [v + 3 for v in vals])
+    return math.floor(lo / 5 + 1e-9) * 5, math.ceil(hi / 5 - 1e-9) * 5
 
 
 HOME_ROWS = 5      # 시작 화면 '저장된 기준' 표의 한 페이지 줄 수

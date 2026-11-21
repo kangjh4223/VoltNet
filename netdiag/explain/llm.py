@@ -4,6 +4,8 @@
   - 판정은 규칙이 이미 끝냈다. LLM 은 '왜 그런지, 무엇을 하면 되는지'만 설명한다.
   - 원본 데이터가 아니라 요약된 비교표만 보낸다. SSID, BSSID, IP 는 보내지 않는다.
   - 실패하면 기본 문구(fallback)를 쓴다. LLM 이 없어도 프로그램은 동작해야 한다.
+  - **기본은 꺼짐** (설계 결정 1, 11-18: LLM API 는 쓰지 않음). API 키가 환경변수에 있어도, 환경변수
+    NETDIAG_USE_LLM=1 을 따로 켜야만 부른다. (11-20: 개발 PC 사용자 환경변수에 키가 있어서 결정과 달리 LLM 설명이 나가고 있었음)
 """
 import json
 import os
@@ -16,6 +18,7 @@ from netdiag.analysis.rules import METRIC_KO, METRIC_UNIT
 from netdiag.analysis.status import LEVEL_KO
 from netdiag.explain.fallback import fallback_text
 
+ENABLE_ENV = "NETDIAG_USE_LLM"   # 이 환경변수가 '1' 일 때만 LLM 을 부름 (기본 꺼짐)
 PROMPT_VERSION = "v1.4"     # v1.1: payload 에 "근거 지표" 추가 / v1.2: 정상 + 신호 약함(상세 weak_signal, 링크 속도) 안내
                             # v1.3: 회선(통신사) 문제일 때 다른 기기 가능성 먼저
                             # v1.4: 배경 트래픽 = 이 노트북 자신의 사용량 (내 트래픽 포화를 다른 기기·통신사 탓으로 설명하던 것),
@@ -87,6 +90,7 @@ class Explainer:
         self.timeout = c.get("timeout_sec", 10)
         self.key_env = c.get("api_key_env", "ANTHROPIC_API_KEY")
         self.api_key = os.environ.get(self.key_env)
+        self.enabled = os.environ.get(ENABLE_ENV) == "1"        # 설계 결정 1: 따로 켜지 않으면 안 부름
 
     def explain(self, payload):
         """-> dict(text, ok, fallback, latency_ms, model, prompt_version, error)
@@ -95,7 +99,9 @@ class Explainer:
         """
         t0 = time.perf_counter()
         text, ok, error = None, False, None
-        if self.provider != "anthropic":
+        if not self.enabled:
+            error = f"LLM 사용 안 함 (설계 결정 1, 켜려면 {ENABLE_ENV}=1)"
+        elif self.provider != "anthropic":
             error = f"LLM 사용 안 함 (provider={self.provider})"
         elif not self.api_key:
             error = f"API 키 없음 (환경변수 {self.key_env})"

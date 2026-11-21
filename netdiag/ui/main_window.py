@@ -47,7 +47,6 @@ class MainWindow(QMainWindow):
         self.diag.stopRequested.connect(self._stop_diagnosis)
         self.diag.recheckRequested.connect(self._recheck)
         self.diag.baselineChangeRequested.connect(self._change_baseline)
-        self.diag.discomfort.connect(self.ctl.mark_discomfort)
         self.diag.simScenario.connect(self.ctl.set_sim_scenario)
 
         # controller -> 화면
