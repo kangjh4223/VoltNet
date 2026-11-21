@@ -114,9 +114,9 @@ class HomeScreen(QWidget):
             b.setEnabled(not busy and not locked)
         self.diag_btn.setText("준비 중…" if busy else "진단 시작")
 
-    def refresh(self, overview, match, info, wifi, recent):
+    def refresh(self, overview, match, info, wifi, recent, line=None):
         self.count.setText(f"기준점 {len(overview)}개")
-        self.header.subtitle.setText(f"Wi-Fi · {T.network_line(info, wifi)}" if info else "Wi-Fi 확인하는 중…")
+        self.header.subtitle.setText(f"Wi-Fi · {T.network_line(info, wifi, line)}" if info else "Wi-Fi 확인하는 중…")
         tone, text = VM.match_text(match, info) if info else ("none", "지금 연결된 Wi-Fi 를 확인하고 있어요…")
         bg, line, fg = {"ok": (theme.BLUE_SOFT, theme.BLUE_LINE, theme.TEXT),
                         "warn": (theme.ORANGE_SOFT, theme.ORANGE_LINE, theme.TEXT),

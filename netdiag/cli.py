@@ -64,7 +64,10 @@ def _probe_factory(args):
 
 def _make_engine(args):
     cfg = load_config(args.config)
-    return Engine(Storage(args.db), cfg, _probe_factory(args)), cfg
+    line_lookup = None
+    if getattr(args, "sim", None) is None:          # 실제 측정일 때만 회선 정보(공인 IP·통신사) 조회, 표시용
+        from netdiag.lineinfo import line_info as line_lookup
+    return Engine(Storage(args.db), cfg, _probe_factory(args), line_lookup=line_lookup), cfg
 
 
 def _print_event(ev):

@@ -1,20 +1,105 @@
 # 기준 비교 네트워크 진단
 
-노트북 한 대로 장소별 평소 네트워크 상태를 10분 측정해 두고, 불편할 때 진단을 켜면 평소와 비교해 어느 구간(신호, Wi-Fi 혼잡, 내 트래픽, 통신사 회선, DNS)이 문제인지 알려 주는 프로그램입니다.
+노트북 한 대로 장소별 **평소 네트워크 상태(기준점)** 를 10분 측정해 두고, 인터넷이 느리다고 느낄 때 **진단**을 켜면
+최근 1분을 평소와 비교해 **어느 구간이 문제인지** 알려 주는 Windows 데스크톱 프로그램이에요.
+네트워크를 잘 모르는 사람도 쓸 수 있게, 판정은 정해진 규칙으로 하고 결과는 쉬운 말로 안내해요.
 
-## 빠르게 확인하기 (어느 OS 든)
-```bash
-pip install pytest psutil
-python -m netdiag demo
-python -m pytest -m "not slow"
+![진단 화면](docs/screenshots/08_diagnosis_congestion.png)
+
+## 무엇을 알려 주나요
+판정은 5초마다 하고, 같은 판정이 3번 이어져야 확정해요. 위에서부터 처음 맞는 것 하나를 골라요.
+
+| 판정 | 뜻 |
+|---|---|
+| 공유기 연결 끊김 | Wi-Fi 가 끊겼거나 공유기가 거의 응답하지 않아요 |
+| 신호 약함 | Wi-Fi 신호가 많이 약해져서 응답도 나빠졌어요 |
+| 내 트래픽 포화 | 이 노트북의 다운로드·영상 등 사용량이 많아서 느려졌어요 |
+| Wi-Fi 혼잡·간섭 | 신호는 괜찮은데 노트북↔공유기 구간이 막혀요 |
+| 인터넷 회선 문제 | 공유기까지는 괜찮은데 그 바깥(회선)이 느리거나 끊겨요. 같은 Wi-Fi 의 다른 기기가 회선을 채운 경우도 여기에 들어가요 |
+| DNS 문제 | 사이트 주소를 찾는 서버만 느리거나 실패해요 |
+| 정상 | 평소 범위 안이에요 (사용량이 많거나 신호만 약하면 따로 알려 줘요) |
+| 복합·불확실 | 위에 딱 맞지 않는 조합이에요. 나빠진 지표를 알려 줘요 |
+
+비교 대상이 '일반적인 값'이 아니라 **그 장소·그 시간대의 평소 값**이라서, 원래 느린 곳을 괜히 문제로 보거나
+원래 빠른 곳에서 나빠진 것을 놓치는 일을 줄여요. 다운로드·업로드 속도 측정은 하지 않아요 (회선을 꽉 채우기 때문).
+
+## 준비
+- Windows 10/11 노트북, Wi-Fi 연결
+- Python 3.10 이상
+
+```powershell
+pip install -r requirements.txt
 ```
 
-## Windows 에서 실제 측정
-```bash
-python -m netdiag baseline --place 도서관   # 기준 측정 10분
-python -m netdiag diagnose                 # 진단 (q 로 중지)
-python -m netdiag list
-```
-Wi-Fi 정보가 비어 있으면: 설정 > 개인 정보 및 보안 > 위치 > 위치 서비스, 데스크톱 앱 위치 접근 허용.
+`requirements.txt` 에는 psutil(배경 트래픽), PySide6·pyqtgraph(화면), pytest(테스트)가 들어 있어요.
+콘솔만 쓸 거면 PySide6·pyqtgraph 는 없어도 돼요.
 
-자세한 설계와 개발 규칙은 `CLAUDE.md`, 단계별 작업 프롬프트는 `PROMPTS.md` 를 보세요.
+## 화면으로 쓰기
+```powershell
+python -m netdiag ui
+```
+
+1. **기준점 측정 (처음 한 번, 10분)**: 평소 쓰는 자리에서 이름(예: `집`, `도서관`, `카페 2층`)을 정하고 측정해요.
+   측정하는 동안에는 큰 다운로드나 영상 시청을 잠시 멈춰 주세요. 측정 날짜와 시간대는 자동으로 기록돼요.
+2. **진단**: 인터넷이 느리다고 느낄 때 [진단 시작]. 지금 연결된 Wi-Fi 에 맞는 기준점을 자동으로 고르고(바꿀 수도 있어요),
+   1분 뒤부터 판정과 안내가 나와요. 판정이 문제일 때는 조치 후 [조치 후 다시 확인] 으로 전후를 비교할 수 있어요.
+3. **기준점 관리**: 시작 화면의 저장된 기준점 표에서 ★ 즐겨찾기, × 목록에서 지우기(기록은 남아요).
+   같은 이름으로 다시 측정하면 새 측정으로 바뀌어요.
+
+장소가 같아도 시간대마다 평소 상태가 다를 수 있어서(예: 저녁에 더 느린 곳), 자주 쓰는 시간대마다 기준점을 따로 두면 좋아요.
+
+Wi-Fi 이름·신호가 비어 있으면: 설정 > 개인 정보 및 보안 > 위치 에서 위치 서비스와 '데스크톱 앱이 위치에 접근하도록 허용'을 켜 주세요.
+
+## 콘솔로 쓰기
+```powershell
+python -m netdiag baseline --name "도서관 저녁"   # 기준점 측정 10분 (이름은 자유롭게)
+python -m netdiag diagnose                         # 진단 (기준점 자동 선택, --baseline "이름" 으로 지정)
+python -m netdiag list                             # 저장된 기준점과 최근 세션
+python -m netdiag backup --to E:/netdiag_backup    # 기록(DB) 사본 만들기, 측정 중이어도 돼요
+```
+기록은 `data/netdiag.db`(SQLite)에 저장돼요. 다른 파일을 쓰려면 `--db 경로` 를 명령 앞에 붙여요.
+
+## 실험과 보고서
+판정 규칙과 기준값은 실험 전에 버전으로 묶어(동결, git 태그 `config-v1` ~ `config-v4`) 두고, 결과를 본 뒤에는 고치지 않아요.
+지금 버전은 **config-v4** 예요.
+
+```powershell
+python -m netdiag experiment --plan plans/own_download.json --phase 4 --baseline "집"   # 계획대로 단계 안내 + 정답 기록
+python -m netdiag evaluate --session 3 --settle      # 실시간 판정 정확도
+python -m netdiag replay --session 3 --compare       # 저장된 측정값으로 다시 판정 (개인 기준 vs 고정 기준)
+python -m netdiag report                             # reports/ 에 차수별 정확도 표 (md + csv)
+```
+실험 계획은 `plans/*.json` (`home_basic`, `home_congestion`, `hotspot`, `own_download`)에 있어요.
+결과 표는 `reports/report.md` 에 있어요.
+
+## Windows 없이 확인하기 (시뮬레이션)
+```powershell
+python -m netdiag demo              # 가상 데이터로 전체 흐름 + 개인 기준 vs 고정 기준 비교 (몇 초)
+python -m netdiag ui --sim          # 가짜 측정값으로 화면 (진단 화면 위쪽에서 상황 바꾸기)
+python -m pytest -m "not slow"      # 빠른 테스트 (python -m pytest 는 약 1분짜리 통합 테스트 포함)
+```
+`ui --sim` 도 기록은 실제 `data/netdiag.db` 에 남아요. 연습할 때는 `python -m netdiag --db scratch/practice.db ui --sim` 처럼
+다른 파일을 지정하세요.
+
+## 구성
+```
+netdiag/
+  probes/     측정 (Windows API: ICMP ping, WLAN, IP Helper / 시뮬레이션)
+  pipeline/   1분 윈도우를 5초마다 밀며 묶기 (실시간·기준점·재생이 모두 같은 코드)
+  analysis/   지표 계산과 판정 규칙 (순수 함수)
+  baseline/   기준점 통계
+  explain/    판정별 안내 문구
+  storage/    SQLite 저장
+  engine.py   측정·판정·저장을 묶는 창구 (화면과 콘솔이 이것만 써요)
+  ui/         데스크톱 화면 (PySide6 + pyqtgraph)
+  tools/      재생, 실험, 보고서, 민감도 분석, 백업
+config/thresholds.json   판정 기준값
+plans/                   실험 계획
+reports/                 보고서용 표
+docs/screenshots/        화면 캡처
+```
+
+안내 문구는 정해진 문장만 써요. LLM 설명 기능은 코드에 남아 있지만 기본으로 꺼져 있어요
+(환경변수 `NETDIAG_USE_LLM=1` 과 API 키가 모두 있을 때만 켜져요).
+
+설계 결정, 실험 기록, 개발 규칙은 `CLAUDE.md` 에 있어요.

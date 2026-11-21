@@ -175,6 +175,7 @@ netdiag/
   cli.py               콘솔 화면 + 명령 (baseline, diagnose, list, replay, evaluate, experiment, report,
                        recompute-baselines, backup, demo, ui)
   proc_guard.py        Windows Job Object: 강제 종료돼도 이 프로그램이 만든 자식 프로세스가 같이 끝남 (v2 까지의 ping -t. v3 는 자식 없음)
+  lineinfo.py          인터넷 회선 정보 (표시용, 판정 X): 공인 IP(Cloudflare trace) + 통신사(RDAP) → 'SK브로드밴드'
   probes/
     winapi.py          Windows API 직접 호출 (ctypes): ICMP echo(Pinger), WLAN 연결 정보(wifi_status), 기본 경로(IP Helper)
     parsers.py         ping 줄 / netsh 출력 파서 (v2 까지 측정에 씀. 지금은 비교 확인용)
@@ -696,6 +697,17 @@ LLM: 쓰지 않음 (설계 결정 1, 2026-11-18). 코드에서 기본 꺼짐 (�
     이제 실제로 인터넷이 나가는 기본 경로 어댑터를 읽는다
   - 측정값이 같아서 기존 기준을 그대로 써도 비교 조건이 깨지지 않는다. 4차 보고에는 v3 로 새로 잰 기준을 권장
 - [x] **config-v4** (2026-11-20): '내 트래픽 포화' 조건 넓힘 + 재현 확인 `own_download` + `plans/own_download.json`. 동결 규칙 참고
+- [x] **인터넷 회선 정보 (통신사 이름)** (2026-11-21, `netdiag/lineinfo.py`, `tests/test_lineinfo.py`). **표시용, 판정에 안 씀**
+      → `analysis/`·`probes/`·`thresholds.json` 그대로 (`git diff config-v4 -- …` 비어 있음, 4차 실험에 영향 없음)
+  - 공인 IP = Cloudflare `speed.cloudflare.com/cdn-cgi/trace` 의 `ip=` (요청 1번), 통신사 = 공식 IP 등록 정보 RDAP
+    (`rdap.org` → 한국 IP 는 KRNIC). 집: remarks 'SK Broadband Co Ltd' → 'SK브로드밴드' (`lineinfo.ISP_NAMES`: SKB·SKT·KT·LGU+ 등)
+  - `Engine(line_lookup=...)`: 실제 측정일 때만 `cli._make_engine` 이 넣음 (시뮬레이션·테스트는 네트워크 요청 없음).
+    `Engine.line_info(net)` 같은 Wi-Fi·공유기면 10분 캐시. `network_info` 이벤트에 `line`, 진단 시작 때 뒤에서 조회해 `ctx["line"]`
+    (`session_info()["line"]`). 화면 네트워크 줄 끝에 통신사 ('… · 신호 양호 · SK브로드밴드', `T.network_line(info, wifi, line)`)
+  - '회선(통신사) 문제' 기본 문구: 통신사를 알면 "통신사에 문의" → "SK브로드밴드 고객센터에 문의" (`fallback_text(isp=)`).
+    다른 기기 먼저 확인하는 순서는 그대로. LLM 요청 `상황.인터넷 회선` 에도 이름만
+  - **개인정보**: 공인 IP 는 메모리에만. DB·보고서·LLM 요청에는 통신사 이름만 (`events.llm_request` 에 이름이 남음)
+  - 같은 회선 판단(`lineinfo.same_line`: 공인 IP 같으면 같은 회선)은 실험 브랜치 갈아타기에서 쓸 예정 (후보끼리 비교)
 - [ ] **4차 실험 (config-v4)**: 집 `own_download` + 집 `home_congestion` 각 1회 이상 (`--phase 4 --baseline <같은 Wi-Fi 기준>`),
       가능하면 도서관 `own_download`. (3차(config-v2)는 한국어 로캘 PC 에서는 측정이 깨져서 할 수 없음)
 - [ ] **config-v2 → 3차 실험** (2026-11-17 태그): `experiment --plan plans/home_congestion.json --phase 3 --baseline <같은 Wi-Fi 기준>`

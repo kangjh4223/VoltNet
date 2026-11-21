@@ -47,11 +47,17 @@ CLOCK_JUMP_SEC = 3.0
 
 
 class Engine:
-    def __init__(self, storage, cfg, probe_factory, explainer=None):
+    LINE_TTL_SEC = 600          # 회선 정보(공인 IP·통신사) 캐시: 같은 Wi-Fi·공유기면 10분 동안 다시 안 물어봄
+
+    def __init__(self, storage, cfg, probe_factory, explainer=None, line_lookup=None):
         self.storage = storage
         self.cfg = cfg
         self.probe_factory = probe_factory
         self.explainer = explainer or Explainer(cfg)
+        # 회선 정보 조회 함수 (lineinfo.line_info). None 이면 조회 안 함 (시뮬레이션·테스트는 네트워크 요청 X).
+        # 표시용이라 판정에는 안 쓴다 (동결 규칙: analysis/·probes/ 그대로)
+        self.line_lookup = line_lookup
+        self._line_cache = {}
         self.events = queue.Queue()
         self.state = IDLE
         self._lock = threading.RLock()
@@ -120,6 +126,10 @@ class Engine:
                              analyzer=Analyzer(self.cfg, stats, availability), baseline=b)
             self.current_verdict = None
             self.verdict_since = None
+            ctx = self._ctx
+            if self.line_lookup:                       # 회선 정보는 기다리지 않고 뒤에서 (안내 문구에 통신사 이름)
+                threading.Thread(target=lambda: ctx.__setitem__("line", self.line_info(net)),
+                                 daemon=True, name="line-info").start()
             self._launch(probes, DIAGNOSIS)
             self._emit("diagnosis_started", session_id=sid, baseline=b["name"] if b else None,
                        uses_default=b is None)
@@ -199,7 +209,8 @@ class Engine:
         측정 중이면 세션의 네트워크 정보를 바로 보내고, 아니면 백그라운드에서 조회한다 (netsh·PowerShell 이 느려서)."""
         ctx = self._ctx
         if ctx:
-            self._emit("network_info", info=ctx["net"], wifi=None, from_session=True, error=None)
+            self._emit("network_info", info=ctx["net"], wifi=None, from_session=True, error=None,
+                       line=ctx.get("line"))
             return
 
         def work():
@@ -210,9 +221,27 @@ class Engine:
             except Exception as e:                  # 조회 실패도 화면에는 알린다
                 self._emit("network_info", info=None, wifi=None, from_session=False, error=repr(e))
                 return
-            self._emit("network_info", info=info, wifi=wifi, from_session=False, error=None)
+            self._emit("network_info", info=info, wifi=wifi, from_session=False, error=None,
+                       line=self.line_info(info))
 
         threading.Thread(target=work, daemon=True, name="network-info").start()
+
+    def line_info(self, net):
+        """지금 회선 정보 {isp, ...} 또는 None (조회 안 함·실패). 같은 Wi-Fi·공유기면 LINE_TTL_SEC 동안 캐시.
+        느릴 수 있어서(요청 2번, 몇백 ms) 백그라운드 스레드에서 부른다. 공인 IP 는 메모리에만 (DB 에는 안 넣음)."""
+        if not self.line_lookup or net is None:
+            return None
+        key = (getattr(net, "ssid", None), getattr(net, "gateway", None))
+        hit = self._line_cache.get(key)
+        if hit and time.time() - hit[0] < self.LINE_TTL_SEC:
+            return hit[1]
+        try:
+            line = self.line_lookup() or None
+        except Exception:
+            line = None
+        if line:
+            self._line_cache[key] = (time.time(), line)
+        return line
 
     def baseline_overview(self):
         """저장된 기준 목록 + 화면에 보일 요약 (DB 만 읽음). 목록에서 지운(숨긴) 기준은 뺀다."""
@@ -254,6 +283,7 @@ class Engine:
             info.update(name=ctx["name"], duration=ctx["duration"])
         else:
             an, b = ctx["analyzer"], ctx.get("baseline")
+            info.update(line=ctx.get("line"))
             info.update(baseline_name=b["name"] if b else None, uses_default=an.uses_default,
                         baseline_stats=an.baseline, availability=an._effective_availability(),
                         verdict=self.current_verdict, verdict_since=self.verdict_since)
@@ -393,7 +423,8 @@ class Engine:
 
     def _explain(self, ctx, event_id, res):
         """event_id 가 None 이면 판정 변경이 아닌 알림(정상 + 신호 약함)이라 events 에는 남기지 않는다."""
-        payload = build_payload(res, band=ctx["net"].band, time_desc=ctx.get("slot"))
+        payload = build_payload(res, band=ctx["net"].band, time_desc=ctx.get("slot"),
+                                isp=(ctx.get("line") or {}).get("isp"))
         r = self.explainer.explain(payload)
         if event_id is not None:
             self.storage.update_event_llm(event_id, r["model"], r["prompt_version"], payload, r["text"],
