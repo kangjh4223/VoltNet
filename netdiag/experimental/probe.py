@@ -185,7 +185,8 @@ def choose_switch(results, cfg):
         # 지금 네트워크가 그렇게 되면 '인터넷 안 됨 → 갈아타기'로 잘못 갈 수 있어서 아예 판단하지 않는다
         return {"switch": False, "best": None, "current": cur,
                 "reason": f"측정이 중간에 잘못돼서({bad[0]['invalid']}) 비교를 믿을 수 없어요. 그대로 둬요"}
-    ok = [r for r in results if r.get("postscore") is not None]
+    # excluded = 진단 판정상 갈아타도 소용없는 후보 (cause.py). 지금 네트워크는 비교 기준이라 빠지지 않는다
+    ok = [r for r in results if r.get("postscore") is not None and (not r.get("excluded") or r is cur)]
     if not ok:
         return {"switch": False, "best": None, "current": cur, "reason": "인터넷이 되는 후보가 없어요"}
     best = max(ok, key=lambda r: r["postscore"])

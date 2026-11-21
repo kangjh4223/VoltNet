@@ -518,6 +518,68 @@ def cmd_wifi_probe(args):
                           "default_route": route, "config": cfg, "total_sec": total, "results": results})
 
 
+def _band(v):
+    return (v or "").replace("GHz", "").replace(" ", "").strip() or None
+
+
+def cause_targets(targets, mode, cur_router, cur_band):
+    """진단 판정 방식(mode)으로 후보를 거른다. 지금 연결된 네트워크는 항상 남긴다 (비교 기준).
+    반환: (남길 후보, [(후보, 뺀 이유)])"""
+    from netdiag.experimental.cause import exclusion
+    from netdiag.experimental.scan import _row_router_bands
+    keep, out = [], []
+    for r in targets:
+        if not r.get("connected"):
+            rk, bands = _row_router_bands(r)
+            why = exclusion(mode, rk, {_band(b) for b in bands}, cur_router, cur_band)
+            if why:
+                out.append((r, why))
+                continue
+        keep.append(r)
+    return keep, out
+
+
+def mark_cause_exclusions(results, mode, cur_router, cur_band):
+    """측정 뒤 실제로 붙은 공유기·대역(rec['radio'])으로 한 번 더 확인 (스캔의 BSSID 추정이 틀렸거나 듀얼 SSID 가
+    지금과 같은 대역에 붙은 경우). 뺀 후보 SSID 목록을 돌려준다."""
+    from netdiag.experimental.cause import exclusion
+    out = []
+    for r in results:
+        if r.get("was_connected") or not r.get("radio") or r.get("excluded"):
+            continue
+        rk, band = r["radio"]
+        why = exclusion(mode, rk, {_band(band)}, cur_router, cur_band)
+        if why:
+            r["excluded"] = why
+            out.append(r["ssid"])
+    return out
+
+
+def _cause_setup(args, alias):
+    """--cause / 최근 진단 → {verdict, mode, reason, source}. 모르는 값이면 끝."""
+    from netdiag.experimental import cause, probe_live as pl
+    if args.cause == "none":
+        mode, reason = cause.DEFAULT
+        return {"verdict": None, "mode": mode, "reason": reason, "source": "--cause none"}
+    if args.cause == "auto":
+        from netdiag.config import DEFAULT_DB_PATH
+        db = getattr(args, "db", None) or DEFAULT_DB_PATH
+        if not os.path.exists(db):
+            verdict, source = None, f"진단 DB 가 없어요 ({db}). 진단을 다른 폴더에서 켰다면 --db 로 그 DB 를 알려 주세요"
+        else:
+            cur = pl.wifi_state(alias)
+            verdict, src = cause.usable_diagnosis(cause.latest_diagnosis(db), cur.get("ssid"), cause.now())
+            source = f"최근 진단 ({src})" if verdict else src
+    else:
+        verdict = cause.resolve_cause(args.cause)
+        if not verdict:
+            sys.exit(f"--cause '{args.cause}' 를 모르겠어요. 쓸 수 있는 값: auto, none, "
+                     + ", ".join(cause.ALIASES) + " 또는 판정 이름")
+        source = "--cause"
+    mode, reason = cause.policy_for(verdict)
+    return {"verdict": verdict, "mode": mode, "reason": reason, "source": source}
+
+
 def cmd_wifi_switch(args):
     """③ 후보를 재고, 지금 네트워크보다 확실히 좋으면 갈아탄다. 아니면 원래대로."""
     if sys.platform != "win32":
@@ -527,13 +589,33 @@ def cmd_wifi_switch(args):
     cfg = load_switch_config(args.switch_config)
     if args.min_gain is not None:
         cfg["switch"]["min_gain_pct"] = args.min_gain
+    from netdiag.experimental import cause
+    from netdiag.experimental.scan import router_key
     alias, orig_ssid, orig_profile, targets, route = _prepare(args, cfg)
+    cz = _cause_setup(args, alias)
+    print(f"진단 판정: {cz['verdict'] or '없음'} · {cz['source']}\n  → {cz['reason']}")
+    if cz["mode"] == cause.STAY:
+        print("갈아타지 않고 끝내요. (판정과 상관없이 재 보려면 --cause none)")
+        return
+    w0 = pl.wifi_state(alias)
+    cur_router, cur_band = router_key(w0.get("bssid")), _band(w0.get("band"))
+    targets, dropped = cause_targets(targets, cz["mode"], cur_router, cur_band)
+    for r, why in dropped:
+        print(f"  (빼요) {r['ssid']}: {why}")
+    if not any(not r.get("connected") for r in targets):
+        print("판정에 맞는 다른 후보가 없어서 그대로 둬요.")
+        return
+    print()
     t_start = time.perf_counter()
     st = {"results": [], "decision": None, "switched": False, "seamless": None}
     final, created = {}, []
 
     def then(results, ctx):
         st["results"] = results
+        late = mark_cause_exclusions(results, cz["mode"], cur_router, cur_band)
+        if late:
+            print(f"  ※ 재 보니 {', '.join(late)} 는 지금과 같은 "
+                  f"{'공유기' if cz['mode'] == cause.OTHER_ROUTER else '공유기·대역'}라 비교에서 빼요")
         decision = st["decision"] = choose_switch(results, cfg["switch"])
         best = decision["best"]
         print(f"\n판단: {decision['reason']}")
@@ -566,6 +648,7 @@ def cmd_wifi_switch(args):
         if decision["best"].get("open"):
             print("※ 열린 Wi-Fi 라 주고받는 내용이 암호화되지 않아요. 중요한 작업은 피해 주세요.")
     _save(args, "switch", {"time": time.time(), "interface": alias, "default_route": route, "config": cfg,
+                           "cause": dict(cz, dropped=[(r["ssid"], why) for r, why in dropped]),
                            "total_sec": total, "orig_ssid": orig_ssid, "dry_run": args.dry_run,
                            "decision": {k: (v["ssid"] if isinstance(v, dict) else v)
                                         for k, v in (decision or {}).items()},
@@ -768,6 +851,10 @@ def add_parsers(sub):
                    help="--probe-iface 여도 끊김 없이 갈아타기를 쓰지 않음 (내장만 바로 갈아탐)")
     s.add_argument("--min-gain", type=float, default=None,
                    help="(실험) 지금보다 이 %% 이상 높을 때만 갈아타기 (기본 0 = 점수 최고로)")
+    s.add_argument("--cause", default="auto",
+                   help="느린 원인(진단 판정)에 따라 후보 고르기: auto(기본, 최근 5분 같은 Wi-Fi 진단), none(판정 안 씀), "
+                        "회선·dns·끊김(다른 공유기만), 혼잡·신호(같은 대역만 뺌), 내트래픽·정상(갈아타지 않음)")
+    s.add_argument("--db", default=None, help="진단 판정을 읽을 메인 기능 DB (기본 data/netdiag.db)")
     s.set_defaults(func=cmd_wifi_switch)
 
     s = sub.add_parser("wifi-bench", help="(실험) 짧은 측정 vs 긴 측정 비교 (내장 어댑터로, 라운드 반복)")
