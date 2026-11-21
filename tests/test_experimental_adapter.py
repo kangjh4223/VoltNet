@@ -169,7 +169,7 @@ def test_require_adapter_exits_with_reason(monkeypatch):
 
 # ---------- 측정 도중 빠짐 ----------
 class _Args:
-    probe_iface, no_download, open = "Wi-Fi 2", True, False
+    probe_iface, no_download, open, verbose = "Wi-Fi 2", True, False, False
 
 
 def _targets():
@@ -186,7 +186,7 @@ def test_run_probes_stops_when_probe_adapter_disappears(monkeypatch):
             return {}
         return state.get(a, {})
 
-    def connect(a, prof, ssid, t):
+    def connect(a, prof, ssid, t, trace=None):
         state["Wi-Fi 2"]["ssid"] = ssid
         return True, 1.0, ("10.0.0.2", "10.0.0.1", "10.0.0.1"), ""
 
@@ -253,3 +253,70 @@ def test_cleanup_leftovers(tmp_path, monkeypatch, capsys):
     assert [m["guid"] for m in left["metrics"]] == ["g-missing"]  # 안 꽂힌 어댑터는 기록 유지
     assert [p["name"] for p in left["profiles"]] == ["lib"]
     assert "Old USB" in out and "임시 프로필 1개" in out
+
+
+# ---------- 연결: 다른 네트워크에 붙으면 다시 요청 ----------
+class _Clock:
+    def __init__(self):
+        self.t = 0.0
+
+    def now(self):
+        return self.t
+
+    def sleep(self, s):
+        self.t += s
+
+
+def _fake_connect_env(monkeypatch, seq):
+    """seq: 요청 번호(0, 1, 2…)별로 요청 뒤 몇 초부터 무엇에 붙는지 [(초, ssid)]."""
+    clk, st = _Clock(), {"req": -1, "t_req": 0.0}
+    monkeypatch.setattr(pl.time, "perf_counter", clk.now)
+    monkeypatch.setattr(pl.time, "sleep", clk.sleep)
+
+    def run(cmd, timeout=15):
+        st["req"] += 1
+        st["t_req"] = clk.t
+        clk.t += 0.3
+        return "연결 요청이 완료되었습니다."
+
+    def wifi_state(alias):
+        if st["req"] < 0:
+            return {"interface": alias, "connected": True, "ssid": "home_5G"}
+        ssid = "home_5G"
+        for after, s in seq[min(st["req"], len(seq) - 1)]:
+            if clk.t - st["t_req"] >= after:
+                ssid = s
+        return {"interface": alias, "connected": ssid is not None, "ssid": ssid}
+
+    monkeypatch.setattr(pl, "run", run)
+    monkeypatch.setattr(pl, "wifi_state", wifi_state)
+    monkeypatch.setattr(pl, "ip_config", lambda a: ("172.20.10.2", "172.20.10.1", "172.20.10.1"))
+    return st
+
+
+def test_connect_retries_when_windows_joins_another_network(monkeypatch):
+    # 1번째 요청: 끊긴 뒤 3초에 자동 연결 프로필(home)에 붙음 / 2번째 요청: 9초 걸려 핫스팟에 붙음
+    st = _fake_connect_env(monkeypatch, [[(1, None), (3, "home")], [(1, None), (9, "hotspot")]])
+    trace = []
+    ok, sec, cfg, note = pl.connect("Wi-Fi", "hotspot", "hotspot", timeout=30, trace=trace)
+    assert ok and note == "다시 요청 1번" and st["req"] == 1
+    assert [e for _, _, e in trace].count("요청") == 2
+    assert "home" in xcli._trace_text(trace) and "요청" in xcli._trace_text(trace)
+
+
+def test_connect_gives_up_after_retries(monkeypatch):
+    st = _fake_connect_env(monkeypatch, [[(1, None), (3, "home")]])
+    ok, sec, cfg, note = pl.connect("Wi-Fi", "hotspot", "hotspot", timeout=60, retries=2)
+    assert not ok and note == "다른 네트워크(home)에 붙음, 다시 요청 2번" and st["req"] == 2
+
+
+def test_connect_does_not_count_old_network_right_after_request(monkeypatch):
+    # 요청 직후 3초 동안은 아직 예전 네트워크(home_5G)가 보여도 다시 요청하지 않는다
+    st = _fake_connect_env(monkeypatch, [[(3.5, "hotspot")]])
+    ok, sec, cfg, note = pl.connect("Wi-Fi", "hotspot", "hotspot", timeout=30)
+    assert ok and note == "" and st["req"] == 0
+
+
+def test_connect_reports_missing_adapter(monkeypatch):
+    monkeypatch.setattr(pl, "wifi_state", lambda a: {})
+    assert pl.connect("Wi-Fi 2", "x", "x")[3].startswith("어댑터가 사라짐")

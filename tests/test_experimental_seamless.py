@@ -64,7 +64,7 @@ class FakeGuard:
 def _patch(monkeypatch, log, internal_ok=True, ext_ok=True):
     state = {"route": "Wi-Fi"}
 
-    def connect(alias, prof, ssid, timeout):
+    def connect(alias, prof, ssid, timeout, trace=None):
         log.append(("connect", alias, ssid))
         ok = ext_ok if alias == "Wi-Fi 2" else (internal_ok or ssid == "home")
         return ok, 1.0, ("10.0.0.2" if ok else None, "10.0.0.1", "10.0.0.1"), "" if ok else "안 됨"
@@ -77,7 +77,7 @@ def _patch(monkeypatch, log, internal_ok=True, ext_ok=True):
     return state
 
 
-ARGS = types.SimpleNamespace(auto_portal=False)
+ARGS = types.SimpleNamespace(auto_portal=False, verbose=False)
 CFG = {"probe": {"connect_timeout_sec": 5}}
 
 

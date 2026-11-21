@@ -18,7 +18,7 @@
   },
   "probe": {
     "_comment": "연결 후 짧은 측정. idle_sec 동안 ping·DNS·TCP, 이어서 dl_sec 동안 다운로드 + ping(사용 중 지연)",
-    "connect_timeout_sec": 20,
+    "connect_timeout_sec": 30,
     "idle_sec": 3,
     "dl_sec": 2,
     "gw_interval_sec": 0.05,

@@ -159,6 +159,19 @@ def _require_adapter(name, exclude=None):
     return st
 
 
+def _trace_text(trace):
+    """연결 기록 [(초, SSID, 사건)] → '0.0 요청 · 1.5 - · 4.6 home · 5.1 요청 …' (같은 상태가 이어지면 처음만)."""
+    out, last = [], object()
+    for t, ssid, ev in trace or []:
+        if ev:
+            out.append(f"{t} {ev}")
+            last = object()
+        elif ssid != last:
+            out.append(f"{t} {ssid or '-'}")
+            last = ssid
+    return " · ".join(out)
+
+
 def _track(created, iface, prof):
     """임시 프로필을 만들었다고 적는다 (이번 실행 목록 + 못 지우면 다음 실행이 지우도록 pending 기록)."""
     from netdiag.experimental import pending, probe_live as pl
@@ -312,17 +325,21 @@ def _run_probes(alias, targets, cfg, args, t_start, created):
             else:
                 prof, note = None, why or "측정 어댑터로 프로필을 복사하지 못함"
         already = pl.wifi_state(meas).get("ssid") == r["ssid"]
+        trace = []
         if not prof:
             ok, csec, (ip, gw, dns) = False, 0.0, (None, None, None)
         else:
-            ok, csec, (ip, gw, dns), note = pl.connect(meas, prof, r["ssid"], pc["connect_timeout_sec"])
+            ok, csec, (ip, gw, dns), note = pl.connect(meas, prof, r["ssid"], pc["connect_timeout_sec"], trace=trace)
         rec = {"ssid": r["ssid"], "profile": prof if meas == alias else r["profile"], "open": r["open"],
                "prescore": r["prescore"],
                "pre_best": {k: v for k, v in (r["best"] or {}).items() if k != "ies"}, "measured_on": meas,
-               "was_connected": r["connected"], "connect_ok": ok, "connect_sec": round(csec, 2), "note": note}
+               "was_connected": r["connected"], "connect_ok": ok, "connect_sec": round(csec, 2), "note": note,
+               "connect_trace": trace}
         results.append(rec)
         if not ok:
             print(f" 건너뜀 ({note})" if not prof else f" 실패 ({note}, {csec:.1f}초)")
+            if prof and args.verbose:
+                print(f"    연결 기록: {_trace_text(trace)}")
             continue
         metered = pl.is_metered(prof)
         t_m = time.perf_counter()
@@ -562,13 +579,17 @@ def _switch_internal(alias, best, cfg, args, created):
     if not best["profile"]:
         print(" 실패: 프로필이 없어요")
         return False
+    trace = []
     ok, csec, (ip, _, _), note = pl.connect(alias, best["profile"], best["ssid"],
-                                            cfg["probe"]["connect_timeout_sec"])
+                                            cfg["probe"]["connect_timeout_sec"], trace=trace)
     net = ok and pl.internet_ok(ip)
     if ok and not net and (best.get("portal") or {}).get("login"):
         _try_portal(ip, cfg, args)
         net = pl.internet_ok(ip)
-    print(f" {'완료' if net else '실패: ' + (note or '인터넷 확인 실패')} ({csec:.1f}초)")
+    print(f" {'완료' if net else '실패: ' + (note or '인터넷 확인 실패')} ({csec:.1f}초)"
+          + (f" · {note}" if net and note else ""))
+    if (not ok or note) and args.verbose:
+        print(f"    연결 기록: {_trace_text(trace)}")
     return net
 
 
@@ -589,9 +610,13 @@ def _seamless_switch(alias, meas, guard, best, cfg, args, created, orig):
     if not ext_prof:
         return fallback("측정 어댑터용 프로필이 없음")
     print(f"{meas}: {best['ssid']} 에 붙여서 잠깐 인터넷을 넘겨받아요…", end="", flush=True)
-    ok, csec, (ip, _, _), note = pl.connect(meas, ext_prof, best["ssid"], cfg["probe"]["connect_timeout_sec"])
+    trace = []
+    ok, csec, (ip, _, _), note = pl.connect(meas, ext_prof, best["ssid"], cfg["probe"]["connect_timeout_sec"],
+                                            trace=trace)
     if not ok or not pl.internet_ok(ip):
         print(" 실패")
+        if args.verbose:
+            print(f"    연결 기록: {_trace_text(trace)}")
         return fallback(note or "측정 어댑터로 인터넷이 안 됨")
     m = bridge_metric([c["metric"] for c in current_metrics(alias)])
     if m is None or not guard.set_metric(m):

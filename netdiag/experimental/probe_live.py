@@ -489,25 +489,62 @@ def disconnect(alias):
     run(["netsh", "wlan", "disconnect", f"interface={alias}"])
 
 
-def connect(alias, profile, ssid, timeout=20.0):
-    """프로필로 연결하고 IP·게이트웨이가 잡힐 때까지 기다림. (ok, 걸린 초, (ip, gw, dns), 메모)"""
+OTHER_GRACE_SEC = 4.0   # 연결 요청 직후엔 이전 네트워크가 아직 보일 수 있어서 이만큼은 '다른 네트워크'로 안 봄
+
+
+def connect(alias, profile, ssid, timeout=20.0, retries=2, trace=None):
+    """프로필로 연결하고 IP·게이트웨이가 잡힐 때까지 기다림. (ok, 걸린 초, (ip, gw, dns), 메모)
+
+    요청한 네트워크 대신 다른 네트워크에 붙으면 연결을 다시 요청한다 (retries 번까지).
+    계기 (2026-11-19·21 집, 3번): 핫스팟(연결 10~13초)·2.4G 로 가려는데 그 사이 Windows 가 자동 연결 프로필
+    (집 Wi-Fi·5G)에 먼저 붙어서 '다른 네트워크에 붙음'으로 실패. 예전엔 8초가 지나면 바로 실패였다.
+    trace(list)를 주면 (요청 뒤 초, 보인 SSID 또는 None, '요청'/'') 를 쌓는다 (원인 분석용, 결과 JSON 에 저장)."""
     t0 = time.perf_counter()
-    cur = wifi_state(alias)
-    if not (cur.get("connected") and cur.get("ssid") == ssid):
+
+    def log(ssid_seen, ev=""):
+        if trace is not None:
+            trace.append((round(time.perf_counter() - t0, 1), ssid_seen, ev))
+
+    def request():
         out = run(["netsh", "wlan", "connect", f"name={profile}", f"interface={alias}"])
-        if "success" not in out.lower() and "완료" not in out:
+        log(None, "요청")
+        return "success" in out.lower() or "완료" in out, out
+
+    cur = wifi_state(alias)
+    if not cur:
+        return False, 0.0, (None, None, None), "어댑터가 사라짐 (빠졌거나 꺼짐)"
+    tries, other, t_req = 0, None, t0
+    if not (cur.get("connected") and cur.get("ssid") == ssid):
+        ok, out = request()
+        if not ok:
             return False, time.perf_counter() - t0, (None, None, None), f"연결 요청 실패: {out.strip()[:80]}"
+        t_req = time.perf_counter()
         time.sleep(1.0)  # 이전 연결이 끊기는 동안 예전 상태를 읽지 않게
     while time.perf_counter() - t0 < timeout:
         st = wifi_state(alias)
-        if st.get("connected") and st.get("ssid") == ssid:
+        seen = st.get("ssid") if st.get("connected") else None
+        log(seen)
+        if not st:
+            return False, time.perf_counter() - t0, (None, None, None), "어댑터가 사라짐 (빠졌거나 꺼짐)"
+        if seen == ssid:
             cfg = ip_config(alias)
             if cfg[0] and cfg[1]:
-                return True, time.perf_counter() - t0, cfg, ""
-        elif st.get("connected") and st.get("ssid") and st.get("ssid") != ssid and time.perf_counter() - t0 > 8:
-            return False, time.perf_counter() - t0, (None, None, None), f"다른 네트워크({st.get('ssid')})에 붙음"
+                return True, time.perf_counter() - t0, cfg, (f"다시 요청 {tries}번" if tries else "")
+        elif seen and time.perf_counter() - t_req > OTHER_GRACE_SEC:
+            other = seen
+            if tries >= retries:
+                break
+            tries += 1
+            ok, _ = request()
+            t_req = time.perf_counter()
+            time.sleep(1.0)
+            continue
         time.sleep(0.5)
-    return False, time.perf_counter() - t0, (None, None, None), "시간 초과 (IP 를 못 받음)"
+    took = time.perf_counter() - t0
+    again = f", 다시 요청 {tries}번" if tries else ""
+    if other and wifi_state(alias).get("ssid") != ssid:
+        return False, took, (None, None, None), f"다른 네트워크({other})에 붙음{again}"
+    return False, took, (None, None, None), f"시간 초과 (IP 를 못 받음{again})"
 
 
 def measure(src, gw, dns_server, cfg, download=True):
