@@ -75,7 +75,8 @@ def test_network_info_event_carries_line_and_diagnosis_gets_it():
     eng = Engine(Storage(":memory:"), CFG, lambda: SimProbeSet("normal", seed=1),
                  line_lookup=lambda: {"public_ip": "203.0.113.7", "isp": "KT"})
     eng.request_network_info()
-    assert _until(eng, "network_info").data["line"]["isp"] == "KT"
+    assert _until(eng, "network_info").data["line"] is None      # Wi-Fi 정보 먼저
+    assert _until(eng, "network_info").data["line"]["isp"] == "KT"   # 통신사는 조회 끝나고
     eng.start_diagnosis()
     try:
         end = time.time() + 3
@@ -113,3 +114,37 @@ def test_network_line_shows_isp():
     info = NetworkInfo(ssid="home", band="5 GHz", channel=149)
     assert T.network_line(info, {"signal_pct": 90}, {"isp": "SK브로드밴드"}).endswith("· SK브로드밴드")
     assert "브로드밴드" not in T.network_line(info, {"signal_pct": 90})
+
+
+def test_network_info_is_not_held_up_by_slow_line_lookup():
+    """인터넷이 끊긴 곳에서는 조회가 시간 초과까지 걸린다 → Wi-Fi 정보는 먼저, 통신사는 끝나면 한 번 더."""
+    def slow():
+        time.sleep(1.0)
+        return {"public_ip": "203.0.113.7", "isp": "KT"}
+
+    eng = Engine(Storage(":memory:"), CFG, lambda: SimProbeSet("normal", seed=1), line_lookup=slow)
+    t0 = time.time()
+    eng.request_network_info()
+    first = _until(eng, "network_info")
+    assert time.time() - t0 < 0.9 and first.data["line"] is None and first.data["info"] is not None
+    second = _until(eng, "network_info")
+    assert second.data["line"]["isp"] == "KT"
+    eng.request_network_info()                                # 캐시가 있으면 한 번에
+    assert _until(eng, "network_info").data["line"]["isp"] == "KT"
+
+
+def test_failed_lookup_is_remembered_briefly():
+    calls = []
+
+    def fail():
+        calls.append(1)
+        return {}
+
+    net = NetworkInfo(ssid="offline", gateway="192.168.0.1")
+    eng = Engine(Storage(":memory:"), CFG, lambda: SimProbeSet("normal", seed=1), line_lookup=fail)
+    assert eng.line_info(net) is None and eng.line_info(net) is None and len(calls) == 1
+    assert eng.line_info(net, cached_only=True) is None
+    k = ("offline", "192.168.0.1")
+    eng._line_cache[k] = (time.time() - Engine.LINE_FAIL_TTL_SEC - 1, None)   # 1분 지나면 다시 물어봄
+    eng.line_info(net)
+    assert len(calls) == 2

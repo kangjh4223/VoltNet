@@ -221,26 +221,37 @@ class Engine:
             except Exception as e:                  # 조회 실패도 화면에는 알린다
                 self._emit("network_info", info=None, wifi=None, from_session=False, error=repr(e))
                 return
-            self._emit("network_info", info=info, wifi=wifi, from_session=False, error=None,
-                       line=self.line_info(info))
+            # Wi-Fi 정보는 바로 보내고, 통신사는 조회가 끝나면 같은 이벤트를 한 번 더 (인터넷이 끊긴 곳에서는 조회가
+            # 시간 초과까지 몇 초 걸려서, 기다리면 화면 Wi-Fi 줄이 그동안 '확인하는 중…'으로 남았다)
+            cached = self.line_info(info, cached_only=True)
+            self._emit("network_info", info=info, wifi=wifi, from_session=False, error=None, line=cached)
+            if cached is None and self.line_lookup:
+                line = self.line_info(info)
+                if line:
+                    self._emit("network_info", info=info, wifi=wifi, from_session=False, error=None, line=line)
 
         threading.Thread(target=work, daemon=True, name="network-info").start()
 
-    def line_info(self, net):
-        """지금 회선 정보 {isp, ...} 또는 None (조회 안 함·실패). 같은 Wi-Fi·공유기면 LINE_TTL_SEC 동안 캐시.
-        느릴 수 있어서(요청 2번, 몇백 ms) 백그라운드 스레드에서 부른다. 공인 IP 는 메모리에만 (DB 에는 안 넣음)."""
+    LINE_FAIL_TTL_SEC = 60      # 조회 실패(인터넷 끊김 등)도 잠깐 기억해서 새로 고칠 때마다 시간 초과를 기다리지 않게
+
+    def line_info(self, net, cached_only=False):
+        """지금 회선 정보 {isp, ...} 또는 None (조회 안 함·실패). 같은 Wi-Fi·공유기면 LINE_TTL_SEC 동안 캐시,
+        실패는 LINE_FAIL_TTL_SEC 동안. cached_only=True 면 캐시만 본다 (조회 안 함, 바로 돌아옴).
+        느릴 수 있어서(요청 2번, 몇백 ms, 끊긴 곳에서는 시간 초과 몇 초) 백그라운드 스레드에서 부른다.
+        공인 IP 는 메모리에만 (DB 에는 안 넣음)."""
         if not self.line_lookup or net is None:
             return None
         key = (getattr(net, "ssid", None), getattr(net, "gateway", None))
         hit = self._line_cache.get(key)
-        if hit and time.time() - hit[0] < self.LINE_TTL_SEC:
+        if hit and time.time() - hit[0] < (self.LINE_TTL_SEC if hit[1] else self.LINE_FAIL_TTL_SEC):
             return hit[1]
+        if cached_only:
+            return None
         try:
             line = self.line_lookup() or None
         except Exception:
             line = None
-        if line:
-            self._line_cache[key] = (time.time(), line)
+        self._line_cache[key] = (time.time(), line)
         return line
 
     def baseline_overview(self):
