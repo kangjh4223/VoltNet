@@ -1,0 +1,147 @@
+"""이중 연결 (실험, wifi-dual): 내장·외장을 서로 다른 Wi-Fi 에 붙여 두고, 진단이 '느려짐'을 확정하면 우선순위를 바꿔
+새 연결을 예비 쪽으로 보낸다. 원래 네트워크가 회복되면 되돌린다. 판단 로직은 여기 (순수 함수), 측정·실행은 cli.cmd_wifi_dual.
+
+"Windows 는 끊겨야 바꾸지만 이 프로그램은 느려진 걸 알아채고 구간을 판정해서 미리 바꾼다" (2026-11-22 사용자 결정 3가지):
+  1. 전환 근거 = **메인 진단 판정** (확정 판정, 같은 Wi-Fi, 최근). 판정별로 효과 있는 예비만 (cause.py 규칙):
+     회선 문제 → 예비가 다른 회선(공인 IP)일 때만, DNS·공유기 끊김 → 다른 공유기, 혼잡·신호 → 다른 공유기 또는 다른 대역,
+     내 트래픽 포화·정상·불확실 → 바꾸지 않음. 그리고 예비를 직접 재서 실제로 더 나을 때만.
+  2. 복귀 = **자동**: 원래 네트워크를 출발 주소를 묶어 계속 가볍게 재서, 예비만큼 좋아진 상태가 몇 분 이어지면 되돌림.
+     전환 뒤에는 메인 판정을 쓰지 않는다: 메인 진단은 시작할 때의 어댑터 기준이라 전환 뒤엔 공유기 ping·Wi-Fi 는 내장,
+     외부 ping·DNS·TCP 는 기본 경로(외장)를 따라가 섞인다 → '정상'으로 보여 왕복 전환이 생길 수 있음.
+  3. 예비 = **자동 (다른 회선 우선)**: 후보를 외장으로 재서 다른 회선 → 다른 공유기 → 점수 순 1등. --backup 으로 지정 가능.
+주의: 이미 열린 연결(TCP)은 원래 어댑터에 남는다 (새 연결만 예비로). 같은 2.4GHz 채널 둘은 서로 방해한다.
+"""
+import statistics
+
+from netdiag.experimental import cause
+
+PRIMARY, BACKUP = "primary", "backup"
+
+DEFAULT = {
+    "window_sec": 60,          # 가벼운 측정의 최근 구간
+    "min_samples": 10,         # 이보다 적으면 판단 안 함
+    "confirm_polls": 2,        # 문제 판정 + 예비가 나음이 이만큼 연속이어야 전환 (5초 간격 → 10초)
+    "better_ratio": 0.7,       # 예비 외부 p90 이 원래의 이 비율 이하면 '확실히 나음'
+    "better_loss_pp": 4.0,     # 또는 외부 손실률이 이만큼(%p) 이상 적으면 (메인 판정의 외부 손실 기준과 같은 크기)
+    "backup_loss_max": 5.0,    # 예비 자체 손실이 이보다 크면 안 감
+    "recover_loss_max": 2.0,   # 복귀 조건: 원래 네트워크 외부 손실이 이 이하
+    "recover_ratio": 1.2,      # 그리고 외부 p90 이 예비의 이 배 + recover_slack_ms 이하
+    "recover_slack_ms": 10.0,
+    "recover_sec": 180,        # 복귀 조건이 이만큼 이어져야 되돌림 (왕복 전환 막기)
+    "min_backup_sec": 180,     # 전환 뒤 최소 이만큼은 예비에 머묾
+    "cooldown_sec": 120,       # 되돌린 뒤 이만큼은 다시 전환 안 함
+    "verdict_max_age_sec": 30,  # 메인 진단 판정이 이보다 오래되면 안 씀 (진단은 5초마다 판정)
+}
+
+
+def light_stats(samples, now, window_sec=60):
+    """[(시각, rtt 또는 None)] → 최근 window 의 {n, loss_pct, p90} (순수 함수)."""
+    w = [r for t, r in samples or [] if now - t <= window_sec]
+    ok = sorted(r for r in w if r is not None)
+    p90 = ok[min(len(ok) - 1, int(round(0.9 * (len(ok) - 1))))] if ok else None
+    return {"n": len(w), "loss_pct": 100.0 * (len(w) - len(ok)) / len(w) if w else None, "p90": p90,
+            "p50": statistics.median(ok) if ok else None}
+
+
+def backup_fits(mode, info):
+    """판정 방식(cause)에 이 예비가 효과 있는지 (순수 함수). info: {same_router, same_radio, same_line}."""
+    if mode == cause.OTHER_LINE:
+        return info.get("same_line") is False          # 다른 회선이 확인돼야 (모르면 안 감)
+    if mode == cause.OTHER_ROUTER:
+        return not info.get("same_router")
+    if mode == cause.OTHER_RADIO:
+        return not info.get("same_radio")
+    return False                                        # STAY: 바꾸지 않음
+
+
+def backup_better(primary, backup, cfg=DEFAULT):
+    """예비(외부 ping)가 원래보다 확실히 나은지 (순수 함수). 반환: (bool, 이유)."""
+    if (backup.get("n") or 0) < cfg["min_samples"] or (primary.get("n") or 0) < cfg["min_samples"]:
+        return False, "측정이 아직 적어요"
+    if backup["loss_pct"] is None or backup["loss_pct"] > cfg["backup_loss_max"]:
+        return False, f"예비도 손실이 많아요 ({backup['loss_pct']:.0f}%)" if backup["loss_pct"] is not None else "예비 응답 없음"
+    if primary["loss_pct"] is not None and primary["loss_pct"] - backup["loss_pct"] >= cfg["better_loss_pp"]:
+        return True, f"외부 손실 {primary['loss_pct']:.0f}% → 예비 {backup['loss_pct']:.0f}%"
+    if primary.get("p90") is not None and backup.get("p90") is not None \
+            and backup["p90"] <= primary["p90"] * cfg["better_ratio"]:
+        return True, f"외부 응답 p90 {primary['p90']:.0f}ms → 예비 {backup['p90']:.0f}ms"
+    if primary.get("p90") is None and backup.get("p90") is not None:
+        return True, "원래 네트워크가 외부 응답이 없어요"
+    return False, "예비가 확실히 낫지 않아요"
+
+
+def primary_recovered(primary, backup, cfg=DEFAULT):
+    """원래 네트워크가 예비만큼 좋아졌는지 (순수 함수)."""
+    if (primary.get("n") or 0) < cfg["min_samples"] or primary.get("loss_pct") is None or primary.get("p90") is None:
+        return False
+    if primary["loss_pct"] > cfg["recover_loss_max"]:
+        return False
+    ref = backup.get("p90")
+    return ref is None or primary["p90"] <= ref * cfg["recover_ratio"] + cfg["recover_slack_ms"]
+
+
+class Controller:
+    """전환 상태 기계 (순수: 시각·판정·측정값을 받아 할 일을 돌려줌). step(...) → (할 일 'switch'|'return'|None, 이유)."""
+
+    def __init__(self, cfg=None, now=0.0):
+        self.cfg = dict(DEFAULT, **(cfg or {}))
+        self.state, self.streak = PRIMARY, 0
+        self.switched_at, self.returned_at, self.recover_since = None, None, None
+
+    def step(self, now, verdict, mode, fits, primary, backup):
+        c = self.cfg
+        if self.state == PRIMARY:
+            if self.returned_at is not None and now - self.returned_at < c["cooldown_sec"]:
+                self.streak = 0
+                return None, "되돌린 지 얼마 안 돼서 기다려요"
+            if not verdict or mode == cause.STAY:
+                self.streak = 0
+                return None, "진단 판정상 바꿀 이유가 없어요" if verdict else "쓸 수 있는 진단 판정이 없어요"
+            if not fits:
+                self.streak = 0
+                return None, "예비가 이 원인에는 효과가 없어요"
+            ok, why = backup_better(primary, backup, c)
+            if not ok:
+                self.streak = 0
+                return None, why
+            self.streak += 1
+            if self.streak < c["confirm_polls"]:
+                return None, f"확인 중 ({self.streak}/{c['confirm_polls']}): {why}"
+            self.state, self.switched_at, self.streak, self.recover_since = BACKUP, now, 0, None
+            return "switch", f"{verdict} · {why}"
+        # BACKUP: 메인 판정은 섞여서 안 씀. 원래 네트워크를 직접 잰 값으로만
+        if primary_recovered(primary, backup, c):
+            self.recover_since = self.recover_since if self.recover_since is not None else now
+        else:
+            self.recover_since = None
+            return None, "원래 네트워크가 아직 회복되지 않았어요"
+        if now - self.switched_at < c["min_backup_sec"]:
+            return None, "예비로 바꾼 지 얼마 안 돼서 머물러요"
+        if now - self.recover_since < c["recover_sec"]:
+            return None, f"원래 네트워크 회복 확인 중 ({now - self.recover_since:.0f}/{c['recover_sec']}초)"
+        self.state, self.returned_at, self.recover_since = PRIMARY, now, None
+        return "return", "원래 네트워크가 회복됐어요"
+
+
+def choose_backup(results, primary_radio):
+    """외장으로 잰 후보 중 예비 고르기 (순수 함수): 인터넷 되는 것 중 지금과 같은 전파(같은 공유기·대역)는 빼고,
+    다른 회선 → 다른 공유기 → 회선 모름 순, 그 안에서 점수 높은 순. 없으면 None."""
+    pr, pb = (primary_radio or (None, None))
+    cand = [r for r in results if r.get("postscore") is not None and not r.get("invalid") and not r.get("was_connected")
+            and r.get("radio") and tuple(r["radio"]) != (pr, pb)]
+    if not cand:
+        return None
+
+    def rank(r):
+        same_line = (r.get("line") or {}).get("same_as_current")
+        same_router = pr is not None and r["radio"][0] == pr
+        return (0 if same_line is False else 2 if same_line is True else 1, 1 if same_router else 0, -r["postscore"])
+    return sorted(cand, key=rank)[0]
+
+
+def backup_info(rec, primary_radio):
+    """예비 후보 측정 결과 → backup_fits 에 넣을 정보 (순수 함수)."""
+    pr, pb = primary_radio or (None, None)
+    rk, band = rec.get("radio") or (None, None)
+    return {"same_router": bool(pr and rk == pr), "same_radio": bool(pr and rk == pr and band == pb),
+            "same_line": (rec.get("line") or {}).get("same_as_current")}

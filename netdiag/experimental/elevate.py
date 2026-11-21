@@ -215,15 +215,16 @@ class MetricGuard:
     도우미가 adapter_wait_sec 동안 다시 꽂히기를 기다리고, 그래도 없으면 기록이 남아 다음 실행 때 되돌린다."""
 
     def __init__(self, alias, metric=500, ready_timeout=60.0, guid=None, description=None,
-                 pending_path=None, adapter_wait_sec=120):
-        self.alias, self.metric, self.ready_timeout = alias, metric, ready_timeout
+                 pending_path=None, adapter_wait_sec=120, force=False):
+        # force: 이미 우선순위가 낮아도 도우미를 띄운다 (이중 연결은 실행 중에 우선순위를 바꿔야 해서 도우미가 늘 필요)
+        self.alias, self.metric, self.ready_timeout, self.force = alias, metric, ready_timeout, force
         self.guid, self.description = norm_guid(guid), description
         self.pending_path, self.adapter_wait_sec = pending_path, adapter_wait_sec
         self.active, self.note, self.dir, self.restored, self.via = False, "", None, None, None
 
     def __enter__(self):
         cur = current_metrics(self.alias)
-        if cur and all(c["metric"] >= self.metric for c in cur):
+        if cur and all(c["metric"] >= self.metric for c in cur) and not self.force:
             self.note = f"이미 우선순위가 낮아요 (메트릭 {', '.join(str(c['metric']) for c in cur)})"
             return self
         if self.guid and cur:
