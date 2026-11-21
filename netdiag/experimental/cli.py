@@ -56,6 +56,7 @@ def cmd_wifi_scan(args):
         sys.exit(f"Wi-Fi 정보를 읽지 못했어요: {e}{hint}")
 
     rows = build_candidates(bss, nets, cfg)
+    remember_scan(args, rows)
     print(f"공유기(BSSID) {len(bss)}개 · 네트워크 {len(rows)}개 · 신호 기준 {cfg['min_rssi_dbm']}dBm\n")
     cols = [("SSID", 24, "l"), ("점수", 7, "r"), ("신호", 8, "r"), ("대역", 5, "r"), ("채널", 5, "r"),
             ("규격", 7, "r"), ("폭", 5, "r"), ("최대속도", 9, "r"), ("사용률", 7, "r"), ("기기", 5, "r"),
@@ -227,6 +228,7 @@ def _prepare(args, cfg):
         _, rows = _scan_rows(st0.get("description"), cfg, not args.no_scan)
     except WlanError as e:
         sys.exit(f"Wi-Fi 정보를 읽지 못했어요: {e}")
+    remember_scan(args, rows)
     by_profile = {r["profile"]: r for r in rows if r["profile"]}
     orig_profile = next((r["profile"] for r in rows if r["connected"]), None)
     skipped = []
@@ -289,16 +291,42 @@ def _try_portal(ip, cfg, args):
     return rec
 
 
-def _line_of(src_ip, ref_ip, isp_cache):
-    """후보 연결(출발 주소 src_ip)의 회선: {isp, same_as_current}. 공인 IP 는 저장하지 않는다 (개인정보, 메모리에서 비교만).
-    same_as_current: 공인 IP 가 지금 네트워크와 같으면 True(같은 회선), 다르면 False, 모르면 None."""
+def _line_of(src_ip, ref_ip, isp_cache, salt=None):
+    """후보 연결(출발 주소 src_ip)의 회선: {isp, same_as_current, line_id}. 공인 IP 는 저장하지 않는다 (개인정보, 메모리에서
+    비교만). same_as_current: 공인 IP 가 지금 네트워크와 같으면 True(같은 회선), 다르면 False, 모르면 None.
+    line_id: 네트워크 기억용 솔트 해시 (salt 가 있을 때만, IP 로 되돌릴 수 없음)."""
     from netdiag import lineinfo
+    from netdiag.experimental.netmemo import line_id
     ip = lineinfo.public_ip(src_ip).get("ip") if src_ip else None
     if not ip:
-        return {"isp": None, "same_as_current": None}
+        return {"isp": None, "same_as_current": None, "line_id": None}
     if ip not in isp_cache:
         isp_cache[ip] = lineinfo.isp_of(ip)[0]
-    return {"isp": isp_cache[ip], "same_as_current": lineinfo.same_line({"public_ip": ip}, {"public_ip": ref_ip})}
+    return {"isp": isp_cache[ip], "same_as_current": lineinfo.same_line({"public_ip": ip}, {"public_ip": ref_ip}),
+            "line_id": line_id(salt, ip) if salt else None}
+
+
+def remember_scan(args, rows):
+    """스캔 결과를 연결 없이 바로 네트워크 기억에 (--no-memo 면 안 함). 오래 안 본 네트워크는 정리."""
+    memo = _memo(args)
+    if memo is None:
+        return
+    from netdiag.experimental import netmemo
+    netmemo.remember_scan_rows(memo, rows)
+    netmemo.prune(memo)
+    netmemo.save(memo)
+
+
+def _row_router(r):
+    return router_key((r.get("best") or {}).get("bssid"))
+
+
+def _memo(args):
+    """네트워크 기억 (netmemo). --no-memo 면 None (안 읽고 안 남김)."""
+    if getattr(args, "no_memo", False):
+        return None
+    from netdiag.experimental import netmemo
+    return netmemo.load()
 
 
 def _run_probes(alias, targets, cfg, args, t_start, created):
@@ -312,9 +340,13 @@ def _run_probes(alias, targets, cfg, args, t_start, created):
     results = []
     # 같은 회선 가리기: 지금 네트워크(내장)의 공인 IP 를 먼저 알아 두고 후보마다 비교 (lineinfo, 요청 1번씩)
     from netdiag import lineinfo
+    from netdiag.experimental import netmemo
     src0 = pl.ip_config(alias)[0]
     ref_ip = lineinfo.public_ip(src0).get("ip") if src0 else None
     isp_cache = {}
+    memo = _memo(args)
+    salt = memo["salt"] if memo else None
+    adapter = pl.wifi_state(meas).get("description")
     for r in targets:
         if time.perf_counter() - t_start > pc["budget_sec"]:
             print(f"  {r['ssid']}: 시간 제한({pc['budget_sec']}초)으로 건너뜀")
@@ -326,6 +358,13 @@ def _run_probes(alias, targets, cfg, args, t_start, created):
                             "measured_on": meas, "was_connected": r["connected"], "connect_ok": False,
                             "connect_sec": 0.0, "note": why, "invalid": why})
             break
+        known_bad = memo and meas != alias and netmemo.known_unconnectable(memo, r["ssid"], _row_router(r), adapter)
+        if known_bad:
+            print(f"  {r['ssid']}: 건너뜀 (지난번에 이 측정 어댑터로 못 붙음: {known_bad}, 저장된 정보. 다시 시도하려면 --no-memo)")
+            results.append({"ssid": r["ssid"], "profile": r["profile"], "open": r["open"], "prescore": r["prescore"],
+                            "measured_on": meas, "was_connected": r["connected"], "connect_ok": False,
+                            "connect_sec": 0.0, "note": f"저장된 정보: {known_bad}", "from_memo": True})
+            continue
         print(f"  {r['ssid']}{' (열린 Wi-Fi)' if r['open'] else ''} 연결 중…", end="", flush=True)
         prof, note = r["profile"], ""
         if r["open"] and not prof:
@@ -341,6 +380,8 @@ def _run_probes(alias, targets, cfg, args, t_start, created):
                 have.add(prof)
             else:
                 prof, note = None, why or "측정 어댑터로 프로필을 복사하지 못함"
+                if memo is not None and why:       # 보안 방식·Enterprise 처럼 다시 해도 같은 이유만 기억
+                    netmemo.remember_unconnectable(memo, r["ssid"], _row_router(r), adapter, why)
         already = pl.wifi_state(meas).get("ssid") == r["ssid"]
         trace = []
         if not prof:
@@ -387,8 +428,11 @@ def _run_probes(alias, targets, cfg, args, t_start, created):
                   f"다운 {_fmt(m['dl_mbps'], 'Mbps')} · 외부 {_fmt(m['ext_p50'], 'ms')} · "
                   f"공유기 p90 {_fmt(m['gw_p90'], 'ms', 1)} · 사용 중 {_fmt(m.get('ext_load_p50'), 'ms')}")
         if m["internet"]:
-            rec["line"] = _line_of(ip, ref_ip, isp_cache)
+            rec["line"] = _line_of(ip, ref_ip, isp_cache, salt)
             ln = rec["line"]
+            if memo is not None:
+                netmemo.remember_line(memo, r["ssid"], radio[0], ln["line_id"], ln["isp"])
+                netmemo.remember_score(memo, r["ssid"], radio[0], score)
             if ln["isp"] or ln["same_as_current"] is not None:
                 line_txt = {True: "지금과 같은 회선", False: "다른 회선", None: "같은 회선인지 모름"}[ln["same_as_current"]]
                 print(f"    회선: {ln['isp'] or '통신사 모름'} · {line_txt}")
@@ -399,6 +443,8 @@ def _run_probes(alias, targets, cfg, args, t_start, created):
     note = align_download(results, cfg)
     if note:
         print(f"  ※ {note}")
+    if memo is not None:
+        netmemo.save(memo)
     return results
 
 
@@ -582,6 +628,29 @@ def mark_cause_exclusions(results, mode, cur_router, cur_band):
     return out
 
 
+def memo_same_line_targets(targets, memo, alias, cur_lid=None, now=None):
+    """회선 문제일 때: 저장된 회선이 지금과 같은 후보를 연결하기 전에 뺀다 (지금 연결은 남김).
+    cur_lid 를 안 주면 지금 내장의 공인 IP 를 물어 해시한다. 반환: (남길 후보, [(후보, 이유)])"""
+    from netdiag.experimental import netmemo
+    if not memo:
+        return targets, []
+    if cur_lid is None:
+        from netdiag import lineinfo
+        from netdiag.experimental import probe_live as pl
+        src = pl.ip_config(alias)[0]
+        cur_lid = netmemo.line_id(memo["salt"], lineinfo.public_ip(src).get("ip") if src else None)
+    if not cur_lid:
+        return targets, []
+    keep, out = [], []
+    for r in targets:
+        k = None if r.get("connected") else netmemo.known_line(memo, r["ssid"], _row_router(r), now)
+        if k and k[0] == cur_lid:
+            out.append((r, f"같은 회선 (저장된 정보, {netmemo.age_text(k[2])} 확인)"))
+        else:
+            keep.append(r)
+    return keep, out
+
+
 def _cause_setup(args, alias):
     """--cause / 최근 진단 → {verdict, mode, reason, source}. 모르는 값이면 끝."""
     from netdiag.experimental import cause, probe_live as pl
@@ -627,6 +696,9 @@ def cmd_wifi_switch(args):
     w0 = pl.wifi_state(alias)
     cur_router, cur_band = router_key(w0.get("bssid")), _band(w0.get("band"))
     targets, dropped = cause_targets(targets, cz["mode"], cur_router, cur_band)
+    if cz["mode"] == cause.OTHER_LINE:
+        targets, more = memo_same_line_targets(targets, _memo(args), alias)
+        dropped += more
     for r, why in dropped:
         print(f"  (빼요) {r['ssid']}: {why}")
     if not any(not r.get("connected") for r in targets):
@@ -862,6 +934,8 @@ def _common_args(s):
     s.add_argument("--save", nargs="?", const="reports/experimental", default="reports/experimental",
                    help="결과 JSON 저장 폴더 (기본 reports/experimental)")
     s.add_argument("-v", "--verbose", action="store_true")
+    s.add_argument("--no-memo", action="store_true",
+                   help="네트워크 기억(같은 회선 묶음·연결 안 되는 네트워크)을 쓰지도 남기지도 않음")
 
 
 def add_parsers(sub):
@@ -903,4 +977,5 @@ def add_parsers(sub):
     s.add_argument("--save", nargs="?", const="reports/experimental", default=None,
                    help="원본(BSS·IE 포함)을 JSON 으로 저장 (기본 reports/experimental)")
     s.add_argument("-v", "--verbose", action="store_true", help="점수 내역과 BSSID 별 정보")
+    s.add_argument("--no-memo", action="store_true", help="본 네트워크를 네트워크 기억에 남기지 않음")
     s.set_defaults(func=cmd_wifi_scan)

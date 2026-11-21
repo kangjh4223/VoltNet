@@ -156,7 +156,9 @@ def test_line_of_compares_public_ip_without_storing_it(monkeypatch):
     a = xcli._line_of("10.0.0.2", "203.0.113.7", cache)
     b = xcli._line_of("172.20.10.2", "203.0.113.7", cache)
     xcli._line_of("10.0.0.2", "203.0.113.7", cache)
-    assert a == {"isp": "KT", "same_as_current": True} and b == {"isp": "SK텔레콤", "same_as_current": False}
+    assert a == {"isp": "KT", "same_as_current": True, "line_id": None}
+    assert b == {"isp": "SK텔레콤", "same_as_current": False, "line_id": None}
     assert len(calls) == 2                                              # 통신사 조회는 IP 마다 한 번
     assert "203.0.113.7" not in str(a) + str(b)                          # 결과(JSON)에 공인 IP 를 남기지 않음
-    assert xcli._line_of(None, "203.0.113.7", cache) == {"isp": None, "same_as_current": None}
+    assert xcli._line_of(None, "203.0.113.7", cache) == {"isp": None, "same_as_current": None, "line_id": None}
+    assert xcli._line_of("10.0.0.2", "203.0.113.7", cache, salt="s")["line_id"] == __import__("netdiag.experimental.netmemo", fromlist=["x"]).line_id("s", "203.0.113.7")

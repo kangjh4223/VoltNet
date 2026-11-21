@@ -67,6 +67,11 @@ def _make_engine(args):
     line_lookup = None
     if getattr(args, "sim", None) is None:          # 실제 측정일 때만 회선 정보(공인 IP·통신사) 조회, 표시용
         from netdiag.lineinfo import line_info as line_lookup
+        try:                                        # (실험 브랜치) 진단·화면이 회선을 물을 때 갈아타기용 네트워크 기억에도 남김
+            from netdiag.experimental.netmemo import wrap_line_lookup
+            line_lookup = wrap_line_lookup(line_lookup)
+        except ImportError:
+            pass
     return Engine(Storage(args.db), cfg, _probe_factory(args), line_lookup=line_lookup), cfg
 
 
