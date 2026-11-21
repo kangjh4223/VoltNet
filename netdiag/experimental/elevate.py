@@ -3,6 +3,7 @@
 외장 어댑터가 Wi-Fi 에 붙으면 Windows 가 사용자 트래픽을 그쪽으로 보낼 수 있다. 측정 트래픽은 출발 주소를
 묶어서 보내므로, 외장의 메트릭만 크게(우선순위 낮게) 하면 사용자 트래픽은 내장으로 그대로 간다.
 메트릭 변경은 관리자 권한이 필요해서, UAC 를 한 번 띄워 작은 도우미(PowerShell)를 관리자로 실행한다.
+`wifi-setup` 으로 작업 스케줄러 도우미를 설치해 두면(taskhelper.py, 설치 때 UAC 1번) 그 뒤로는 UAC 없이 띄운다.
 도우미는 원래 값을 저장 → 바꿈 → 이 프로그램이 끝나거나(정지 파일) 죽으면(부모 PID 사라짐) 원래 값으로 되돌린다.
 도는 동안 'set' 파일로 메트릭을 다시 바꿀 수 있다 (끊김 없이 갈아타기: 잠깐 외장을 기본 경로로. UAC 는 처음 한 번만).
 """
@@ -31,6 +32,7 @@ def _ps_str(s):
 
 
 def _restore_block(wait_sec):
+    # wait_sec: 정수 또는 PowerShell 식('$waitSec', 작업 도우미가 요청 파일에서 검증한 값)
     """원래 값으로 되돌리는 PowerShell 부분 (도우미·복구 전용 스크립트 공통). $alias, $guid, $dir, $orig 가 있어야 한다.
     어댑터는 GUID 로 찾는다 (다시 꽂으면 이름이 바뀔 수 있음). 없으면 wait_sec 동안 다시 꽂히기를 기다린다
     (그동안 'wait_adapter' 파일). 되돌린 뒤 실제 값을 다시 읽어 확인하고, 결과는 파일 '이름'으로 남긴다
@@ -53,7 +55,7 @@ function Restore-Orig($a) {{
     elseif ($o.auto -eq 'Enabled') {{ if ([string]$i.AutomaticMetric -ne 'Enabled') {{ $bad++ }} }}
     elseif ([int]$i.InterfaceMetric -ne [int]$o.metric) {{ $bad++ }} }}
   return ($bad -eq 0) }}
-$deadline = (Get-Date).AddSeconds({int(wait_sec)})
+$deadline = (Get-Date).AddSeconds({wait_sec if isinstance(wait_sec, str) else int(wait_sec)})
 $a = Find-Alias
 while (-not $a -and (Get-Date) -lt $deadline) {{
   New-Item -ItemType File -Force (Join-Path $dir 'wait_adapter') | Out-Null
@@ -65,33 +67,39 @@ Set-Content -Encoding UTF8 (Join-Path $dir 'done') 'ok'
 """
 
 
-def metric_script(alias, metric, parent_pid, work_dir, guid="", wait_sec=120):
-    """도우미 PowerShell 스크립트 (순수 함수). work_dir 에 state.json / ready / done 파일,
-    도는 동안 set(바꿀 메트릭, 1~9999 정수만) → set_ok / set_bad.
-    끝나면(정지 파일 또는 부모 PID 사라짐) 원래 값으로. 그때 어댑터가 빠져 있으면 wait_sec 동안 다시 꽂히기를 기다린다."""
-    a, d, g = _ps_str(alias), _ps_str(work_dir), _ps_str(norm_guid(guid))
-    return f"""$ErrorActionPreference = 'SilentlyContinue'
-$alias = {a}; $dir = {d}; $guid = {g}
-$orig = @(Get-NetIPInterface -InterfaceAlias $alias | ForEach-Object {{
-  [pscustomobject]@{{ af = [int]$_.AddressFamily; auto = [string]$_.AutomaticMetric; metric = [int]$_.InterfaceMetric }} }})
+def guard_body():
+    """도우미 본문 (UAC 로 띄울 때와 작업 스케줄러로 띄울 때 공통, 순수 함수). 필요한 변수:
+    $alias(어댑터 이름) $dir(결과 파일 폴더) $guid $metric(낮출 값) $ppid(부모 PID) $waitSec(빠졌을 때 기다릴 초).
+    work_dir 에 state.json / ready / done 파일, 도는 동안 set(바꿀 메트릭, 1~9999 정수만) → set_ok / set_bad.
+    끝나면(정지 파일 또는 부모 PID 사라짐) 원래 값으로. 그때 어댑터가 빠져 있으면 $waitSec 동안 다시 꽂히기를 기다린다."""
+    return """$orig = @(Get-NetIPInterface -InterfaceAlias $alias | ForEach-Object {
+  [pscustomobject]@{ af = [int]$_.AddressFamily; auto = [string]$_.AutomaticMetric; metric = [int]$_.InterfaceMetric } })
 $orig | ConvertTo-Json -Compress | Set-Content -Encoding UTF8 (Join-Path $dir 'state.json')
-Set-NetIPInterface -InterfaceAlias $alias -InterfaceMetric {int(metric)}
-$now = @(Get-NetIPInterface -InterfaceAlias $alias | ForEach-Object {{ [int]$_.InterfaceMetric }}) -join ','
+Set-NetIPInterface -InterfaceAlias $alias -InterfaceMetric $metric
+$now = @(Get-NetIPInterface -InterfaceAlias $alias | ForEach-Object { [int]$_.InterfaceMetric }) -join ','
 Set-Content -Encoding UTF8 (Join-Path $dir 'ready') $now
 $set = Join-Path $dir 'set'
-while ((Get-Process -Id {int(parent_pid)} -ErrorAction SilentlyContinue) -and -not (Test-Path (Join-Path $dir 'stop'))) {{
-  if (Test-Path $set) {{
+while ((Get-Process -Id $ppid -ErrorAction SilentlyContinue) -and -not (Test-Path (Join-Path $dir 'stop'))) {
+  if (Test-Path $set) {
     $p = ([string](Get-Content $set -Raw)).Trim().Split(',')
     Remove-Item $set -Force
     $seq = 0; $v = 0
     $ok = $p.Count -eq 2 -and [int]::TryParse($p[0], [ref]$seq) -and [int]::TryParse($p[1], [ref]$v) -and $v -ge 1 -and $v -le 9999
-    if ($ok) {{
+    if ($ok) {
       Set-NetIPInterface -InterfaceAlias $alias -InterfaceMetric $v
-      $now = @(Get-NetIPInterface -InterfaceAlias $alias | ForEach-Object {{ [int]$_.InterfaceMetric }})
-      $res = if ($now.Count -gt 0 -and -not ($now | Where-Object {{ $_ -ne $v }})) {{ 'ok' }} else {{ 'bad' }}
-      New-Item -ItemType File -Force (Join-Path $dir "set_${{res}}_$seq") | Out-Null }} }}
-  Start-Sleep -Milliseconds 200 }}
-""" + _restore_block(wait_sec)
+      $now = @(Get-NetIPInterface -InterfaceAlias $alias | ForEach-Object { [int]$_.InterfaceMetric })
+      $res = if ($now.Count -gt 0 -and -not ($now | Where-Object { $_ -ne $v })) { 'ok' } else { 'bad' }
+      New-Item -ItemType File -Force (Join-Path $dir "set_${res}_$seq") | Out-Null } }
+  Start-Sleep -Milliseconds 200 }
+""" + _restore_block("$waitSec")
+
+
+def metric_script(alias, metric, parent_pid, work_dir, guid="", wait_sec=120):
+    """UAC 로 띄우는 도우미 (순수 함수): 값을 머리에 넣고 공통 본문(guard_body)."""
+    a, d, g = _ps_str(alias), _ps_str(work_dir), _ps_str(norm_guid(guid))
+    return (f"$ErrorActionPreference = 'SilentlyContinue'\n"
+            f"$alias = {a}; $dir = {d}; $guid = {g}\n"
+            f"$metric = {int(metric)}; $ppid = {int(parent_pid)}; $waitSec = {int(wait_sec)}\n" + guard_body())
 
 
 def _orig_literal(original):
@@ -154,6 +162,19 @@ def _launch(script, work_dir):
     return (rc > 32), ("" if rc > 32 else "관리자 권한을 받지 못했어요 (UAC 취소)")
 
 
+def launch(req, fallback_script, work_dir):
+    """관리자 도우미 띄우기. 작업 스케줄러 도우미가 설치돼 있고 이 어댑터가 등록돼 있으면 UAC 없이 (taskhelper),
+    아니면 fallback_script 를 UAC 로. req: 작업 도우미 요청 {mode, guid, dir, ...}.
+    반환: (시작했는지, 못 했으면 이유, 'task' | 'uac')."""
+    from netdiag.experimental import taskhelper
+    if taskhelper.ready(req.get("guid")):
+        ok, why = taskhelper.run(req)
+        if ok:
+            return True, "", "task"
+    ok, why = _launch(fallback_script, work_dir)
+    return ok, why, "uac"
+
+
 DONE = ("done_ok", "done_bad", "done_missing")
 
 
@@ -170,7 +191,8 @@ def done_state(work_dir):
 def restore_metrics(alias, guid, original, timeout=90.0):
     """지난번에 못 되돌린 메트릭을 원래 값으로 (복구 전용 도우미, UAC). 반환: (되돌렸는지, 설명)."""
     d = tempfile.mkdtemp(prefix="netdiag_metric_fix_")
-    ok, why = _launch(restore_script(alias, guid, original, d), d)
+    req = {"mode": "restore", "guid": norm_guid(guid), "dir": d, "orig": original}
+    ok, why, _ = launch(req, restore_script(alias, guid, original, d), d)
     if not ok:
         return False, why
     t0 = time.time()
@@ -197,7 +219,7 @@ class MetricGuard:
         self.alias, self.metric, self.ready_timeout = alias, metric, ready_timeout
         self.guid, self.description = norm_guid(guid), description
         self.pending_path, self.adapter_wait_sec = pending_path, adapter_wait_sec
-        self.active, self.note, self.dir, self.restored = False, "", None, None
+        self.active, self.note, self.dir, self.restored, self.via = False, "", None, None, None
 
     def __enter__(self):
         cur = current_metrics(self.alias)
@@ -207,8 +229,10 @@ class MetricGuard:
         if self.guid and cur:
             pending.add_metric(self.guid, self.alias, self.description, cur, self.pending_path)
         self.dir = tempfile.mkdtemp(prefix="netdiag_metric_")
-        ok, why = _launch(metric_script(self.alias, self.metric, os.getpid(), self.dir, self.guid,
-                                        self.adapter_wait_sec), self.dir)
+        req = {"mode": "guard", "guid": self.guid, "dir": self.dir, "metric": int(self.metric), "ppid": os.getpid(),
+               "wait": int(self.adapter_wait_sec)}
+        ok, why, self.via = launch(req, metric_script(self.alias, self.metric, os.getpid(), self.dir, self.guid,
+                                                      self.adapter_wait_sec), self.dir)
         if not ok:
             self.note = why
             if self.guid:
@@ -218,7 +242,8 @@ class MetricGuard:
         while time.time() - t0 < self.ready_timeout:
             if os.path.exists(os.path.join(self.dir, "ready")):
                 self.active = True
-                self.note = f"메트릭 {self.metric} 으로 낮춤 (끝나면 원래대로)"
+                self.note = (f"메트릭 {self.metric} 으로 낮춤 (끝나면 원래대로"
+                             + (", 등록된 관리자 작업이라 UAC 없음)" if self.via == "task" else ")"))
                 return self
             time.sleep(0.3)
         # 늦게 뜬 도우미가 바꿨다가 정지 파일을 보고 되돌릴 수 있으니 기록은 남긴다 (다음 실행이 값을 보고 정리)

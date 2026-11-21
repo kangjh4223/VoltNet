@@ -281,6 +281,9 @@ python -m netdiag wifi-probe --probe-iface "Wi-Fi 2" -v   # (실험) 외장 어�
 python -m netdiag wifi-bench [--rounds 3] [--gap 0]   # (실험) 짧은 측정 신뢰도: 네트워크마다 긴 측정(30+10초) 한 번에서 앞부분을
                                                    # 잘라 짧은 측정(3+2 ~ 20+10초)과 비교 (bench.py). 점수차·1등 일치·지표별 오차·
                                                    # 라운드 간 범위 → reports/experimental/bench-*.json. --analyze FILE 로 다시 분석
+python -m netdiag wifi-setup --probe-iface "Wi-Fi 2"  # (실험) 관리자 작업 설치 (UAC 1번) → 이후 외장 측정에 UAC 없음 (taskhelper.py)
+python -m netdiag wifi-setup --status                 #        설치 상태 (허용 어댑터, 도우미가 최신인지)
+python -m netdiag wifi-setup --remove                 #        작업·도우미 파일 삭제 (UAC 1번). 앱 코드(도우미)를 고친 뒤엔 다시 설치
 
 # 시뮬레이션 (어느 OS 든)
 python -m netdiag baseline --name 테스트 --sim
@@ -441,10 +444,35 @@ LLM: 쓰지 않음 (설계 결정 1, 2026-11-18). 코드에서 기본 꺼짐 (�
           실험 모듈이 없으면 ImportError 로 건너뜀)
         - 실기 (11/21 밤): wifi-scan + 진단 쪽 조회만 했는데 기억에 집 SSID 3개(대역·프로필)와 지금 연결의 회선
           'SK브로드밴드 (해시)'가 남음. 파일에 IP 주소 없음 확인
-    - **UAC 창 줄이기**: (A) 설치 때 UAC 한 번으로 외장 우선순위를 낮게 고정 → 측정 때 UAC 없음 (끊김 없이 넘기기는 못 함,
-      대부분 Windows 가 알아서 넘겨서 충분). (B) 설치 때 작업 스케줄러에 '가장 높은 권한' 작업 등록 → `schtasks /run` 으로
-      UAC 없이 지금 도우미(요청 파일 → 결과 파일) 실행. 도우미는 정해진 어댑터·1~9999 정수만 받기, 제거 명령도.
-      (C) Windows 서비스는 캡스톤엔 과함. 아래 '이중 연결'까지 하면 B
+    - [x] **UAC 창 줄이기 = 작업 스케줄러 관리자 도우미** (2026-11-22, `experimental/taskhelper.py`, `wifi-setup`,
+      `tests/test_experimental_taskhelper.py`). **중요 (사용자 결정): 개발·시연은 `wifi-setup` 명령, 배포할 때는 인스톨러가
+      같은 등록을 대신 한다** (Inno Setup 등이 설치 때 관리자로 작업 등록·폴더 권한, 제거 때 해제). 설치는 선택: 안 하면 지금처럼 UAC
+      - 고른 이유: (A) 외장 우선순위 영구 고정은 UAC 가 설치 때 1번이지만 끊김 없이 갈아타기(갈아탈 때 외장 우선순위를 잠깐 올림)를
+        못 함. (C) Windows 서비스는 효과(UAC 없음)는 같은데 pywin32 의존성·LocalSystem 상주·통신 통로(named pipe) 보안·로그·
+        업데이트 관리가 커서 캡스톤엔 과함, 서비스가 유리한 '로그인 없이 계속 일하기'가 우리에겐 필요 없음. (B) 작업 스케줄러는
+        설치 때 UAC 1번, 그 뒤 실행 중에도 우선순위를 자유롭게 바꿀 수 있어서 끊김 없이 갈아타기·이중 연결(나중)까지 됨
+      - 구조: 설치(UAC 1번)가 `%ProgramData%\netdiag\helper.ps1` + `allowed.json`(허용 외장 어댑터 GUID) 을 두고 작업
+        `\netdiag\metric-helper`(지금 사용자, 가장 높은 권한, 대화형 로그온, 숨기지 않음)를 등록. 사용할 때는 앱이
+        `%LOCALAPPDATA%\netdiag\helper\request.json` 에 요청({mode guard|restore, guid, dir, metric, ppid, wait | orig})을 쓰고
+        `schtasks /run` → 작업이 helper.ps1 을 관리자로 → 요청을 읽자마자 지우고 검증 → 기존 도우미 본문과 같은 동작
+        (`elevate.guard_body` 공통: 원래 값 저장 → 바꿈 → set 파일로 다시 바꿈 → 부모 PID 가 사라지거나 stop 파일이면 되돌리고
+        값 확인, 결과는 파일 이름). `elevate.launch` 가 설치돼 있으면 작업, 아니면(또는 작업 실행 실패) UAC 로 같은 본문
+      - **보안 (관리자로 도는 스크립트라 제일 중요)**:
+        ① 도우미·허용 목록은 관리자만 고칠 수 있는 폴더에: 설치가 미리 있던 `%ProgramData%\netdiag` 를 지우고 새로 만들어
+        소유자 Administrators, 상속 끊고 Administrators·SYSTEM 전체 / Users 읽기·실행만 (`icacls`, 로캘 무관 SID).
+        복사 뒤 SHA-256 이 앱이 만든 내용과 다르면 지우고 실패 (사용자 폴더에 잠깐 있는 동안 바뀌는 것 막음).
+        ② 요청 파일은 사용자가 쓸 수 있으니 **데이터로만**: mode 2가지만, GUID 는 허용 목록에 있어야, 어댑터 이름은 요청을 안 믿고
+        GUID 로 다시 찾음, metric 1~9999, ppid 정수, wait 0~600, 복구 값은 af 2/23·Enabled/Disabled·1~9999 만, 결과 폴더는
+        `%LOCALAPPDATA%` 아래 이미 있는 폴더만. 요청 내용을 명령으로 실행하지 않음 (테스트가 Invoke-Expression 등 없음 확인).
+        ③ 할 수 있는 일은 '허용된 외장 어댑터의 인터페이스 메트릭 바꾸기·되돌리기' 하나. ④ 작업은 지금 사용자에게만 묶임
+      - 앱(도우미 본문)을 고치면 설치된 helper.ps1 과 내용이 달라짐 → `taskhelper.status()["script_current"]` 가 False →
+        **자동으로 UAC 방식으로 돌아감** (예전 도우미를 쓰지 않음). `wifi-setup` 다시 실행하면 최신으로
+      - 테스트: `tests/conftest.py` 가 모든 테스트에서 '설치 안 됨'으로 시작 (이 PC 에 실제로 설치돼 있어도 테스트가 작업을 실행해
+        메트릭을 바꾸지 않게). 생성되는 PowerShell 5개(작업·설치·제거·UAC 도우미·복구)는 PowerShell 파서로 구문 확인(실행 X)
+      - 실기 아직: 설치는 시스템 설정(작업 등록·ProgramData 권한)을 바꾸는 일이라 사용자가 직접 `wifi-setup` 실행 (UAC).
+        확인할 것: 설치 → `--status` → `wifi-probe --probe-iface` 에서 UAC 안 뜨는지 → 작업 스케줄러에 보이는지 → `--remove`
+      - 배포(인스톨러)에서 할 일: 설치 때 위 setup 스크립트와 같은 일(폴더 생성·권한·해시 확인·작업 등록), 허용 어댑터는 첫 실행에서
+        고르거나 '외장 어댑터 등록' 화면, 제거 때 remove 스크립트와 같은 일. 사용자 계정마다 작업이 따로라 여러 사용자면 각자 등록
     - **이중 연결 + 진단으로 우선순위 바꾸기**: 내장·외장을 서로 다른 네트워크에 붙여 둔다. Windows 는 끊길 때만 넘기고
       느려질 때는 우선순위 숫자대로 계속 보냄 → 진단기가 느려짐을 확정(히스테리시스)하면 우선순위를 바꿔 새 연결을
       다른 쪽으로. "Windows 는 끊겨야 바꾸지만 이 프로그램은 느려진 걸 알아채고 구간을 판정해서 미리 바꿈" (보고서 소재).

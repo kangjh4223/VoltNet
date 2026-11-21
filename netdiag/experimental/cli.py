@@ -915,6 +915,62 @@ class AdapterGone(Exception):
     """재는 어댑터가 사라짐 (빠졌거나 꺼짐)."""
 
 
+def setup_status_text(st, names):
+    """설치 상태 → 안내 줄들 (순수 함수). st: taskhelper.status(), names: {guid: 지금 이름 또는 None}."""
+    if not st["registered"] and not st["files"]:
+        return ["관리자 작업이 설치되어 있지 않아요. 외장으로 잴 때마다 UAC 창이 떠요.",
+                "설치: python -m netdiag wifi-setup --probe-iface \"Wi-Fi 2\" (UAC 1번)"]
+    lines = [f"관리자 작업: {'등록됨' if st['registered'] else '없음'} · 도우미 파일: {'있음' if st['files'] else '없음'}"]
+    for g in st["guids"]:
+        lines.append(f"  허용 어댑터: {names.get(g) or '지금 안 꽂힘'} ({g[:8]}…)")
+    if st["registered"] and st["files"] and not st["script_current"]:
+        lines.append("※ 설치된 도우미가 예전 버전이에요 (앱을 고친 뒤). 다시 설치할 때까지는 UAC 로 띄워요: wifi-setup 다시 실행")
+    elif st["registered"] and st["files"]:
+        lines.append("외장으로 잴 때 UAC 없이 우선순위를 바꿔요.")
+    else:
+        lines.append("※ 설치가 반쯤만 돼 있어요. wifi-setup 을 다시 실행하거나 --remove 로 지워 주세요")
+    return lines
+
+
+def cmd_wifi_setup(args):
+    """관리자 작업(작업 스케줄러 도우미) 설치·제거·상태. 설치·제거는 UAC 한 번."""
+    if sys.platform != "win32":
+        sys.exit("wifi-setup 은 Windows 에서만 돼요.")
+    from netdiag.experimental import probe_live as pl
+    from netdiag.experimental import taskhelper
+    st = taskhelper.status()
+    if args.remove:
+        if not st["registered"] and not st["files"]:
+            print("설치된 관리자 작업이 없어요.")
+            return
+        print("관리자 작업과 도우미 파일을 지워요 (UAC 창이 떠요)…", flush=True)
+        ok, why = taskhelper.remove()
+        print("지웠어요. 이제 외장으로 잴 때 다시 UAC 창이 떠요." if ok else f"지우지 못했어요: {why}")
+        return
+    if args.status or not args.probe_iface:
+        names = {g: pl.alias_of_guid(g) for g in st["guids"]}
+        print("\n".join(setup_status_text(st, names)))
+        if not args.status and not args.probe_iface:
+            print("\n설치하려면 측정용 외장 어댑터를 알려 주세요: --probe-iface \"Wi-Fi 2\"")
+        return
+    w = _require_adapter(args.probe_iface)
+    route = pl.default_route()
+    if route == args.probe_iface:
+        sys.exit(f"'{args.probe_iface}' 는 지금 인터넷이 나가는 어댑터예요. 측정용 외장 어댑터를 알려 주세요.")
+    guids = sorted(set(st["guids"]) | {w.get("guid")})
+    print("관리자 작업을 설치해요 (UAC 창이 한 번 떠요). 설치하면:")
+    print(f"  - {taskhelper.install_dir()} 에 도우미(관리자만 고칠 수 있게)와 허용 어댑터 목록")
+    print(f"  - 작업 스케줄러에 '{taskhelper.TASK_NAME}' (지금 사용자, 가장 높은 권한)")
+    print(f"  - 허용 어댑터: {args.probe_iface} ({w.get('description')}){' 외 ' + str(len(guids) - 1) + '개' if len(guids) > 1 else ''}")
+    print("  - 도우미가 하는 일은 허용 어댑터의 우선순위(메트릭) 바꾸기·되돌리기뿐이에요. 지우기: wifi-setup --remove")
+    ok, why = taskhelper.install(guids)
+    if not ok:
+        sys.exit(f"설치하지 못했어요: {why}")
+    st = taskhelper.status()
+    print("설치했어요. 이제 외장으로 잴 때 UAC 창이 뜨지 않아요." if taskhelper.ready(w.get("guid"))
+          else "설치는 끝났는데 확인이 안 돼요: " + " / ".join(setup_status_text(st, {})))
+
+
 BENCH_DEFAULT = {"idle_sec": 30, "dl_sec": 10, "dl_path": "/__down?bytes=90000000", "rounds": 3,
                  "cuts": [[3, 2], [5, 2], [5, 5], [10, 5], [20, 10]]}
 
@@ -960,6 +1016,12 @@ def add_parsers(sub):
                         "회선·dns·끊김(다른 공유기만), 혼잡·신호(같은 대역만 뺌), 내트래픽·정상(갈아타지 않음)")
     s.add_argument("--db", default=None, help="진단 판정을 읽을 메인 기능 DB (기본 data/netdiag.db)")
     s.set_defaults(func=cmd_wifi_switch)
+
+    s = sub.add_parser("wifi-setup", help="(실험) 관리자 작업 설치: 외장으로 잴 때 UAC 창 없이 (설치·제거 때 UAC 1번)")
+    s.add_argument("--probe-iface", default=None, help="허용할 측정용 외장 어댑터 (예: 'Wi-Fi 2')")
+    s.add_argument("--status", action="store_true", help="설치 상태만 보기")
+    s.add_argument("--remove", action="store_true", help="관리자 작업과 도우미 파일 지우기")
+    s.set_defaults(func=cmd_wifi_setup)
 
     s = sub.add_parser("wifi-bench", help="(실험) 짧은 측정 vs 긴 측정 비교 (내장 어댑터로, 라운드 반복)")
     s.add_argument("--iface", default="Wi-Fi")

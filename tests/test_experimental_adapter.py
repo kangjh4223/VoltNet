@@ -50,8 +50,8 @@ def test_metrics_match():
 # ---------- 도우미 스크립트 ----------
 def test_metric_script_finds_adapter_by_guid_and_waits_before_restore():
     s = elevate.metric_script("Wi-Fi 2", 500, 1234, r"C:\t\d", guid="{E0A1-AB}", wait_sec=120)
-    assert "$guid = 'e0a1-ab'" in s and "InterfaceGuid" in s and "AddSeconds(120)" in s
-    i_loop, i_wait, i_restore = s.index("Get-Process -Id 1234"), s.index("'wait_adapter'"), s.index('"done_$res"')
+    assert "$guid = 'e0a1-ab'" in s and "InterfaceGuid" in s and "$waitSec = 120" in s and "AddSeconds($waitSec)" in s
+    i_loop, i_wait, i_restore = s.index("Get-Process -Id $ppid"), s.index("'wait_adapter'"), s.index('"done_$res"')
     assert i_loop < i_wait < i_restore
     assert "done_$res" in s and "elseif ([int]$i.InterfaceMetric -ne [int]$o.metric)" in s  # 되돌린 뒤 다시 읽어 확인
 

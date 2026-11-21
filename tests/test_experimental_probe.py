@@ -111,8 +111,8 @@ def test_parse_profile_names_and_manual_xml():
 def test_metric_script_saves_sets_waits_and_restores():
     from netdiag.experimental.elevate import metric_script
     s = metric_script("Wi-Fi 2's", 500, 1234, r"C:\t\d")
-    assert "'Wi-Fi 2''s'" in s and "-InterfaceMetric 500" in s and "Get-Process -Id 1234" in s
-    i_save, i_set, i_wait, i_restore = (s.index("state.json"), s.index("-InterfaceMetric 500"),
+    assert "'Wi-Fi 2''s'" in s and "$metric = 500" in s and "$ppid = 1234" in s and "Get-Process -Id $ppid" in s
+    i_save, i_set, i_wait, i_restore = (s.index("state.json"), s.index("-InterfaceMetric $metric"),
                                         s.index("Get-Process"), s.index("AutomaticMetric Enabled"))
     assert i_save < i_set < i_wait < i_restore and s.rstrip().endswith("'ok'")
 

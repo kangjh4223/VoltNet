@@ -11,3 +11,9 @@ def _isolate_experimental_files(tmp_path, monkeypatch):
         return
     monkeypatch.setattr(netmemo, "default_path", lambda: str(tmp_path / "experimental_networks.json"))
     monkeypatch.setattr(pending, "default_path", lambda: str(tmp_path / "experimental_pending.json"))
+    # 관리자 작업이 이 PC 에 실제로 설치돼 있어도 테스트가 그걸 찾아 실행(메트릭 변경)하지 않게: '설치 안 됨'으로 시작.
+    # 설치된 상태가 필요한 테스트는 스스로 install_dir·task_registered 를 바꾼다
+    from netdiag.experimental import taskhelper
+    monkeypatch.setattr(taskhelper, "install_dir", lambda: str(tmp_path / "no_install"))
+    monkeypatch.setattr(taskhelper, "task_registered", lambda: False)
+    monkeypatch.setattr(taskhelper, "request_dir", lambda: str(tmp_path / "helper_req"))
