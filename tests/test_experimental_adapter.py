@@ -200,6 +200,7 @@ def test_run_probes_stops_when_probe_adapter_disappears(monkeypatch):
     monkeypatch.setattr(pl, "connect", connect)
     monkeypatch.setattr(pl, "is_metered", lambda p: False)
     monkeypatch.setattr(pl, "measure", measure)
+    monkeypatch.setattr(pl, "ip_config", lambda a: (None, None, None))     # 공인 IP 조회 안 함 (네트워크 X)
     monkeypatch.setattr(xcli, "_try_portal", lambda *a: None)
     cfg = {"probe": {"budget_sec": 999, "connect_timeout_sec": 5}}
     res = xcli._run_probes("Wi-Fi", _targets(), cfg, _Args(), __import__("time").perf_counter(), [])

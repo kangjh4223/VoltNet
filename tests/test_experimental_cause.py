@@ -14,7 +14,7 @@ R2 = "11:22:33:44:5"
 
 
 def test_policy_by_verdict():
-    assert cause.policy_for(ISP)[0] == cause.OTHER_ROUTER
+    assert cause.policy_for(ISP)[0] == cause.OTHER_LINE
     assert cause.policy_for(DNS)[0] == cause.OTHER_ROUTER
     assert cause.policy_for(CONGESTION)[0] == cause.OTHER_RADIO
     assert cause.policy_for(WEAK_SIGNAL)[0] == cause.OTHER_RADIO
@@ -71,7 +71,7 @@ def test_mark_after_measurement_and_choose_switch_skips_excluded():
     res = [{"ssid": "home", "was_connected": True, "postscore": 57.7, "radio": (rk, "5")},
            {"ssid": "dual", "postscore": 59.8, "radio": (rk, "5")},       # 듀얼 SSID 가 지금과 같은 대역에 붙음
            {"ssid": "hotspot", "postscore": 59.5, "radio": ("1a:fb:03:13:ef:6", "5")}]
-    assert xcli.mark_cause_exclusions(res, cause.OTHER_RADIO, rk, "5") == ["dual"]
+    assert xcli.mark_cause_exclusions(res, cause.OTHER_RADIO, rk, "5") == [("dual", "같은 공유기·같은 대역")]
     d = choose_switch(res, {"min_gain_pct": 0, "min_gain_abs": 0})
     assert d["switch"] and d["best"]["ssid"] == "hotspot"                  # 같은 전파의 '더 높은 점수'는 무시
     res[2]["postscore"] = 50
@@ -115,10 +115,48 @@ def test_cause_setup(tmp_path, monkeypatch):
     monkeypatch.setattr(cause, "now", lambda: 1_000_030.0)
     p = _db(tmp_path, "home", 1_000_000_000, ISP)
     cz = xcli._cause_setup(types.SimpleNamespace(cause="auto", db=p), "Wi-Fi")
-    assert cz["verdict"] == ISP and cz["mode"] == cause.OTHER_ROUTER and "최근 진단" in cz["source"]
+    assert cz["verdict"] == ISP and cz["mode"] == cause.OTHER_LINE and "최근 진단" in cz["source"]
     cz = xcli._cause_setup(types.SimpleNamespace(cause="auto", db=str(tmp_path / "x.db")), "Wi-Fi")
     assert cz["verdict"] is None and cz["mode"] == cause.OTHER_RADIO and "--db" in cz["source"]
     assert xcli._cause_setup(types.SimpleNamespace(cause="혼잡", db=None), "Wi-Fi")["verdict"] == CONGESTION
     assert xcli._cause_setup(types.SimpleNamespace(cause="none", db=None), "Wi-Fi")["verdict"] is None
     with pytest.raises(SystemExit):
         xcli._cause_setup(types.SimpleNamespace(cause="뭐지", db=None), "Wi-Fi")
+
+
+# ---------- 같은 회선 (공인 IP) ----------
+def test_line_exclusion_only_for_isp():
+    assert cause.line_exclusion(cause.OTHER_LINE, True) == "같은 회선 (공인 IP 가 지금과 같음)"
+    assert cause.line_exclusion(cause.OTHER_LINE, False) is None
+    assert cause.line_exclusion(cause.OTHER_LINE, None) is None          # 모르면 안 뺌
+    assert cause.line_exclusion(cause.OTHER_ROUTER, True) is None        # DNS·끊김은 회선이 아니라 공유기 문제
+    assert cause.line_exclusion(cause.OTHER_RADIO, True) is None         # 혼잡·신호는 같은 회선이어도 효과 있음
+    assert cause.exclusion(cause.OTHER_LINE, R1, {"2.4"}, R1, "5") == "같은 공유기"
+
+
+def test_isp_mode_drops_same_line_other_router_after_measurement():
+    """11/19 집: 휴대폰이 집 Wi-Fi 를 공유하던 핫스팟은 공유기(BSSID)는 다른데 회선은 집과 같았다."""
+    res = [{"ssid": "home", "was_connected": True, "postscore": 42.3, "line": {"same_as_current": True}},
+           {"ssid": "hotspot(Wi-Fi 공유)", "postscore": 45.0, "radio": ("1a:fb:03:13:ef:6", "5"),
+            "line": {"isp": "SK브로드밴드", "same_as_current": True}},
+           {"ssid": "hotspot(데이터)", "postscore": 56.6, "radio": ("2b:fb:03:13:ef:6", "5"),
+            "line": {"isp": "SK텔레콤", "same_as_current": False}}]
+    out = xcli.mark_cause_exclusions(res, cause.OTHER_LINE, "09:a5:0b:be:8", "5")
+    assert out == [("hotspot(Wi-Fi 공유)", "같은 회선 (공인 IP 가 지금과 같음)")]
+    assert choose_switch(res, {"min_gain_pct": 0, "min_gain_abs": 0})["best"]["ssid"] == "hotspot(데이터)"
+
+
+def test_line_of_compares_public_ip_without_storing_it(monkeypatch):
+    from netdiag import lineinfo
+    ips = {"10.0.0.2": "203.0.113.7", "172.20.10.2": "198.51.100.9"}
+    monkeypatch.setattr(lineinfo, "public_ip", lambda src=None, timeout=3.0: {"ip": ips[src]} if src in ips else {})
+    calls = []
+    monkeypatch.setattr(lineinfo, "isp_of", lambda ip, timeout=5.0: (calls.append(ip), ("KT" if ip.startswith("203") else "SK텔레콤", []))[1])
+    cache = {}
+    a = xcli._line_of("10.0.0.2", "203.0.113.7", cache)
+    b = xcli._line_of("172.20.10.2", "203.0.113.7", cache)
+    xcli._line_of("10.0.0.2", "203.0.113.7", cache)
+    assert a == {"isp": "KT", "same_as_current": True} and b == {"isp": "SK텔레콤", "same_as_current": False}
+    assert len(calls) == 2                                              # 통신사 조회는 IP 마다 한 번
+    assert "203.0.113.7" not in str(a) + str(b)                          # 결과(JSON)에 공인 IP 를 남기지 않음
+    assert xcli._line_of(None, "203.0.113.7", cache) == {"isp": None, "same_as_current": None}

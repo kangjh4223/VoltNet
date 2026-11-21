@@ -289,6 +289,18 @@ def _try_portal(ip, cfg, args):
     return rec
 
 
+def _line_of(src_ip, ref_ip, isp_cache):
+    """후보 연결(출발 주소 src_ip)의 회선: {isp, same_as_current}. 공인 IP 는 저장하지 않는다 (개인정보, 메모리에서 비교만).
+    same_as_current: 공인 IP 가 지금 네트워크와 같으면 True(같은 회선), 다르면 False, 모르면 None."""
+    from netdiag import lineinfo
+    ip = lineinfo.public_ip(src_ip).get("ip") if src_ip else None
+    if not ip:
+        return {"isp": None, "same_as_current": None}
+    if ip not in isp_cache:
+        isp_cache[ip] = lineinfo.isp_of(ip)[0]
+    return {"isp": isp_cache[ip], "same_as_current": lineinfo.same_line({"public_ip": ip}, {"public_ip": ref_ip})}
+
+
 def _run_probes(alias, targets, cfg, args, t_start, created):
     """후보마다 연결 → 측정. 원래 네트워크로 돌아가는 건 부르는 쪽에서.
     열린 Wi-Fi 는 임시 프로필을 만들고 created 에 넣는다 (부르는 쪽에서 지움)."""
@@ -298,6 +310,11 @@ def _run_probes(alias, targets, cfg, args, t_start, created):
     meas = args.probe_iface or alias
     have = set(pl.profile_names(meas)) if meas != alias else None
     results = []
+    # 같은 회선 가리기: 지금 네트워크(내장)의 공인 IP 를 먼저 알아 두고 후보마다 비교 (lineinfo, 요청 1번씩)
+    from netdiag import lineinfo
+    src0 = pl.ip_config(alias)[0]
+    ref_ip = lineinfo.public_ip(src0).get("ip") if src0 else None
+    isp_cache = {}
     for r in targets:
         if time.perf_counter() - t_start > pc["budget_sec"]:
             print(f"  {r['ssid']}: 시간 제한({pc['budget_sec']}초)으로 건너뜀")
@@ -369,6 +386,12 @@ def _run_probes(alias, targets, cfg, args, t_start, created):
             print(f" {'이미 연결' if already else f'{csec:.1f}초'} · 점수 {score} · "
                   f"다운 {_fmt(m['dl_mbps'], 'Mbps')} · 외부 {_fmt(m['ext_p50'], 'ms')} · "
                   f"공유기 p90 {_fmt(m['gw_p90'], 'ms', 1)} · 사용 중 {_fmt(m.get('ext_load_p50'), 'ms')}")
+        if m["internet"]:
+            rec["line"] = _line_of(ip, ref_ip, isp_cache)
+            ln = rec["line"]
+            if ln["isp"] or ln["same_as_current"] is not None:
+                same = {True: "지금과 같은 회선", False: "다른 회선", None: "같은 회선인지 모름"}[ln["same_as_current"]]
+                print(f"    회선: {ln['isp'] or '통신사 모름'} · {same}")
         if m["internet"] and m.get("dl_mbps") is None and m.get("dl_error"):
             print(f"    ※ {m['dl_error']}")
         if same:
@@ -540,18 +563,22 @@ def cause_targets(targets, mode, cur_router, cur_band):
 
 
 def mark_cause_exclusions(results, mode, cur_router, cur_band):
-    """측정 뒤 실제로 붙은 공유기·대역(rec['radio'])으로 한 번 더 확인 (스캔의 BSSID 추정이 틀렸거나 듀얼 SSID 가
-    지금과 같은 대역에 붙은 경우). 뺀 후보 SSID 목록을 돌려준다."""
-    from netdiag.experimental.cause import exclusion
+    """측정 뒤 한 번 더 확인: 실제로 붙은 공유기·대역(rec['radio'])과 회선 문제면 공인 IP(rec['line']).
+    (스캔의 BSSID 추정이 틀렸거나, 듀얼 SSID 가 지금과 같은 대역에 붙었거나, 공유기는 달라도 같은 회선인 경우)
+    반환: [(SSID, 뺀 이유)]"""
+    from netdiag.experimental.cause import exclusion, line_exclusion
     out = []
     for r in results:
-        if r.get("was_connected") or not r.get("radio") or r.get("excluded"):
+        if r.get("was_connected") or r.get("excluded"):
             continue
-        rk, band = r["radio"]
-        why = exclusion(mode, rk, {_band(band)}, cur_router, cur_band)
+        why = None
+        if r.get("radio"):
+            rk, band = r["radio"]
+            why = exclusion(mode, rk, {_band(band)}, cur_router, cur_band)
+        why = why or line_exclusion(mode, (r.get("line") or {}).get("same_as_current"))
         if why:
             r["excluded"] = why
-            out.append(r["ssid"])
+            out.append((r["ssid"], why))
     return out
 
 
@@ -612,10 +639,8 @@ def cmd_wifi_switch(args):
 
     def then(results, ctx):
         st["results"] = results
-        late = mark_cause_exclusions(results, cz["mode"], cur_router, cur_band)
-        if late:
-            print(f"  ※ 재 보니 {', '.join(late)} 는 지금과 같은 "
-                  f"{'공유기' if cz['mode'] == cause.OTHER_ROUTER else '공유기·대역'}라 비교에서 빼요")
+        for ssid, why in mark_cause_exclusions(results, cz["mode"], cur_router, cur_band):
+            print(f"  ※ 재 보니 {ssid} 는 {why}라 비교에서 빼요")
         decision = st["decision"] = choose_switch(results, cfg["switch"])
         best = decision["best"]
         print(f"\n판단: {decision['reason']}")
