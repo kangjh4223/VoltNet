@@ -166,3 +166,39 @@ def test_postscore_separates_saturated_line_from_hotspot():
 def test_summarize_keeps_loaded_rtt():
     m = summarize(_raw(ext_load=200.0))
     assert m["ext_load_p50"] == 200.0
+
+
+def test_dl_fail_text():
+    from netdiag.experimental.probe_live import dl_fail_text
+    assert dl_fail_text(429, "3035") == "다운로드 서버가 막음 (많이 받아서, 약 51분 뒤 풀림)"
+    assert dl_fail_text(429, None) == "다운로드 서버가 막음 (많이 받아서)"
+    assert dl_fail_text(503) == "다운로드 서버 응답 503"
+    assert dl_fail_text(exc=True).startswith("다운로드 실패")
+
+
+def test_align_download_compares_without_download_when_mixed():
+    """11/21 집: 다운로드 서버가 집 IP 를 막아(429) 집은 다운로드 없이 환산돼 96점, 핫스팟은 다운로드 포함 74점.
+    섞이면 모두 다운로드를 빼고 비교한다."""
+    from netdiag.experimental.probe import align_download, download_mixed
+    cfg = load_switch_config()
+    home = dict(_m(90, 33, 40), dl_mbps=None, dl_error="다운로드 서버가 막음")
+    hot = _m(30, 70, 95)
+    res = [{"ssid": "home", "was_connected": True, "metrics": home, "postscore": postscore(home, cfg)[0]},
+           {"ssid": "hot", "metrics": hot, "postscore": postscore(hot, cfg)[0]}]
+    assert download_mixed([home, hot]) and not download_mixed([hot, hot]) and not download_mixed([home, home])
+    note = align_download(res, cfg)
+    assert "home" in note and "다운로드 빼고" in note
+    assert res[1]["postscore_with_dl"] != res[1]["postscore"] and "다운로드" not in [k for k, v in res[1]["parts"].items() if v]
+    assert align_download([res[1]], cfg) is None  # 하나뿐이면 그대로
+
+
+def test_bench_analyze_drops_download_when_mixed():
+    from netdiag.experimental import bench
+    cfg = load_switch_config()
+    base = dict(_raw(), t0=0, dns=[(0, 5.0), (1, 7.0)], tcp=[(0, 40.0)], t_load=None, t_first=None)
+    a = dict(base, dl_series=[(1.0, 10_000_000), (2.0, 20_000_000)])
+    b = dict(base, dl_series=[])
+    res = bench.analyze([{"round": 1, "ssid": "a", "raw": a}, {"round": 1, "ssid": "b", "raw": b}], cfg, [(3, 2)])
+    assert res["note"] and "다운로드 빼고" in bench.format_report(res, [(3, 2)], 30, 10)
+    res2 = bench.analyze([{"round": 1, "ssid": "a", "raw": a}], cfg, [(3, 2)])
+    assert res2["note"] is None

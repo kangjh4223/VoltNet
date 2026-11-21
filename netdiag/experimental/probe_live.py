@@ -283,16 +283,44 @@ def portal_login(src, start_url, pcfg, check=None):
     return False, steps
 
 
-def download_series(src, url_host, url_path, sec, timeout=4.0):
+def dl_fail_text(status=None, retry_after=None, exc=False):
+    """다운로드 실패 이유 (순수 함수). 429 = 다운로드 서버가 이 IP 를 잠깐 막음 (11/21 집: 하루에 25~90MB 를 여러 번 받은 뒤
+    'Retry-After: 3035', 핫스팟은 IP 가 달라서 받아짐)."""
+    if exc:
+        return "다운로드 실패 (연결 오류)"
+    if status == 429:
+        try:
+            mins = max(1, round(int(retry_after) / 60))
+            return f"다운로드 서버가 막음 (많이 받아서, 약 {mins}분 뒤 풀림)"
+        except (TypeError, ValueError):
+            return "다운로드 서버가 막음 (많이 받아서)"
+    if status is not None and status != 200:
+        return f"다운로드 서버 응답 {status}"
+    return "다운로드 데이터 없음"
+
+
+def _dl_open(src, url_host, url_path, timeout, err):
+    """요청 → (연결, 응답, 첫 조각) 또는 실패면 None (이유는 err['why'])."""
+    c = http.client.HTTPSConnection(url_host, 443, timeout=timeout, source_address=(src, 0))
+    c.request("GET", url_path, headers={"User-Agent": "netdiag-experimental"})
+    r = c.getresponse()
+    first = r.read(16384) if r.status == 200 else b""
+    if r.status != 200 or not first:
+        if err is not None:
+            err["why"] = dl_fail_text(r.status, r.getheader("Retry-After"))
+        c.close()
+        return None
+    return c, r, first
+
+
+def download_series(src, url_host, url_path, sec, timeout=4.0, err=None):
     """sec 초 동안 받으며 [(첫 바이트 후 경과초, 누적 바이트)] 와 첫 바이트 시각(time.time()).
-    실패면 ([], None). wifi-bench 가 앞부분만 잘라 짧은 측정을 흉내 낼 때 씀."""
+    실패면 ([], None) 이고 err(dict)를 주면 err['why'] 에 이유. wifi-bench 가 앞부분만 잘라 짧은 측정을 흉내 낼 때 씀."""
     try:
-        c = http.client.HTTPSConnection(url_host, 443, timeout=timeout, source_address=(src, 0))
-        c.request("GET", url_path, headers={"User-Agent": "netdiag-experimental"})
-        r = c.getresponse()
-        if r.status != 200 or not r.read(16384):
-            c.close()
+        opened = _dl_open(src, url_host, url_path, timeout, err)
+        if not opened:
             return [], None
+        c, r, _ = opened
         t_first, t0 = time.time(), time.perf_counter()
         got, series, last = 0, [], 0.0
         while True:
@@ -315,22 +343,18 @@ def download_series(src, url_host, url_path, sec, timeout=4.0):
         c.close()
         return series, t_first
     except Exception:
+        if err is not None:
+            err["why"] = dl_fail_text(exc=True)
         return [], None
 
 
-def download_mbps(src, url_host, url_path, sec, timeout=4.0):
-    """sec 초 동안만 받는다. 첫 바이트 이후 받은 양 / 시간. 실패면 None."""
+def download_mbps(src, url_host, url_path, sec, timeout=4.0, err=None):
+    """sec 초 동안만 받는다. 첫 바이트 이후 받은 양 / 시간. 실패면 None (err 를 주면 err['why'] 에 이유)."""
     try:
-        c = http.client.HTTPSConnection(url_host, 443, timeout=timeout, source_address=(src, 0))
-        c.request("GET", url_path, headers={"User-Agent": "netdiag-experimental"})
-        r = c.getresponse()
-        if r.status != 200:
-            c.close()
+        opened = _dl_open(src, url_host, url_path, timeout, err)
+        if not opened:
             return None
-        first = r.read(16384)
-        if not first:
-            c.close()
-            return None
+        c, r, _ = opened
         t0 = time.perf_counter()
         got = 0
         while time.perf_counter() - t0 < sec:
@@ -342,6 +366,8 @@ def download_mbps(src, url_host, url_path, sec, timeout=4.0):
         c.close()
         return got * 8 / el / 1e6 if el > 0 else None
     except Exception:
+        if err is not None:
+            err["why"] = dl_fail_text(exc=True)
         return None
 
 
@@ -568,10 +594,14 @@ def measure(src, gw, dns_server, cfg, download=True):
         rest = t_end - time.perf_counter()
         if rest > 0:
             time.sleep(min(pc["idle_sec"] / pc["dns_count"], rest))
-    raw["dl_mbps"] = None
-    if download and raw["internet"]:
+    raw["dl_mbps"], raw["dl_error"] = None, None
+    if not download:
+        raw["dl_error"] = "다운로드 안 함 (데이터 요금제 네트워크이거나 --no-download)"
+    elif raw["internet"]:
         gwp.tag = exp.tag = "load"
-        raw["dl_mbps"] = download_mbps(src, pc["dl_host"], pc["dl_path"], pc["dl_sec"])
+        err = {}
+        raw["dl_mbps"] = download_mbps(src, pc["dl_host"], pc["dl_path"], pc["dl_sec"], err=err)
+        raw["dl_error"] = err.get("why")
     gwp.stop()
     exp.stop()
     raw.update(gw_idle=gwp.samples.get("idle", []), gw_load=gwp.samples.get("load", []),
@@ -605,11 +635,16 @@ def measure_long(src, gw, dns_server, cfg, idle_sec, dl_sec, dl_path=None, downl
         rest = min(t_next, t_end) - time.perf_counter()
         if rest > 0:
             time.sleep(rest)
-    raw["t_load"], raw["t_first"], raw["dl_series"] = None, None, []
-    if download and raw["internet"]:
+    raw["t_load"], raw["t_first"], raw["dl_series"], raw["dl_error"] = None, None, [], None
+    if not download:
+        raw["dl_error"] = "다운로드 안 함 (데이터 요금제 네트워크)"
+    elif raw["internet"]:
         gwp.tag = exp.tag = "load"
         raw["t_load"] = time.time()
-        raw["dl_series"], raw["t_first"] = download_series(src, pc["dl_host"], dl_path or pc["dl_path"], dl_sec)
+        err = {}
+        raw["dl_series"], raw["t_first"] = download_series(src, pc["dl_host"], dl_path or pc["dl_path"], dl_sec,
+                                                           err=err)
+        raw["dl_error"] = err.get("why")
     gwp.stop()
     exp.stop()
     raw.update(gw_idle=gwp.samples.get("idle", []), gw_load=gwp.samples.get("load", []),

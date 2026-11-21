@@ -293,7 +293,7 @@ def _run_probes(alias, targets, cfg, args, t_start, created):
     """후보마다 연결 → 측정. 원래 네트워크로 돌아가는 건 부르는 쪽에서.
     열린 Wi-Fi 는 임시 프로필을 만들고 created 에 넣는다 (부르는 쪽에서 지움)."""
     from netdiag.experimental import probe_live as pl
-    from netdiag.experimental.probe import summarize, postscore
+    from netdiag.experimental.probe import align_download, summarize, postscore
     pc = cfg["probe"]
     meas = args.probe_iface or alias
     have = set(pl.profile_names(meas)) if meas != alias else None
@@ -369,8 +369,13 @@ def _run_probes(alias, targets, cfg, args, t_start, created):
             print(f" {'이미 연결' if already else f'{csec:.1f}초'} · 점수 {score} · "
                   f"다운 {_fmt(m['dl_mbps'], 'Mbps')} · 외부 {_fmt(m['ext_p50'], 'ms')} · "
                   f"공유기 p90 {_fmt(m['gw_p90'], 'ms', 1)} · 사용 중 {_fmt(m.get('ext_load_p50'), 'ms')}")
+        if m["internet"] and m.get("dl_mbps") is None and m.get("dl_error"):
+            print(f"    ※ {m['dl_error']}")
         if same:
             print(f"    ※ {same} 와 같은 공유기·대역이었어요")
+    note = align_download(results, cfg)
+    if note:
+        print(f"  ※ {note}")
     return results
 
 
@@ -699,7 +704,8 @@ def cmd_wifi_bench(args):
                 ls, lm = bench.score_cut(raw, cfg)
                 ss, _ = bench.score_cut(raw, cfg, *cuts[0])
                 print(f" 긴 {_fmt(ls, nd=1)} · 짧은({cuts[0][0]}+{cuts[0][1]}초) {_fmt(ss, nd=1)} · "
-                      f"다운 {_fmt(lm['dl_mbps'], 'Mbps')} · 외부 {_fmt(lm['ext_p50'], 'ms')}")
+                      f"다운 {_fmt(lm['dl_mbps'], 'Mbps')} · 외부 {_fmt(lm['ext_p50'], 'ms')}"
+                      + (f" · ※ {raw['dl_error']}" if lm["dl_mbps"] is None and raw.get("dl_error") else ""))
             if rnd < rounds and args.gap:
                 # 쉬는 동안만 원래 네트워크로. gap 이 없으면 바로 다음 라운드라 돌아갈 필요가 없다
                 # (점수에 연결 시간은 안 들어가서, 다음 라운드 첫 네트워크가 '이미 연결'이어도 결과는 같다)

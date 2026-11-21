@@ -148,7 +148,7 @@ def summarize(raw):
         "ext_p50": ex_i["p50"], "ext_p90": ex_i["p90"], "ext_loss_pct": ex_i["loss_pct"], "ext_n": ex_i["n"],
         "dns_ms": _med(dns), "dns_fail_pct": (100.0 * sum(d is None for d in dns) / len(dns)) if dns else None,
         "tcp_ms": _med(raw.get("tcp", [])),
-        "dl_mbps": raw.get("dl_mbps"),
+        "dl_mbps": raw.get("dl_mbps"), "dl_error": raw.get("dl_error"),
         "gw_bloat_ms": bloat(gw_i, gw_l), "ext_bloat_ms": bloat(ex_i, ex_l),
         "gw_load_p50": gw_l["p50"], "ext_load_p50": ex_l["p50"],
         "load_gw_loss_pct": gw_l["loss_pct"],
@@ -245,6 +245,36 @@ def _load_item(m, c):
         return _lin(v, c["load_good_ms"], c["load_bad_ms"])
     v = m.get("ext_bloat_ms") if m.get("ext_bloat_ms") is not None else m.get("gw_bloat_ms")
     return _lin(v, 0, c["bloat_bad_ms"])
+
+
+def without_download(cfg):
+    """다운로드 항목을 뺀 설정 사본 (가중치 0)."""
+    import copy
+    c = copy.deepcopy(cfg)
+    c["postscore"]["w_dl"] = 0
+    return c
+
+
+def download_mixed(metrics_list):
+    """인터넷 되는 후보 중 다운로드를 잰 것과 못 잰 것이 섞였는지 (순수 함수).
+    점수는 못 잰 항목을 빼고 나머지로 100점 환산하므로, 섞이면 못 잰 쪽이 오히려 높게 나온다
+    (11/21 집: 다운로드 서버가 집 IP 를 막아 집이 다운로드 없이 96점, 평소엔 90점대)."""
+    have = [m.get("dl_mbps") is not None for m in metrics_list if m and m.get("internet")]
+    return any(have) and not all(have)
+
+
+def align_download(results, cfg):
+    """후보끼리 다운로드 측정 여부가 다르면 모두 다운로드를 빼고 다시 매긴다 (공정하게 비교).
+    바뀌면 원래 점수는 postscore_with_dl 에 남기고 안내 문구를 돌려준다. 아니면 None."""
+    scored = [r for r in results if r.get("metrics") and r.get("postscore") is not None and not r.get("invalid")]
+    if not download_mixed([r["metrics"] for r in scored]):
+        return None
+    c = without_download(cfg)
+    for r in scored:
+        r["postscore_with_dl"] = r["postscore"]
+        r["postscore"], r["parts"] = postscore(r["metrics"], c)
+    missing = [r["ssid"] for r in scored if r["metrics"].get("dl_mbps") is None]
+    return (f"다운로드를 못 잰 후보가 있어서({', '.join(missing)}) 모든 후보를 다운로드 빼고 비교해요")
 
 
 def postscore(m, cfg):

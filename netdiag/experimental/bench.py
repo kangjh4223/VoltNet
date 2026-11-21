@@ -5,7 +5,7 @@
 """
 import statistics
 
-from netdiag.experimental.probe import postscore, summarize
+from netdiag.experimental.probe import download_mixed, postscore, summarize, without_download
 
 METRICS = [("dl_mbps", "다운로드", "Mbps"), ("ext_p50", "외부 응답", "ms"), ("gw_p90", "공유기 p90", "ms"),
            ("ext_bloat_ms", "사용 중 지연", "ms"), ("dns_ms", "DNS", "ms")]
@@ -51,6 +51,10 @@ def analyze(records, cfg, cuts):
     """records: [{round, ssid, raw}] (인터넷 되는 것만 의미 있음). cuts: [(idle, dl)].
     반환: {long: [{round, ssid, score}], cuts: [{idle, dl, score_err_mean, score_err_max, metric_err{},
     rank_agree, rank_total, flips[]}], noise: {ssid: {n, min, max}}}"""
+    note = None
+    full = [summarize(slice_raw(rec["raw"])) for rec in records if rec["raw"].get("internet")]
+    if download_mixed(full):
+        cfg, note = without_download(cfg), "다운로드를 못 잰 측정이 섞여서 모든 점수를 다운로드 빼고 계산했어요"
     rows = []
     for rec in records:
         if not rec["raw"].get("internet"):
@@ -94,7 +98,8 @@ def analyze(records, cfg, cuts):
     for r in rows:
         if r["long"][0] is not None:
             noise.setdefault(r["ssid"], []).append(r["long"][0])
-    return {"long": [{"round": r["round"], "ssid": r["ssid"], "score": r["long"][0],
+    return {"note": note,
+            "long": [{"round": r["round"], "ssid": r["ssid"], "score": r["long"][0],
                       "shorts": [s for s, _ in r["short"]]} for r in rows],
             "cuts": out_cuts,
             "noise": {k: {"n": len(v), "min": min(v), "max": max(v)} for k, v in noise.items()}}
@@ -104,7 +109,10 @@ def format_report(res, cuts, long_idle, long_dl):
     def f(v, nd=1):
         return "-" if v is None else f"{v:.{nd}f}"
 
-    lines = [f"기준: 긴 측정 {long_idle}+{long_dl}초 (같은 연결의 앞부분을 잘라 짧은 측정과 비교)", "",
+    lines = [f"기준: 긴 측정 {long_idle}+{long_dl}초 (같은 연결의 앞부분을 잘라 짧은 측정과 비교)"]
+    if res.get("note"):
+        lines.append(f"※ {res['note']}")
+    lines += ["",
              "라운드별 점수 (긴 측정 | " + " · ".join(f"{i}+{d}초" for i, d in cuts) + ")"]
     for r in res["long"]:
         lines.append(f"  {r['round']}회 {r['ssid']:<24} {f(r['score']):>6} | "
