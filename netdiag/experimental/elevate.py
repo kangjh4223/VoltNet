@@ -13,6 +13,9 @@ import subprocess
 import tempfile
 import time
 
+from netdiag.experimental import pending
+from netdiag.experimental.pending import norm_guid
+
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
 
@@ -27,12 +30,48 @@ def _ps_str(s):
     return "'" + str(s).replace("'", "''") + "'"
 
 
-def metric_script(alias, metric, parent_pid, work_dir):
-    """도우미 PowerShell 스크립트 (순수 함수). work_dir 에 state.json / ready / done / stop 파일,
-    도는 동안 set(바꿀 메트릭, 1~9999 정수만) → set_ok."""
-    a, d = _ps_str(alias), _ps_str(work_dir)
+def _restore_block(wait_sec):
+    """원래 값으로 되돌리는 PowerShell 부분 (도우미·복구 전용 스크립트 공통). $alias, $guid, $dir, $orig 가 있어야 한다.
+    어댑터는 GUID 로 찾는다 (다시 꽂으면 이름이 바뀔 수 있음). 없으면 wait_sec 동안 다시 꽂히기를 기다린다
+    (그동안 'wait_adapter' 파일). 되돌린 뒤 실제 값을 다시 읽어 확인하고, 결과는 파일 '이름'으로 남긴다
+    (done_ok / done_bad / done_missing. 관리자 도우미가 만든 파일 내용은 일반 권한으로 못 읽을 수 있음)."""
+    return f"""function Find-Alias {{
+  if ($guid) {{
+    $n = Get-NetAdapter | Where-Object {{ ([string]$_.InterfaceGuid).Trim('{{}}').ToLower() -eq $guid }} | Select-Object -First 1
+    if ($n) {{ return $n.Name }}
+    return $null }}
+  if (Get-NetIPInterface -InterfaceAlias $alias) {{ return $alias }}
+  return $null }}
+function Restore-Orig($a) {{
+  foreach ($o in $orig) {{
+    if ($o.auto -eq 'Enabled') {{ Set-NetIPInterface -InterfaceAlias $a -AddressFamily $o.af -AutomaticMetric Enabled }}
+    else {{ Set-NetIPInterface -InterfaceAlias $a -AddressFamily $o.af -InterfaceMetric $o.metric }} }}
+  $bad = 0
+  foreach ($o in $orig) {{
+    $i = Get-NetIPInterface -InterfaceAlias $a -AddressFamily $o.af | Select-Object -First 1
+    if (-not $i) {{ $bad++ }}
+    elseif ($o.auto -eq 'Enabled') {{ if ([string]$i.AutomaticMetric -ne 'Enabled') {{ $bad++ }} }}
+    elseif ([int]$i.InterfaceMetric -ne [int]$o.metric) {{ $bad++ }} }}
+  return ($bad -eq 0) }}
+$deadline = (Get-Date).AddSeconds({int(wait_sec)})
+$a = Find-Alias
+while (-not $a -and (Get-Date) -lt $deadline) {{
+  New-Item -ItemType File -Force (Join-Path $dir 'wait_adapter') | Out-Null
+  Start-Sleep -Seconds 2
+  $a = Find-Alias }}
+$res = if (-not $a) {{ 'missing' }} elseif (Restore-Orig $a) {{ 'ok' }} else {{ 'bad' }}
+New-Item -ItemType File -Force (Join-Path $dir "done_$res") | Out-Null
+Set-Content -Encoding UTF8 (Join-Path $dir 'done') 'ok'
+"""
+
+
+def metric_script(alias, metric, parent_pid, work_dir, guid="", wait_sec=120):
+    """도우미 PowerShell 스크립트 (순수 함수). work_dir 에 state.json / ready / done 파일,
+    도는 동안 set(바꿀 메트릭, 1~9999 정수만) → set_ok / set_bad.
+    끝나면(정지 파일 또는 부모 PID 사라짐) 원래 값으로. 그때 어댑터가 빠져 있으면 wait_sec 동안 다시 꽂히기를 기다린다."""
+    a, d, g = _ps_str(alias), _ps_str(work_dir), _ps_str(norm_guid(guid))
     return f"""$ErrorActionPreference = 'SilentlyContinue'
-$alias = {a}; $dir = {d}
+$alias = {a}; $dir = {d}; $guid = {g}
 $orig = @(Get-NetIPInterface -InterfaceAlias $alias | ForEach-Object {{
   [pscustomobject]@{{ af = [int]$_.AddressFamily; auto = [string]$_.AutomaticMetric; metric = [int]$_.InterfaceMetric }} }})
 $orig | ConvertTo-Json -Compress | Set-Content -Encoding UTF8 (Join-Path $dir 'state.json')
@@ -52,11 +91,30 @@ while ((Get-Process -Id {int(parent_pid)} -ErrorAction SilentlyContinue) -and -n
       $res = if ($now.Count -gt 0 -and -not ($now | Where-Object {{ $_ -ne $v }})) {{ 'ok' }} else {{ 'bad' }}
       New-Item -ItemType File -Force (Join-Path $dir "set_${{res}}_$seq") | Out-Null }} }}
   Start-Sleep -Milliseconds 200 }}
-foreach ($o in $orig) {{
-  if ($o.auto -eq 'Enabled') {{ Set-NetIPInterface -InterfaceAlias $alias -AddressFamily $o.af -AutomaticMetric Enabled }}
-  else {{ Set-NetIPInterface -InterfaceAlias $alias -AddressFamily $o.af -InterfaceMetric $o.metric }} }}
-Set-Content -Encoding UTF8 (Join-Path $dir 'done') 'ok'
-"""
+""" + _restore_block(wait_sec)
+
+
+def _orig_literal(original):
+    """원래 값 목록 → PowerShell 배열 (복구 전용 스크립트). 정수·Enabled/Disabled 만 넣는다 (기록 파일을 고쳐 써도
+    명령이 끼어들지 않게)."""
+    items = []
+    for o in original or []:
+        try:
+            af, metric = int(o.get("af")), int(o.get("metric") or 0)
+        except (TypeError, ValueError):
+            continue
+        auto = "Enabled" if str(o.get("auto")) == "Enabled" else "Disabled"
+        if auto == "Disabled" and not 1 <= metric <= 9999:
+            continue
+        items.append(f"[pscustomobject]@{{ af = {af}; auto = '{auto}'; metric = {metric} }}")
+    return "@(" + ", ".join(items) + ")"
+
+
+def restore_script(alias, guid, original, work_dir):
+    """복구 전용 도우미 (순수 함수): 지난번에 못 되돌린 메트릭을 기록된 원래 값으로. 기다리지 않는다."""
+    return ("$ErrorActionPreference = 'SilentlyContinue'\n"
+            f"$alias = {_ps_str(alias)}; $dir = {_ps_str(work_dir)}; $guid = {_ps_str(norm_guid(guid))}\n"
+            f"$orig = {_orig_literal(original)}\n" + _restore_block(0))
 
 
 def bridge_metric(other_metrics):
@@ -82,31 +140,80 @@ def current_metrics(alias):
     return res
 
 
-class MetricGuard:
-    """with MetricGuard('Wi-Fi 2', 500) as g: ...  (g.active: 바꿨는지, g.note: 설명)"""
+def _launch(script, work_dir):
+    """script 를 관리자 권한으로 숨겨서 실행 (UAC). 반환: (시작했는지, 못 했으면 이유)."""
+    path = os.path.join(work_dir, "helper.ps1")
+    with open(path, "w", encoding="utf-8-sig") as f:
+        f.write(script)
+    if is_admin():
+        subprocess.Popen(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", path],
+                         creationflags=NO_WINDOW)
+        return True, ""
+    params = f'-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "{path}"'
+    rc = ctypes.windll.shell32.ShellExecuteW(None, "runas", "powershell.exe", params, None, 0)
+    return (rc > 32), ("" if rc > 32 else "관리자 권한을 받지 못했어요 (UAC 취소)")
 
-    def __init__(self, alias, metric=500, ready_timeout=60.0):
+
+DONE = ("done_ok", "done_bad", "done_missing")
+
+
+def done_state(work_dir):
+    """도우미가 남긴 결과 파일 이름 → 'ok' / 'bad' / 'missing' / 'waiting'(어댑터 기다리는 중) / None(아직)."""
+    for name in DONE:
+        if os.path.exists(os.path.join(work_dir, name)):
+            return name[5:]
+    if os.path.exists(os.path.join(work_dir, "wait_adapter")):
+        return "waiting"
+    return None
+
+
+def restore_metrics(alias, guid, original, timeout=90.0):
+    """지난번에 못 되돌린 메트릭을 원래 값으로 (복구 전용 도우미, UAC). 반환: (되돌렸는지, 설명)."""
+    d = tempfile.mkdtemp(prefix="netdiag_metric_fix_")
+    ok, why = _launch(restore_script(alias, guid, original, d), d)
+    if not ok:
+        return False, why
+    t0 = time.time()
+    while time.time() - t0 < timeout:
+        st = done_state(d)
+        if st in ("ok", "bad", "missing"):
+            import shutil
+            shutil.rmtree(d, ignore_errors=True)
+            return st == "ok", {"ok": "원래대로 돌렸어요", "bad": "바꿨는데 확인해 보니 원래 값과 달라요",
+                                "missing": "어댑터를 찾지 못했어요"}[st]
+        time.sleep(0.3)
+    return False, "도우미가 끝나지 않았어요"
+
+
+class MetricGuard:
+    """with MetricGuard('Wi-Fi 2', 500) as g: ...  (g.active: 바꿨는지, g.note: 설명,
+    g.restored: 끝날 때 원래대로 돌렸는지 True/False, 바꾸지 않았으면 None)
+
+    바꾸기 전에 원래 값을 pending 기록에 적고, 원래대로 돌린 게 확인될 때만 지운다. 끝날 때 어댑터가 빠져 있으면
+    도우미가 adapter_wait_sec 동안 다시 꽂히기를 기다리고, 그래도 없으면 기록이 남아 다음 실행 때 되돌린다."""
+
+    def __init__(self, alias, metric=500, ready_timeout=60.0, guid=None, description=None,
+                 pending_path=None, adapter_wait_sec=120):
         self.alias, self.metric, self.ready_timeout = alias, metric, ready_timeout
-        self.active, self.note, self.dir = False, "", None
+        self.guid, self.description = norm_guid(guid), description
+        self.pending_path, self.adapter_wait_sec = pending_path, adapter_wait_sec
+        self.active, self.note, self.dir, self.restored = False, "", None, None
 
     def __enter__(self):
         cur = current_metrics(self.alias)
         if cur and all(c["metric"] >= self.metric for c in cur):
             self.note = f"이미 우선순위가 낮아요 (메트릭 {', '.join(str(c['metric']) for c in cur)})"
             return self
+        if self.guid and cur:
+            pending.add_metric(self.guid, self.alias, self.description, cur, self.pending_path)
         self.dir = tempfile.mkdtemp(prefix="netdiag_metric_")
-        path = os.path.join(self.dir, "helper.ps1")
-        with open(path, "w", encoding="utf-8-sig") as f:
-            f.write(metric_script(self.alias, self.metric, os.getpid(), self.dir))
-        params = f'-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "{path}"'
-        if is_admin():
-            subprocess.Popen(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", path],
-                             creationflags=NO_WINDOW)
-        else:
-            rc = ctypes.windll.shell32.ShellExecuteW(None, "runas", "powershell.exe", params, None, 0)
-            if rc <= 32:
-                self.note = "관리자 권한을 받지 못했어요 (UAC 취소)"
-                return self
+        ok, why = _launch(metric_script(self.alias, self.metric, os.getpid(), self.dir, self.guid,
+                                        self.adapter_wait_sec), self.dir)
+        if not ok:
+            self.note = why
+            if self.guid:
+                pending.drop_metric(self.guid, self.pending_path)  # 도우미가 안 떴으니 바뀐 것 없음
+            return self
         t0 = time.time()
         while time.time() - t0 < self.ready_timeout:
             if os.path.exists(os.path.join(self.dir, "ready")):
@@ -114,6 +221,7 @@ class MetricGuard:
                 self.note = f"메트릭 {self.metric} 으로 낮춤 (끝나면 원래대로)"
                 return self
             time.sleep(0.3)
+        # 늦게 뜬 도우미가 바꿨다가 정지 파일을 보고 되돌릴 수 있으니 기록은 남긴다 (다음 실행이 값을 보고 정리)
         self.note = "도우미가 시작되지 않았어요"
         open(os.path.join(self.dir, "stop"), "w").close()
         return self
@@ -156,13 +264,26 @@ class MetricGuard:
         if not self.dir:
             return False
         open(os.path.join(self.dir, "stop"), "w").close()
-        if self.active:
-            t0 = time.time()
-            while time.time() - t0 < 15 and not os.path.exists(os.path.join(self.dir, "done")):
-                time.sleep(0.3)
-            if not os.path.exists(os.path.join(self.dir, "done")):
-                self.note = "원래 값으로 되돌렸는지 확인하지 못했어요"
-                return False
-        import shutil
-        shutil.rmtree(self.dir, ignore_errors=True)
+        if not self.active:
+            return False
+        st, t0 = None, time.time()
+        while time.time() - t0 < 15:
+            st = done_state(self.dir)
+            if st is not None:
+                break
+            time.sleep(0.3)
+        self.restored = st == "ok"
+        if st == "ok":
+            if self.guid:
+                pending.drop_metric(self.guid, self.pending_path)
+            import shutil
+            shutil.rmtree(self.dir, ignore_errors=True)
+        elif st == "waiting":
+            self.note = (f"측정 어댑터({self.alias})가 빠져 있어서 우선순위를 아직 못 돌렸어요. "
+                         f"{max(1, self.adapter_wait_sec // 60)}분 안에 다시 꽂으면 자동으로 돌리고, "
+                         "아니면 다음에 실행할 때 돌려요")
+        elif st in ("bad", "missing"):
+            self.note = "원래 우선순위로 돌리지 못했어요. 다음에 실행할 때 다시 돌려요"
+        else:
+            self.note = "원래 값으로 되돌렸는지 확인하지 못했어요. 다음에 실행할 때 확인해요"
         return False

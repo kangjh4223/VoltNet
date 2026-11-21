@@ -36,6 +36,8 @@ def split_netsh_interfaces(text):
                     info["radio_type"] = v
                 elif k in ("profile", "프로필"):
                     info["profile"] = v
+                elif k == "guid":
+                    info["guid"] = v.strip("{}").lower()
         out.append(info)
     return out
 
@@ -174,8 +176,14 @@ def choose_switch(results, cfg):
     (측정하는 동안 어차피 연결이 끊기므로 갈아타는 비용은 추가로 없음. 점수가 비슷하면 방금 나빴던
     지금 네트워크보다 다른 쪽이 낫다). 실험용으로 min_gain_pct / min_gain_abs 를 주면 그만큼 높을 때만.
     반환: {switch, best, current, reason}"""
-    ok = [r for r in results if r.get("postscore") is not None]
     cur = next((r for r in results if r.get("was_connected")), None)
+    bad = [r for r in results if r.get("invalid")]
+    if bad:
+        # 측정 어댑터가 빠지거나 측정 중 연결이 바뀌면 그 결과는 손실투성이라 점수가 억울하게 낮다.
+        # 지금 네트워크가 그렇게 되면 '인터넷 안 됨 → 갈아타기'로 잘못 갈 수 있어서 아예 판단하지 않는다
+        return {"switch": False, "best": None, "current": cur,
+                "reason": f"측정이 중간에 잘못돼서({bad[0]['invalid']}) 비교를 믿을 수 없어요. 그대로 둬요"}
+    ok = [r for r in results if r.get("postscore") is not None]
     if not ok:
         return {"switch": False, "best": None, "current": cur, "reason": "인터넷이 되는 후보가 없어요"}
     best = max(ok, key=lambda r: r["postscore"])

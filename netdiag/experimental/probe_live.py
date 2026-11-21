@@ -351,10 +351,46 @@ def wifi_interfaces():
 
 
 def wifi_state(alias):
+    """그 이름의 무선 인터페이스 정보. 없으면(빠졌거나 드라이버 없음) {}."""
     for it in wifi_interfaces():
         if it.get("interface") == alias:
             return it
     return {}
+
+
+def alias_of_guid(guid):
+    """GUID 로 지금 무선 인터페이스 이름 (다시 꽂아 이름이 바뀌어도 찾게). 없으면 None (빠짐)."""
+    from netdiag.experimental.pending import norm_guid
+    g = norm_guid(guid)
+    return next((it["interface"] for it in wifi_interfaces() if g and it.get("guid") == g), None)
+
+
+def radio_state(description):
+    """그 어댑터의 무선 상태: 'on' / 'software_off'(비행기 모드·설정에서 끔) / 'hardware_off'(스위치·키) / None."""
+    if not description:
+        return None
+    try:
+        from netdiag.experimental import wlanapi
+        with wlanapi.Wlan() as w:
+            for it in w.interfaces():
+                if it["description"] == description:
+                    return w.radio_state(it["guid"])
+    except Exception:
+        return None
+    return None
+
+
+RADIO_OFF_KO = {"software_off": "무선이 꺼져 있어요 (비행기 모드이거나 Wi-Fi 를 끔)",
+                "hardware_off": "무선이 꺼져 있어요 (노트북 무선 스위치나 비행기 모드 키)"}
+
+
+def problem_net_devices():
+    """꽂혀 있지만 드라이버가 없거나 문제가 있는 장치 이름 (네트워크 장치 또는 종류를 모르는 장치).
+    드라이버가 없으면 Wi-Fi 목록에는 아예 안 뜨고 장치 관리자에만 '알 수 없는 장치'로 보인다. 못 읽으면 []."""
+    script = ("Get-PnpDevice -PresentOnly -ErrorAction SilentlyContinue | Where-Object { $_.Status -ne 'OK' -and "
+              "(-not $_.Class -or $_.Class -eq 'Net') } | ForEach-Object { $_.FriendlyName }")
+    out = run(["powershell", "-NoProfile", "-NonInteractive", "-Command", script], timeout=20)
+    return [x.strip() for x in out.splitlines() if x.strip()]
 
 
 def ip_config(alias):

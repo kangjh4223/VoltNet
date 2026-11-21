@@ -120,15 +120,95 @@ def _ask_open(opens):
     return a in ("y", "yes", "ㅛ", "예", "네")
 
 
+def missing_adapter_message(name, others, problems):
+    """어댑터를 못 찾았을 때 안내 (순수 함수). others: [(이름, 설명)] 지금 보이는 다른 무선 어댑터,
+    problems: 드라이버가 없거나 문제가 있는 장치 이름."""
+    lines = [f"무선 인터페이스 '{name}' 를 찾지 못했어요."]
+    if others:
+        lines.append("  지금 보이는 무선 어댑터: " + ", ".join(f"'{n}' ({d or '설명 없음'})" for n, d in others))
+        lines.append("  외장 어댑터는 다른 USB 포트에 꽂으면 이름이 바뀔 수 있어요. 위 이름으로 다시 실행해 주세요.")
+    if problems:
+        lines.append("  꽂혀 있지만 드라이버가 없거나 문제가 있는 장치: " + ", ".join(problems))
+        lines.append("  → 어댑터 드라이버를 설치하거나, 뽑았다가 다시 꽂아 주세요.")
+    elif not others:
+        lines.append("  무선 어댑터가 하나도 안 보여요. 외장 어댑터가 꽂혀 있는지 확인해 주세요.")
+    return "\n".join(lines)
+
+
+def measure_problem(w, ssid):
+    """측정이 끝난 뒤 어댑터 상태로 그 측정을 믿을 수 있는지 (순수 함수). 문제면 이유, 괜찮으면 None.
+    w: 측정 직후 wifi_state (빈 dict = 어댑터가 사라짐)."""
+    if not w:
+        return "측정 어댑터가 사라짐 (빠졌거나 꺼짐)"
+    if not w.get("connected") or w.get("ssid") != ssid:
+        return "측정 중 연결이 끊기거나 바뀜"
+    return None
+
+
+def _require_adapter(name, exclude=None):
+    """시작할 때 어댑터 확인: 없으면 이유를 알려 주고 끝, 무선이 꺼져 있으면 끝. 반환: wifi_state."""
+    from netdiag.experimental import probe_live as pl
+    st = pl.wifi_state(name)
+    if not st:
+        others = [(i["interface"], i.get("description")) for i in pl.wifi_interfaces()
+                  if i.get("interface") not in (name, exclude)]
+        sys.exit(missing_adapter_message(name, others, pl.problem_net_devices()))
+    radio = pl.radio_state(st.get("description"))
+    if radio in pl.RADIO_OFF_KO:
+        sys.exit(f"'{name}' ({st.get('description')}): {pl.RADIO_OFF_KO[radio]}. 켜고 다시 실행해 주세요.")
+    return st
+
+
+def _track(created, iface, prof):
+    """임시 프로필을 만들었다고 적는다 (이번 실행 목록 + 못 지우면 다음 실행이 지우도록 pending 기록)."""
+    from netdiag.experimental import pending, probe_live as pl
+    created.append((iface, prof))
+    pending.add_profile(pl.wifi_state(iface).get("guid"), iface, prof)
+
+
+def cleanup_leftovers(path=None):
+    """지난 실행에서 외장이 빠져 못 되돌린 우선순위·못 지운 임시 프로필을 정리한다.
+    어댑터가 아직 없으면 기록은 남겨 두고 알려만 준다."""
+    from netdiag.experimental import elevate, pending, probe_live as pl
+    data = pending.load(path)
+    for m in data["metrics"]:
+        name = pl.alias_of_guid(m["guid"])
+        label = m.get("description") or m.get("alias")
+        if not name:
+            print(f"※ 지난번에 '{label}' 우선순위를 원래대로 못 돌렸어요. 그 어댑터를 꽂고 다시 실행하면 돌려요.")
+            continue
+        if pending.metrics_match(elevate.current_metrics(name), m["original"]):
+            pending.drop_metric(m["guid"], path)
+            continue
+        print(f"※ 지난번에 못 되돌린 '{name}' 우선순위를 원래대로 돌려요 (관리자 권한 요청)…", end="", flush=True)
+        ok, note = elevate.restore_metrics(name, m["guid"], m["original"])
+        print(f" {note}")
+        if ok:
+            pending.drop_metric(m["guid"], path)
+    left = 0
+    for p in data["profiles"]:
+        name = pl.alias_of_guid(p["guid"])
+        if not name:
+            left += 1
+            continue
+        if p["name"] in pl.profile_names(name):
+            pl.delete_profile(name, p["name"])
+        if p["name"] not in pl.profile_names(name):
+            pending.drop_profile(p["guid"], p["name"], path)
+        else:
+            left += 1
+    if left:
+        print(f"※ 지난번에 못 지운 임시 프로필 {left}개가 있어요 (그 어댑터를 꽂고 다시 실행하면 지워요).")
+
+
 def _prepare(args, cfg):
     """인터페이스·후보 목록. (alias, orig_ssid, orig_profile, targets, route)"""
     from netdiag.experimental import probe_live as pl
     from netdiag.experimental.wlanapi import WlanError
     pc = cfg["probe"]
     alias = args.iface
-    st0 = pl.wifi_state(alias)
-    if not st0:
-        sys.exit(f"무선 인터페이스 '{alias}' 를 찾지 못했어요. (netsh wlan show interfaces 의 이름)")
+    cleanup_leftovers()
+    st0 = _require_adapter(alias, exclude=args.probe_iface)
     orig_ssid = st0.get("ssid") if st0.get("connected") else None
     try:
         _, rows = _scan_rows(st0.get("description"), cfg, not args.no_scan)
@@ -162,11 +242,9 @@ def _prepare(args, cfg):
     route = pl.default_route()
     print(f"인터페이스: {alias} ({st0.get('description')}) · 지금 {orig_ssid or '연결 안 됨'}")
     if args.probe_iface:
-        ps = pl.wifi_state(args.probe_iface)
-        if not ps:
-            sys.exit(f"측정용 무선 인터페이스 '{args.probe_iface}' 를 찾지 못했어요.")
         if args.probe_iface == alias:
             sys.exit("--probe-iface 는 --iface 와 다른 어댑터여야 해요.")
+        ps = _require_adapter(args.probe_iface, exclude=alias)
         print(f"측정 어댑터: {args.probe_iface} ({ps.get('description')}) · 지금 "
               f"{ps.get('ssid') if ps.get('connected') else '연결 안 됨'} → {alias} 연결은 끊지 않고 재요")
     elif route == alias:
@@ -211,18 +289,25 @@ def _run_probes(alias, targets, cfg, args, t_start, created):
         if time.perf_counter() - t_start > pc["budget_sec"]:
             print(f"  {r['ssid']}: 시간 제한({pc['budget_sec']}초)으로 건너뜀")
             continue
+        if not pl.wifi_state(meas):
+            why = "측정 어댑터가 사라짐 (빠졌거나 꺼짐)"
+            print(f"  측정 어댑터({meas})가 사라졌어요. 남은 후보는 건너뛰어요.")
+            results.append({"ssid": r["ssid"], "profile": r["profile"], "open": r["open"], "prescore": r["prescore"],
+                            "measured_on": meas, "was_connected": r["connected"], "connect_ok": False,
+                            "connect_sec": 0.0, "note": why, "invalid": why})
+            break
         print(f"  {r['ssid']}{' (열린 Wi-Fi)' if r['open'] else ''} 연결 중…", end="", flush=True)
         prof, note = r["profile"], ""
         if r["open"] and not prof:
             prof = pl.add_open_profile(meas, r["ssid"])
             if prof:
-                created.append((meas, prof))
+                _track(created, meas, prof)
             else:
                 note = "임시 프로필을 못 만듦"
         elif have is not None and prof not in have:
             copied, why = pl.copy_profile(alias, meas, prof)
             if copied:
-                created.append((meas, prof))
+                _track(created, meas, prof)
                 have.add(prof)
             else:
                 prof, note = None, why or "측정 어댑터로 프로필을 복사하지 못함"
@@ -252,6 +337,14 @@ def _run_probes(alias, targets, cfg, args, t_start, created):
         same = next((x["ssid"] for x in results if x.get("radio") == radio), None) if radio[0] else None
         rec.update(ip=ip, gateway=gw, dns=dns, metered=metered, measure_sec=round(time.perf_counter() - t_m, 2),
                    metrics=m, postscore=score, parts=parts, raw=raw, radio=radio, same_radio_as=same, portal=portal)
+        bad = measure_problem(w, r["ssid"])
+        if bad:
+            rec.update(invalid=bad, postscore=None)
+            print(f" {bad} → 이 결과는 비교에서 빼요")
+            if not w:
+                print(f"  측정 어댑터({meas})가 사라졌어요. 남은 후보는 건너뛰어요.")
+                break
+            continue
         if not m["internet"]:
             print(" 로그인 필요 (자동 동의 못 함, 공유기 구간만 참고)" if portal
                   else " 인터넷 안 됨")
@@ -268,6 +361,9 @@ def _restore(alias, orig_profile, orig_ssid, cfg):
     """alias 를 원래 네트워크로. 원래 연결이 없었으면(측정 어댑터) 연결을 끊는다."""
     from netdiag.experimental import probe_live as pl
     cur = pl.wifi_state(alias)
+    if not cur:
+        print(f"{alias}: 어댑터가 없어서(빠졌거나 꺼짐) 원래 네트워크로 되돌리지 못했어요")
+        return False
     if orig_profile and cur.get("ssid") != orig_ssid:
         print(f"{alias}: 원래 네트워크({orig_ssid})로 돌아가는 중…", end="", flush=True)
         ok, csec, _, note = pl.connect(alias, orig_profile, orig_ssid, cfg["probe"]["connect_timeout_sec"])
@@ -281,12 +377,26 @@ def _restore(alias, orig_profile, orig_ssid, cfg):
 
 def _cleanup(created, keep=None):
     """created: [(인터페이스, 프로필)] 임시 프로필. keep 은 남길 (인터페이스, 프로필)."""
-    from netdiag.experimental import probe_live as pl
+    from netdiag.experimental import pending, probe_live as pl
+    if keep in created:  # 갈아탄 네트워크의 프로필은 일부러 남긴다
+        pending.drop_profile(pl.wifi_state(keep[0]).get("guid"), keep[1])
     gone = [c for c in created if c != keep]
+    done, left = 0, 0
     for iface, p in gone:
+        st = pl.wifi_state(iface)
+        if not st:
+            left += 1  # 어댑터가 빠짐: pending 기록이 남아 다음 실행 때 지운다
+            continue
         pl.delete_profile(iface, p)
-    if gone:
-        print(f"임시 프로필 {len(gone)}개를 지웠어요.")
+        if p in pl.profile_names(iface):
+            left += 1
+        else:
+            done += 1
+            pending.drop_profile(st.get("guid"), p)
+    if done:
+        print(f"임시 프로필 {done}개를 지웠어요.")
+    if left:
+        print(f"임시 프로필 {left}개는 못 지웠어요 (어댑터가 빠졌거나 지우기 실패). 다음에 실행할 때 지워요.")
 
 
 def _print_results(results, total, verbose):
@@ -340,7 +450,8 @@ def _measure_phase(alias, targets, cfg, args, t_start, created, then=None):
     p_ssid = ps.get("ssid") if ps.get("connected") else None
     p_prof = ps.get("profile") if p_ssid else None
     results = []
-    guard = MetricGuard(meas, cfg.get("probe_iface_metric", 500)) if not args.no_metric_guard else None
+    guard = (MetricGuard(meas, cfg.get("probe_iface_metric", 500), guid=ps.get("guid"),
+                         description=ps.get("description")) if not args.no_metric_guard else None)
     if guard:
         print("측정 어댑터 우선순위를 낮추려고 관리자 권한을 요청해요 (UAC)…", flush=True)
         guard.__enter__()
@@ -358,7 +469,7 @@ def _measure_phase(alias, targets, cfg, args, t_start, created, then=None):
         if guard:
             guard.__exit__(None, None, None)
             if guard.active:
-                print(f"{meas}: 우선순위를 원래대로 돌렸어요" if "확인하지" not in guard.note else f"  {guard.note}")
+                print(f"{meas}: 우선순위를 원래대로 돌렸어요" if guard.restored else f"※ {guard.note}")
     return results
 
 
@@ -447,7 +558,7 @@ def _switch_internal(alias, best, cfg, args, created):
     if not best["profile"] and best.get("open"):
         best["profile"] = pl.add_open_profile(alias, best["ssid"])
         if best["profile"]:
-            created.append((alias, best["profile"]))
+            _track(created, alias, best["profile"])
     if not best["profile"]:
         print(" 실패: 프로필이 없어요")
         return False
@@ -552,6 +663,13 @@ def cmd_wifi_bench(args):
                                       download=not pl.is_metered(r["profile"]))
                 raw["wifi"] = pl.wifi_state(alias)
                 raw["connect_sec"] = None if already else round(csec, 2)
+                bad = measure_problem(raw["wifi"], r["ssid"])
+                if bad:  # 손실투성이 측정이 짧은/긴 비교를 흐리지 않게 뺀다
+                    rec.update(raw={"internet": False}, invalid=bad)
+                    print(f" {bad} → 이 결과는 빼요")
+                    if not raw["wifi"]:
+                        raise AdapterGone(alias)
+                    continue
                 rec["raw"] = raw
                 ls, lm = bench.score_cut(raw, cfg)
                 ss, _ = bench.score_cut(raw, cfg, *cuts[0])
@@ -565,6 +683,8 @@ def cmd_wifi_bench(args):
                 time.sleep(args.gap)
     except KeyboardInterrupt:
         print("\n중단했어요. 지금까지 잰 것만 정리해요.")
+    except AdapterGone as e:
+        print(f"  어댑터({e})가 사라졌어요. 지금까지 잰 것만 정리해요.")
     finally:
         print()
         _restore(alias, orig_profile, orig_ssid, cfg)
@@ -573,6 +693,10 @@ def cmd_wifi_bench(args):
     print(f"\n결과 (총 {(time.perf_counter() - t_start) / 60:.1f}분)\n" + text)
     _save(args, "bench", {"time": time.time(), "interface": alias, "default_route": route, "config": cfg,
                           "bench": bc, "orig_ssid": orig_ssid, "records": records, "analysis": res})
+
+
+class AdapterGone(Exception):
+    """재는 어댑터가 사라짐 (빠졌거나 꺼짐)."""
 
 
 BENCH_DEFAULT = {"idle_sec": 30, "dl_sec": 10, "dl_path": "/__down?bytes=90000000", "rounds": 3,

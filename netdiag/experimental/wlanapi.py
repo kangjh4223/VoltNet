@@ -151,6 +151,23 @@ class Wlan:
         finally:
             self._free(p)
 
+    def radio_state(self, guid):
+        """그 인터페이스의 무선 상태 (radio_summary). 못 읽으면 None."""
+        size, data, vtype = wintypes.DWORD(), ctypes.c_void_p(), ctypes.c_int()
+        rc = self.dll.WlanQueryInterface(self.handle, ctypes.byref(guid), WLAN_INTF_OPCODE_RADIO_STATE, None,
+                                         ctypes.byref(size), ctypes.byref(data), ctypes.byref(vtype))
+        if rc != ERROR_SUCCESS or not data.value:
+            return None
+        try:
+            n = min(size.value, ctypes.sizeof(WLAN_RADIO_STATE))
+            buf = (ctypes.c_char * ctypes.sizeof(WLAN_RADIO_STATE))()
+            ctypes.memmove(buf, data.value, n)
+            st = WLAN_RADIO_STATE.from_buffer_copy(buf)
+            k = min(int(st.dwNumberOfPhys), 64)
+            return radio_summary([(p.dot11SoftwareRadioState, p.dot11HardwareRadioState) for p in st.PhyRadioState[:k]])
+        finally:
+            self._free(data)
+
     def scan(self, guid, wait_sec=4.0):
         """새 스캔을 요청하고 wait_sec 기다린다. 요청이 거절돼도 (예: 이미 스캔 중) 예외 없이 False."""
         rc = self.dll.WlanScan(self.handle, ctypes.byref(guid), None, None, None)
@@ -231,6 +248,34 @@ def profile_list(wlan, guid):
         return [it.strProfileName for it in _array_at(head, "ProfileInfo", WLAN_PROFILE_INFO, head.dwNumberOfItems)]
     finally:
         wlan._free(p)
+
+
+WLAN_INTF_OPCODE_RADIO_STATE = 4
+DOT11_RADIO_ON, DOT11_RADIO_OFF = 1, 2
+
+
+class WLAN_PHY_RADIO_STATE(ctypes.Structure):
+    _fields_ = [("dwPhyIndex", wintypes.DWORD), ("dot11SoftwareRadioState", ctypes.c_int),
+                ("dot11HardwareRadioState", ctypes.c_int)]
+
+
+class WLAN_RADIO_STATE(ctypes.Structure):
+    _fields_ = [("dwNumberOfPhys", wintypes.DWORD), ("PhyRadioState", WLAN_PHY_RADIO_STATE * 64)]
+
+
+def radio_summary(phys):
+    """[(소프트웨어, 하드웨어)] 무선 상태 → 'on' / 'software_off' / 'hardware_off' / None (순수 함수).
+    켜진 PHY 가 하나라도 있으면 on. 다 꺼졌으면 하드웨어(스위치·비행기 모드 키)가 먼저."""
+    phys = [p for p in phys or [] if p]
+    if not phys:
+        return None
+    if any(sw == DOT11_RADIO_ON and hw == DOT11_RADIO_ON for sw, hw in phys):
+        return "on"
+    if any(hw == DOT11_RADIO_OFF for _, hw in phys):
+        return "hardware_off"
+    if any(sw == DOT11_RADIO_OFF for sw, _ in phys):
+        return "software_off"
+    return None
 
 
 def pick_interface(ifaces, want=None):
