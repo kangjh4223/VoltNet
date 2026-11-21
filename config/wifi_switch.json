@@ -40,11 +40,12 @@
   },
   "postscore": {
     "_comment": "연결 후 점수(0~100). 항목 0~1 x 가중치, 못 잰 항목은 빼고 환산. 임시 값 (④ 실험으로 확인)",
-    "dl_good_mbps": 300, "w_dl": 30,
+    "_comment_v2": "2026-11-21: 다운로드는 로그 눈금(1Mbps 0점 ~ 300Mbps 만점), 사용 중은 다운로드 중 외부 응답 시간 자체(30ms 만점 ~ 250ms 0점). 회선이 꽉 차도 차이가 보이게. 예전 결과 파일의 config 에는 이 칸이 없어서 다시 분석하면 예전 방식",
+    "dl_good_mbps": 300, "dl_bad_mbps": 1, "dl_scale": "log", "w_dl": 30,
     "ext_good_ms": 15, "ext_bad_ms": 150, "w_ext": 20,
     "gw_good_ms": 5, "gw_bad_ms": 50, "w_gw": 15,
     "loss_bad_pct": 10, "w_loss": 15,
-    "bloat_bad_ms": 100, "w_bloat": 15,
+    "bloat_bad_ms": 100, "load_mode": "loaded", "load_good_ms": 30, "load_bad_ms": 250, "w_bloat": 15,
     "dns_good_ms": 15, "dns_bad_ms": 200, "w_dns": 5
   },
   "bench": {

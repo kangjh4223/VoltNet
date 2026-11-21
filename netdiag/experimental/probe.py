@@ -2,6 +2,7 @@
 
 측정 자체는 probe_live.py. 진단 판정(analysis/, 동결)과는 무관한 실험용 점수다.
 """
+import math
 import statistics
 
 from netdiag.probes.parsers import parse_netsh_wlan
@@ -149,6 +150,7 @@ def summarize(raw):
         "tcp_ms": _med(raw.get("tcp", [])),
         "dl_mbps": raw.get("dl_mbps"),
         "gw_bloat_ms": bloat(gw_i, gw_l), "ext_bloat_ms": bloat(ex_i, ex_l),
+        "gw_load_p50": gw_l["p50"], "ext_load_p50": ex_l["p50"],
         "load_gw_loss_pct": gw_l["loss_pct"],
         "signal_pct": raw.get("wifi", {}).get("signal_pct"),
         "rx_rate_mbps": raw.get("wifi", {}).get("rx_rate_mbps"),
@@ -213,6 +215,38 @@ def _lin(v, good, bad):
     return max(0.0, min(1.0, (v - bad) / (good - bad)))
 
 
+def _log(v, good, bad):
+    """로그 눈금: bad 이하 0, good 이상 1, 사이는 log(v/bad)/log(good/bad). v 가 None 이면 None.
+    다운로드처럼 '몇 배 차이'가 중요한 값용 (4 → 21Mbps 와 60 → 300Mbps 가 같은 만큼 오름)."""
+    if v is None:
+        return None
+    if v <= bad:
+        return 0.0
+    if v >= good:
+        return 1.0
+    return math.log(v / bad) / math.log(good / bad)
+
+
+def _dl_item(m, c):
+    """다운로드 점수. dl_scale 'log'(2026-11-21~) 면 dl_bad_mbps~dl_good_mbps 로그 눈금, 없으면 예전 직선(0~good).
+    직선은 저속 차이가 안 보였다: 4Mbps → 0.4점, 21Mbps → 2.1점 (30점 만점, 11/21 스팀 다운로드로 집 회선이 찼을 때)."""
+    v = m.get("dl_mbps")
+    if c.get("dl_scale") == "log":
+        return _log(v, c["dl_good_mbps"], c.get("dl_bad_mbps", 1))
+    return _lin(v, c["dl_good_mbps"], 0)
+
+
+def _load_item(m, c):
+    """다운로드 중 응답 점수. load_mode 'loaded'(2026-11-21~) 면 다운로드 중 외부 응답 시간 자체(load_good_ms~load_bad_ms),
+    없으면 예전 '평소보다 늘어난 만큼'(bloat). bloat 는 회선이 평소부터 꽉 차 있으면 0 이라 만점이 됐다
+    (11/21: 집 외부 115ms 인데 사용 중 +0ms → 15점 만점, 핫스팟 73ms +18ms → 12점)."""
+    if c.get("load_mode") == "loaded":
+        v = m.get("ext_load_p50")
+        return _lin(v, c["load_good_ms"], c["load_bad_ms"])
+    v = m.get("ext_bloat_ms") if m.get("ext_bloat_ms") is not None else m.get("gw_bloat_ms")
+    return _lin(v, 0, c["bloat_bad_ms"])
+
+
 def postscore(m, cfg):
     """연결 후 점수 (0~100). 인터넷이 안 되면 None.
     항목별 0~1 점수 x 가중치. 측정 못 한 항목(None)은 가중치에서 빼고 나머지로 100 점 환산."""
@@ -220,13 +254,12 @@ def postscore(m, cfg):
         return None, {}
     c = cfg["postscore"]
     items = {
-        "다운로드": (_lin(m.get("dl_mbps"), c["dl_good_mbps"], 0), c["w_dl"]),
+        "다운로드": (_dl_item(m, c), c["w_dl"]),
         "외부 응답": (_lin(m.get("ext_p50"), c["ext_good_ms"], c["ext_bad_ms"]), c["w_ext"]),
         "공유기 응답": (_lin(m.get("gw_p90"), c["gw_good_ms"], c["gw_bad_ms"]), c["w_gw"]),
         "손실": (_lin(max(m.get("gw_loss_pct") or 0, m.get("ext_loss_pct") or 0), 0, c["loss_bad_pct"]),
                  c["w_loss"]),
-        "사용 중 지연": (_lin(m.get("ext_bloat_ms") if m.get("ext_bloat_ms") is not None else m.get("gw_bloat_ms"),
-                         0, c["bloat_bad_ms"]), c["w_bloat"]),
+        ("사용 중 응답" if c.get("load_mode") == "loaded" else "사용 중 지연"): (_load_item(m, c), c["w_bloat"]),
         "DNS": (_lin(m.get("dns_ms"), c["dns_good_ms"], c["dns_bad_ms"]), c["w_dns"]),
     }
     used = {k: (s, w) for k, (s, w) in items.items() if s is not None}

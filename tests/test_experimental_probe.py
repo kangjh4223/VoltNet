@@ -1,3 +1,5 @@
+import copy
+
 from netdiag.experimental.probe import (split_netsh_interfaces, profile_is_metered, summarize, postscore,
                                         ping_summary, choose_switch)
 from netdiag.experimental.scan import load_switch_config
@@ -131,3 +133,36 @@ def test_add_profile_problem_reads_netsh_output():
     assert "WPA3-Enterprise" in add_profile_problem(msg, xml)
     assert "WPA3-Enterprise" in add_profile_problem("무선 어댑터에서 지원하지 않습니다.", xml)
     assert add_profile_problem("", xml).startswith("측정 어댑터로 프로필을 복사하지 못함")
+
+
+def test_log_scale():
+    from netdiag.experimental.probe import _log
+    assert _log(None, 300, 1) is None and _log(0.5, 300, 1) == 0.0 and _log(500, 300, 1) == 1.0
+    # 4 → 21Mbps 는 '5배' 차이라 60 → 300Mbps 와 비슷하게 오른다 (직선이면 0.01 vs 0.8)
+    assert abs((_log(21, 300, 1) - _log(4, 300, 1)) - (_log(300, 300, 1) - _log(60, 300, 1))) < 0.05
+
+
+def _m(dl, ext, load, loss=0.0):
+    return {"internet": True, "dl_mbps": dl, "ext_p50": ext, "gw_p90": 3.0, "gw_loss_pct": 0.0, "ext_loss_pct": loss,
+            "ext_bloat_ms": load - ext, "ext_load_p50": load, "dns_ms": 3.0}
+
+
+def test_postscore_separates_saturated_line_from_hotspot():
+    """11/21 집 실측: 스팀으로 회선이 꽉 찬 집(4Mbps, 외부 115ms, 사용 중 115ms = 평소부터 막혀서 늘어난 게 0)
+    vs 핫스팟(21Mbps, 73ms, 사용 중 90ms). 예전 점수는 5점 차이(집이 '사용 중 지연' 만점)라 흔들림과 구분이 안 됐다."""
+    cfg = load_switch_config()
+    old = copy.deepcopy(cfg)
+    for k in ("dl_scale", "load_mode"):
+        old["postscore"].pop(k)
+    home, hot = _m(4, 115, 115), _m(21, 73, 90)
+    gap_old = postscore(hot, old)[0] - postscore(home, old)[0]
+    gap_new = postscore(hot, cfg)[0] - postscore(home, cfg)[0]
+    assert gap_old < 7 and gap_new > 12
+    assert "사용 중 응답" in postscore(hot, cfg)[1] and "사용 중 지연" in postscore(hot, old)[1]
+    # 조용한 집(94Mbps, 33ms, 사용 중 39ms)은 여전히 핫스팟보다 확실히 높다
+    assert postscore(_m(94, 33, 39), cfg)[0] - postscore(_m(21, 78, 135), cfg)[0] > 15
+
+
+def test_summarize_keeps_loaded_rtt():
+    m = summarize(_raw(ext_load=200.0))
+    assert m["ext_load_p50"] == 200.0

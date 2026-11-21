@@ -368,7 +368,7 @@ def _run_probes(alias, targets, cfg, args, t_start, created):
         else:
             print(f" {'이미 연결' if already else f'{csec:.1f}초'} · 점수 {score} · "
                   f"다운 {_fmt(m['dl_mbps'], 'Mbps')} · 외부 {_fmt(m['ext_p50'], 'ms')} · "
-                  f"공유기 p90 {_fmt(m['gw_p90'], 'ms', 1)} · 사용 중 +{_fmt(m['ext_bloat_ms'], 'ms')}")
+                  f"공유기 p90 {_fmt(m['gw_p90'], 'ms', 1)} · 사용 중 {_fmt(m.get('ext_load_p50'), 'ms')}")
         if same:
             print(f"    ※ {same} 와 같은 공유기·대역이었어요")
     return results
@@ -419,7 +419,7 @@ def _cleanup(created, keep=None):
 def _print_results(results, total, verbose):
     print(f"\n결과 (총 {total:.0f}초)")
     cols = [("SSID", 24, "l"), ("사전점수", 9, "r"), ("측정점수", 9, "r"), ("대역", 5, "r"), ("링크", 7, "r"),
-            ("다운", 8, "r"), ("외부", 7, "r"), ("공유기90", 9, "r"), ("손실", 6, "r"), ("사용중+", 8, "r"),
+            ("다운", 8, "r"), ("외부", 7, "r"), ("공유기90", 9, "r"), ("손실", 6, "r"), ("사용중", 7, "r"),
             ("DNS", 6, "r")]
 
     def line(vals):
@@ -434,7 +434,7 @@ def _print_results(results, total, verbose):
             x["ssid"], _fmt(x["prescore"], nd=1), _fmt(x.get("postscore"), nd=1),
             (w.get("band") or "-").replace("GHz", "").strip(), _fmt(w.get("rx_rate_mbps")),
             _fmt(m.get("dl_mbps")), _fmt(m.get("ext_p50"), "ms"), _fmt(m.get("gw_p90"), "ms"),
-            _fmt(loss, "%"), _fmt(m.get("ext_bloat_ms")), _fmt(m.get("dns_ms"))]))
+            _fmt(loss, "%"), _fmt(m.get("ext_load_p50"), "ms"), _fmt(m.get("dns_ms"))]))
         if verbose and x.get("parts"):
             print(f"{'':4}점수 내역: " + ", ".join(f"{k} {v}" for k, v in x["parts"].items()))
     print("\n* 측정 시작 때 연결돼 있던 네트워크")
