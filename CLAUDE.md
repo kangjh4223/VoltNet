@@ -713,7 +713,9 @@ LLM: 쓰지 않음 (설계 결정 1, 2026-11-18). 코드에서 기본 꺼짐 (�
   - 공인 IP = Cloudflare `speed.cloudflare.com/cdn-cgi/trace` 의 `ip=` (요청 1번), 통신사 = 공식 IP 등록 정보 RDAP
     (`rdap.org` → 한국 IP 는 KRNIC). 집: remarks 'SK Broadband Co Ltd' → 'SK브로드밴드' (`lineinfo.ISP_NAMES`: SKB·SKT·KT·LGU+ 등)
   - `Engine(line_lookup=...)`: 실제 측정일 때만 `cli._make_engine` 이 넣음 (시뮬레이션·테스트는 네트워크 요청 없음).
-    `Engine.line_info(net)` 같은 Wi-Fi·공유기면 10분 캐시. `network_info` 이벤트에 `line`, 진단 시작 때 뒤에서 조회해 `ctx["line"]`
+    `Engine.line_info(net)` 같은 Wi-Fi·공유기면 10분 캐시(실패는 1분). `network_info` 이벤트는 **Wi-Fi 정보를 먼저**(캐시가 없으면
+    `line=None`) 보내고 통신사 조회가 끝나면 같은 이벤트를 한 번 더 (인터넷이 끊긴 곳에서 시간 초과 몇 초 동안 화면 Wi-Fi 줄이
+    '확인하는 중…'으로 남지 않게). 진단 시작 때 뒤에서 조회해 `ctx["line"]`
     (`session_info()["line"]`). 화면 네트워크 줄 끝에 통신사 ('… · 신호 양호 · SK브로드밴드', `T.network_line(info, wifi, line)`)
   - '회선(통신사) 문제' 기본 문구: 통신사를 알면 "통신사에 문의" → "SK브로드밴드 고객센터에 문의" (`fallback_text(isp=)`).
     다른 기기 먼저 확인하는 순서는 그대로. LLM 요청 `상황.인터넷 회선` 에도 이름만
