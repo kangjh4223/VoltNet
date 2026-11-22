@@ -52,6 +52,10 @@ def run(engine, cfg, sim=False, baseline_sec=None, capture=None):
     else:                                    # Wi-Fi 를 바꾸면 화면 Wi-Fi 줄·일치 안내도 따라가게 (11-22)
         ctl.start_net_watch()
         app.aboutToQuit.connect(ctl.stop_net_watch)
+    if not capture:                          # 알림 영역 아이콘: 측정 중에 창을 닫아도 숨겨 두고 계속 측정
+        from netdiag.ui import tray
+        if tray.available():
+            win.attach_tray(tray.Tray(win, app.windowIcon()))
     win.show()
     flow = None
     if capture:

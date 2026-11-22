@@ -486,3 +486,57 @@ def test_network_recheck_on_notice_and_period(app):
     assert not ctl._check_network(now=2001.0) and ctl._check_network(now=2002.1)
     assert ctl._check_network(now=2004.2) and not ctl._check_network(now=2013.0)    # 12초 뒤엔 다시 30초 주기
     win.close()
+
+
+def test_tray_hides_window_while_measuring_and_quits_from_menu(app, tmp_path):
+    """알림 영역 아이콘: 측정 중 X 는 창만 숨기고 측정은 계속, 숨은 동안 판정이 바뀌면 알림, '완전히 종료'는 마무리 후 끝."""
+    from netdiag.ui.tray import Tray
+    st = Storage(str(tmp_path / "t.db"))
+    eng, ctl, win = _window(app, st)
+    tray = Tray(win, app.windowIcon())
+    win.attach_tray(tray)
+    notes, quits = [], []
+    tray.notify = lambda title, msg, kind=None: notes.append((title, msg))
+    win._quit_app = lambda: quits.append(1)
+    assert "대기 중" in tray.icon.toolTip() and not tray.act_stop.isEnabled()
+
+    ctl.start_diagnosis(None)
+    assert _pump(app, 5, lambda: eng.state == DIAGNOSIS and win.stack.currentWidget() is win.diag)
+    assert "진단 중" in tray.icon.toolTip() and tray.act_stop.isEnabled()
+    win.close()                                        # X: 묻지 않고 숨김
+    assert win.isHidden() and eng.state == DIAGNOSIS
+    assert notes and notes[0][0] == "백그라운드에서 계속 측정해요"
+    win.close()
+    assert sum(t == "백그라운드에서 계속 측정해요" for t, _ in notes) == 1   # 안내는 처음 한 번만
+
+    ctl.set_sim_scenario("dns")                        # 숨은 동안 판정이 바뀌면 알림
+    assert _pump(app, 120, lambda: any(t == "판정이 바뀌었어요" and "DNS" in m for t, m in notes))
+    assert "DNS" in tray.icon.toolTip()
+
+    tray.show_window()                                 # 더블클릭·'창 열기'
+    assert win.isVisible()
+    win._ask = lambda *a, **k: True                    # '측정 중이에요. 종료할까요?' -> 종료
+    tray.quit()
+    assert _pump(app, 8, lambda: quits)
+    assert eng.state == IDLE and not win.isVisible()
+    sessions = st.list_sessions("diagnosis")
+    assert sessions and all(s["status"] == "completed" for s in sessions)
+
+
+def test_tray_quit_cancel_keeps_measuring(app, tmp_path):
+    from netdiag.ui.tray import Tray
+    eng, ctl, win = _window(app, Storage(str(tmp_path / "t.db")))
+    tray = Tray(win, app.windowIcon())
+    win.attach_tray(tray)
+    tray.notify = lambda *a, **k: None
+    win._quit_app = lambda: None
+    ctl.start_diagnosis(None)
+    assert _pump(app, 5, lambda: eng.state == DIAGNOSIS)
+    win._ask = lambda *a, **k: False                   # '계속 측정'
+    tray.quit()
+    assert eng.state == DIAGNOSIS and win.isVisible() and not win.quit_requested
+    win.close()                                        # 취소 뒤에도 X 는 다시 숨기기
+    assert win.isHidden() and eng.state == DIAGNOSIS
+    ctl.stop()
+    assert _pump(app, 8, lambda: eng.state == IDLE)
+    tray.remove()

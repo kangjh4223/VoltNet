@@ -1,7 +1,8 @@
 """메인 창: 상태에 따라 화면 전환, 확인 대화상자, 잠깐 뜨는 알림, 측정 중 닫기 처리."""
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QCursor, QGuiApplication
-from PySide6.QtWidgets import QAbstractButton, QComboBox, QLineEdit, QMainWindow, QMessageBox, QStackedWidget
+from PySide6.QtWidgets import (QAbstractButton, QApplication, QComboBox, QLineEdit, QMainWindow, QMessageBox,
+                               QStackedWidget)
 
 from netdiag.ui import text as T
 from netdiag.ui.screens.baseline_run import BaselineRunScreen
@@ -24,6 +25,8 @@ class MainWindow(QMainWindow):
         self._fit_screen()
         self.net_info, self.wifi, self.line = None, None, None
         self._closing = False
+        self.tray = None                 # 알림 영역 아이콘 (attach_tray). 있으면 측정 중 X 는 창만 숨김
+        self.quit_requested = False      # 아이콘 메뉴 '완전히 종료'
         self._baseline_done = False
 
         dur = controller.baseline_duration()
@@ -267,8 +270,18 @@ class MainWindow(QMainWindow):
         self.move(avail.x() + (avail.width() - w) // 2, avail.y() + (avail.height() - h) // 2)
 
     # ------------------------------------------------------------------ 닫기
+    def attach_tray(self, tray):
+        """알림 영역 아이콘 연결. 창을 숨겨도 프로그램이 끝나지 않게 하고, 끝낼 때는 직접 quit."""
+        self.tray = tray
+        QApplication.instance().setQuitOnLastWindowClosed(False)
+
     def closeEvent(self, event):
-        """측정 중이면 확인 → engine.stop() → stopped 이벤트까지 기다린 뒤 닫는다 (세션이 running 으로 남지 않게)."""
+        """측정 중이면 확인 → engine.stop() → stopped 이벤트까지 기다린 뒤 닫는다 (세션이 running 으로 남지 않게).
+        알림 영역 아이콘이 있으면 측정 중 X 는 묻지 않고 창만 숨긴다 (측정 계속). 끝내기는 아이콘 메뉴 '완전히 종료'."""
+        if self.tray and self.ctl.measuring and not self.quit_requested and not self._closing:
+            event.ignore()
+            self.tray.hide_window()
+            return
         if self.ctl.starting:
             self.toast.show_text("시작 중입니다. 잠시 후 다시 시도하십시오.", "warn")
             event.ignore()
@@ -284,3 +297,9 @@ class MainWindow(QMainWindow):
             event.ignore()
             return
         event.accept()
+        if self.tray:
+            self.tray.remove()
+            self._quit_app()
+
+    def _quit_app(self):
+        QApplication.instance().quit()
