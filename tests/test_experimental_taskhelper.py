@@ -69,12 +69,28 @@ def test_not_registered(tmp_path, monkeypatch):
 
 def test_run_writes_request_and_starts_task(tmp_path, monkeypatch):
     monkeypatch.setattr(taskhelper, "request_dir", lambda: str(tmp_path / "helper"))
-    calls = []
-    monkeypatch.setattr(taskhelper.subprocess, "run",
-                        lambda cmd, **kw: (calls.append(cmd), type("R", (), {"returncode": 0})())[1])
+    calls, got = [], []
+    req_path = tmp_path / "helper" / "request.json"
+
+    def fake_run(cmd, **kw):                   # 도우미처럼 요청을 읽고 지움
+        calls.append(cmd)
+        got.append(json.load(open(req_path)))
+        os.remove(req_path)
+        return type("R", (), {"returncode": 0})()
+    monkeypatch.setattr(taskhelper.subprocess, "run", fake_run)
     ok, why = taskhelper.run({"mode": "guard", "guid": "ab", "dir": "x", "metric": 500, "ppid": 1, "wait": 120})
     assert ok and calls == [["schtasks", "/run", "/tn", "\\netdiag\\metric-helper"]]
-    assert json.load(open(tmp_path / "helper" / "request.json"))["metric"] == 500
+    assert got[0]["metric"] == 500
+
+
+def test_run_withdraws_request_the_helper_never_saw(tmp_path, monkeypatch):
+    # 11/22 실기: Claude 앱(MSIX) 안에서 쓴 요청은 가상화돼서 작업 도우미가 못 봄 → 거두고 실패 (호출한 쪽이 UAC 로)
+    monkeypatch.setattr(taskhelper, "request_dir", lambda: str(tmp_path / "helper"))
+    monkeypatch.setattr(taskhelper.subprocess, "run", lambda cmd, **kw: type("R", (), {"returncode": 0})())
+    ok, why = taskhelper.run({"mode": "guard", "guid": "ab"}, pickup_sec=0.3)
+    assert not ok and "받지 못했어요" in why and not (tmp_path / "helper" / "request.json").exists()
+    monkeypatch.setattr(taskhelper.subprocess, "run", lambda cmd, **kw: type("R", (), {"returncode": 1})())
+    assert not taskhelper.run({"mode": "guard", "guid": "ab"})[0] and not (tmp_path / "helper" / "request.json").exists()
 
 
 def test_launch_prefers_task_and_falls_back_to_uac(monkeypatch, tmp_path):

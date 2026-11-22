@@ -492,8 +492,20 @@ LLM: 쓰지 않음 (설계 결정 1, 2026-11-18). 코드에서 기본 꺼짐 (�
         **자동으로 UAC 방식으로 돌아감** (예전 도우미를 쓰지 않음). `wifi-setup` 다시 실행하면 최신으로
       - 테스트: `tests/conftest.py` 가 모든 테스트에서 '설치 안 됨'으로 시작 (이 PC 에 실제로 설치돼 있어도 테스트가 작업을 실행해
         메트릭을 바꾸지 않게). 생성되는 PowerShell 5개(작업·설치·제거·UAC 도우미·복구)는 PowerShell 파서로 구문 확인(실행 X)
-      - 실기 아직: 설치는 시스템 설정(작업 등록·ProgramData 권한)을 바꾸는 일이라 사용자가 직접 `wifi-setup` 실행 (UAC).
-        확인할 것: 설치 → `--status` → `wifi-probe --probe-iface` 에서 UAC 안 뜨는지 → 작업 스케줄러에 보이는지 → `--remove`
+      - **실기 (11/22 저녁, 집, 사용자가 UAC 승인)**: 설치 → `--status` 등록됨 → `C:\ProgramData\netdiag` 소유자 Administrators,
+        Users (RX) 만, 일반 권한으로 파일 만들기·도우미 고치기 거부 확인 → 작업 `\netdiag\metric-helper` (sonl, Interactive, Highest,
+        `-WindowStyle Hidden`) → `wifi-dual --dry-run --minutes 2` 가 **UAC 없이** "등록된 관리자 작업이라 UAC 없음", 끝난 뒤 메트릭 원래대로.
+        설치는 그대로 둠 (지우기 `wifi-setup --remove`). 실기에서 찾아 고친 버그 3개:
+        ① 설치 실패 이유가 안 보임: 작업 폴더를 `tempfile.mkdtemp` 로 만들었는데 Python 3.13+ Windows 의 mkdtemp 는 '소유자만' 권한이라
+          관리자 스크립트가 쓴 error.txt 를 못 읽음 → 보통 폴더(`taskhelper._work_dir`)로. (MetricGuard 쪽은 원래 결과를 파일 '이름'으로만 받아서 영향 없음)
+        ② 설치 실패 '복사한 파일 내용이 달라요': UAC 로 띄우는 설치 스크립트가 같은 폴더에 같은 이름 `helper.ps1` 로 저장돼 설치할 도우미를
+          덮어씀 → 설치할 파일은 하위 폴더 `files/` 로. **해시 확인이 잘못된 도우미 설치를 막았음**
+        ③ 작업은 도는데(결과 0) 도우미가 안 뜸: **Claude 데스크톱 앱(MSIX)이 띄운 프로세스의 %LOCALAPPDATA% 쓰기는 앱 전용 폴더
+          (`Packages\Claude_…\LocalCache\Local`)로 가상화**돼서 패키지 밖에서 도는 작업 도우미가 `request.json` 을 못 봄
+          (UAC 도우미는 패키지 안에서 떠서 지금까지 문제없었음. 파이썬 프로세스엔 패키지 ID 가 없어서 GetCurrentPackageFullName 으로는 감지 안 됨).
+          → `taskhelper.run`: 작업 실행 뒤 8초 안에 요청 파일이 안 사라지면 거두고 실패 → UAC 로. 사용자 터미널·배포 앱에서는 안 생김.
+          Claude 앱에서 UAC 없는 경로를 시험하려면 `explorer.exe <bat>` 로 패키지 밖에서 띄움 (`scratch/dual_task_test.bat`).
+          같은 이유로 Claude 앱에서 돌린 실행의 `experimental_pending.json`·`experimental_networks.json` 은 가상 폴더에 따로 있음
       - 배포(인스톨러)에서 할 일: 설치 때 위 setup 스크립트와 같은 일(폴더 생성·권한·해시 확인·작업 등록), 허용 어댑터는 첫 실행에서
         고르거나 '외장 어댑터 등록' 화면, 제거 때 remove 스크립트와 같은 일. 사용자 계정마다 작업이 따로라 여러 사용자면 각자 등록
     - [x] **이중 연결 + 진단으로 우선순위 바꾸기** (2026-11-22, `experimental/dual.py`, `wifi-dual`, `tests/test_experimental_dual.py`).
@@ -515,6 +527,14 @@ LLM: 쓰지 않음 (설계 결정 1, 2026-11-18). 코드에서 기본 꺼짐 (�
         작업 스케줄러 도우미가 설치돼 있으면 UAC 없음. 끝날 때(Ctrl+C·`--minutes`) 전환돼 있으면 되돌리고 외장도 원래 네트워크로
       - 주의: 이미 열린 연결(TCP)은 원래 어댑터에 남음(새 연결만 예비로). 둘 다 2.4GHz 면 같은 채널끼리 방해(경고 출력).
         `--dry-run` 이면 판단만 ('여기서 바꿨을 거예요'). 기록 `reports/experimental/dual-*.json` (전환·복귀 시각·이유·측정값)
+      - **8.8.8.8 동시 ping 손실** (11/22 저녁 실측, 고침): 같은 공인 IP 에서 8.8.8.8 로 10ms 안에 겹쳐 보낸 ping 은 하나가 버려짐
+        (같은 노트북 두 스레드 20개 중 9~10개, 다른 프로세스끼리 0ms 8개·10ms 4개·50ms 0개, 같은 공유기에 붙은 내장·외장 동시 14/20.
+        대상이 다르면(8.8.8.8 + 1.1.1.1) 0, 공유기 ping 은 겹쳐도 0) → 처음 dry-run 이 원래·예비 모두 손실 50~70% 로 보이고 직접 판정이
+        '회선 문제'로 오판. **메인 진단(8.8.8.8)과 같이 돌면 메인 진단 외부 손실도 올릴 수 있음**. → wifi-dual 가벼운 측정은 1.1.1.1
+        (`dual.DEFAULT ext_host`), 원래·예비·공유기 ping 시작을 0.5초씩 엇갈림. 고친 뒤 손실 0%.
+        정직하게: 11/22 새벽 이중 연결 실기는 메인 진단과 wifi-dual 이 둘 다 집 공인 IP 에서 8.8.8.8 을 쳤으므로 원래 쪽 손실(7%)과
+        메인 '회선 문제' 일부가 이 때문일 수 있음 (스팀으로 회선을 채운 건 사실, 정도는 모름). 메인 실험(1~3차)은 실험 기능을 같이 안 돌려서 무관.
+        일반 기준값(외부 p90 70ms)은 8.8.8.8 기준이라 1.1.1.1(이 집 약 10ms)에는 느슨함
       - **진단 DB 자동 찾기 + 판정 없을 때 직접 판정** (2026-11-22, 사용자 결정): 작업 폴더(worktree)에는 `data/` 가 없고 화면은
         메인 폴더에서 켜서 `--db` 를 빠뜨리면 '진단 DB 없음'으로 전환을 못 했음 → `cause.main_db_path`: `--db` → 이 폴더
         `data/netdiag.db` → git 메인 체크아웃(`git rev-parse --git-common-dir` 의 부모)의 `data/netdiag.db` (wifi-switch `--cause auto` 도).

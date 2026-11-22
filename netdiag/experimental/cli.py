@@ -545,7 +545,7 @@ def _measure_phase(alias, targets, cfg, args, t_start, created, then=None):
                          guid=ps.get("guid"), description=ps.get("description"),
                          force=getattr(args, "guard_force", False)) if not args.no_metric_guard else None)
     if guard:
-        print("측정 어댑터 우선순위를 낮추려고 관리자 권한을 요청해요 (UAC)…", flush=True)
+        print("측정 어댑터 우선순위를 낮추려고 관리자 도우미를 띄워요 (작업 도우미가 없으면 UAC)…", flush=True)
         guard.__enter__()
         print(f"  {guard.note}")
         if not guard.active and "이미" not in guard.note:
@@ -1038,11 +1038,15 @@ def cmd_wifi_dual(args):
             print(f"예비에 붙지 못했어요: {note}")
             return
         pip, pgw, _ = pl.ip_config(alias)
-        ext = cfg["probe"]["ext_host"]
+        # 메인 진단(8.8.8.8)과 다른 대상 + 두 쪽을 엇갈려서: 8.8.8.8 은 같은 공인 IP 에서 10ms 안에 겹쳐 온 ping 을 버린다
+        # (2026-11-22 실측: 동시 20개 중 8~14개 손실, 0.05초 이상 떨어지면 0, 대상이 다르면 0). 같은 대상이면 메인 진단 손실도 올림
+        ext = dcfg.get("ext_host") or cfg["probe"]["ext_host"]
         pingers = {"p_ext": pl.Pinger(pip, ext, 1.0), "b_ext": pl.Pinger(bip, ext, 1.0)}
         if pgw:                                                   # 진단 판정이 없을 때 직접 판정용 (공유기 구간)
             pingers["p_gw"] = pl.Pinger(pip, pgw, 1.0)
-        for p in pingers.values():
+        for i, p in enumerate(pingers.values()):
+            if i:
+                time.sleep(dcfg.get("stagger_sec", 0.5))
             p.start()
         try:
             import psutil

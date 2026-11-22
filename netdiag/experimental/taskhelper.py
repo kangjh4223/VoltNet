@@ -187,8 +187,11 @@ def ready(guid):
     return st["registered"] and st["files"] and st["script_current"] and g in st["guids"]
 
 
-def run(req):
-    """요청을 쓰고 작업을 실행한다 (UAC 없음). 반환: (실행했는지, 못 했으면 이유)."""
+def run(req, pickup_sec=8.0):
+    """요청을 쓰고 작업을 실행한다 (UAC 없음). 반환: (실행했는지, 못 했으면 이유).
+    도우미는 요청 파일을 읽자마자 지운다 → pickup_sec 안에 안 사라지면 도우미가 못 본 것이라 요청을 거두고 실패로
+    (호출한 쪽이 UAC 로). 2026-11-22 실기: Claude 데스크톱 앱(MSIX) 안에서 띄운 프로세스는 %LOCALAPPDATA% 쓰기가 앱 전용
+    폴더로 가상화돼서, 패키지 밖에서 도는 작업 도우미가 요청을 못 보고 '요청 없음'으로 끝났다 (작업 결과 0)."""
     d = request_dir()
     try:
         os.makedirs(d, exist_ok=True)
@@ -199,9 +202,28 @@ def run(req):
         os.replace(tmp, path)
         r = subprocess.run(["schtasks", "/run", "/tn", TASK_NAME], capture_output=True, creationflags=NO_WINDOW,
                            timeout=15)
-        return r.returncode == 0, "" if r.returncode == 0 else "작업을 실행하지 못했어요"
+        if r.returncode != 0:
+            _withdraw(path)
+            return False, "작업을 실행하지 못했어요"
+        t0 = time.time()
+        while time.time() - t0 < pickup_sec:
+            if not os.path.exists(path):
+                return True, ""
+            time.sleep(0.2)
+        if _withdraw(path):
+            return False, "작업 도우미가 요청을 받지 못했어요 (앱 패키지 안에서 실행 등)"
+        return True, ""                          # 거두려는 순간 도우미가 가져감
     except Exception as e:
         return False, f"작업을 실행하지 못했어요 ({type(e).__name__})"
+
+
+def _withdraw(path):
+    """요청 파일을 거둔다. 지웠으면 True (도우미가 아직 안 가져감)."""
+    try:
+        os.remove(path)
+        return True
+    except OSError:
+        return False
 
 
 def _elevated(script_text, work_dir, timeout=120.0):
@@ -224,6 +246,16 @@ def _elevated(script_text, work_dir, timeout=120.0):
     return False, "시간 안에 끝나지 않았어요 (UAC 창을 확인해 주세요)"
 
 
+def _work_dir(base, prefix):
+    """관리자 스크립트와 주고받을 폴더. tempfile.mkdtemp 는 쓰지 않는다: Python 3.13+ Windows 의 mkdtemp 는 '소유자만'
+    권한(OWNER RIGHTS)으로 만들어서, 관리자 스크립트가 쓴 error.txt(소유자 Administrators)를 일반 권한으로 못 읽었다
+    (2026-11-22 설치 실패 때 이유가 안 보임). 보통 폴더로 만들어 LOCALAPPDATA 권한(사용자 전체)을 물려받게 한다."""
+    import uuid
+    d = os.path.join(base, prefix + uuid.uuid4().hex[:10])
+    os.makedirs(d)
+    return d
+
+
 def install(guids, user=None):
     """설치 (UAC 1번). guids: 허용할 외장 어댑터 GUID 목록. 반환: (성공, 설명)."""
     guids = sorted({norm_guid(g) for g in guids if norm_guid(g)})
@@ -232,14 +264,18 @@ def install(guids, user=None):
     user = user or f"{os.environ.get('USERDOMAIN', '')}\\{os.environ.get('USERNAME', '')}".strip("\\")
     base = os.path.join(os.environ.get("LOCALAPPDATA") or tempfile.gettempdir(), "netdiag")
     os.makedirs(base, exist_ok=True)
-    work = tempfile.mkdtemp(prefix="setup_", dir=base)
-    h = _write_bom(os.path.join(work, "helper.ps1"), task_script())
-    a = _write_bom(os.path.join(work, "allowed.json"), json.dumps({"guids": guids}))
-    return _elevated(setup_script(user, work, work, h, a), work)
+    work = _work_dir(base, "setup_")
+    # 설치할 파일은 하위 폴더에: UAC 로 띄우는 설치 스크립트가 work 에 'helper.ps1' 이라는 같은 이름으로 저장돼서
+    # 도우미를 덮어썼다 (2026-11-22 첫 설치, 해시 확인이 잡아서 설치 안 됨)
+    src = os.path.join(work, "files")
+    os.makedirs(src)
+    h = _write_bom(os.path.join(src, "helper.ps1"), task_script())
+    a = _write_bom(os.path.join(src, "allowed.json"), json.dumps({"guids": guids}))
+    return _elevated(setup_script(user, src, work, h, a), work)
 
 
 def remove():
     base = os.path.join(os.environ.get("LOCALAPPDATA") or tempfile.gettempdir(), "netdiag")
     os.makedirs(base, exist_ok=True)
-    work = tempfile.mkdtemp(prefix="remove_", dir=base)
+    work = _work_dir(base, "remove_")
     return _elevated(remove_script(work), work)
