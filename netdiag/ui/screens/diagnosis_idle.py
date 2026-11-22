@@ -1,37 +1,15 @@
 """진단 탭의 대기 화면 (11-22, 왼쪽 바): 진단 중이 아닐 때 보이는 시작 화면.
 그림 + 한 줄 설명 + 비교 기준 + [진단 시작]. 비교 기준 목록은 홈 화면 드롭다운과 같은 목록을 함께 씀
 (어느 쪽에서 골라도 같은 기준점, 메인 창이 sync_from 으로 맞춤). 측정 중에는 시작 버튼을 막고 이유 한 줄."""
-from PySide6.QtCore import QPointF, QRectF, Qt, Signal
-from PySide6.QtGui import QColor, QPainter
+from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import QComboBox, QHBoxLayout, QVBoxLayout, QWidget
 
 from netdiag.ui import theme
 from netdiag.ui import viewmodel as VM
 from netdiag.ui.widgets.common import StatusIcon, button, label, line_icon
-from netdiag.ui.widgets.nav_rail import paint_glyph
+from netdiag.ui.widgets.nav_rail import GlyphArt
 
 DIAG_TEXT = "  진단 시작"
-
-
-class _Art(QWidget):
-    """옅은 회색 원 안에 진단 파형 (그림 파일 없이)."""
-
-    def __init__(self, size=150):
-        super().__init__()
-        self.setFixedSize(size, size)
-
-    def paintEvent(self, e):
-        p = QPainter(self)
-        p.setRenderHint(QPainter.Antialiasing)
-        s = self.width()
-        p.setPen(Qt.NoPen)
-        p.setBrush(QColor(theme.GREY_SOFT))
-        p.drawEllipse(QRectF(0, 0, s, s))
-        p.setBrush(QColor(theme.SELECT_SOFT))
-        p.drawEllipse(QPointF(s / 2, s / 2), s * 0.32, s * 0.32)
-        g = s * 0.44
-        paint_glyph(p, "diag", (s - g) / 2, (s - g) / 2, g, theme.ACCENT)
-        p.end()
 
 
 class DiagnosisIdleScreen(QWidget):
@@ -51,7 +29,7 @@ class DiagnosisIdleScreen(QWidget):
         col = QVBoxLayout(box)
         col.setContentsMargins(0, 0, 0, 0)
         col.setSpacing(12)
-        col.addWidget(_Art(), 0, Qt.AlignHCenter)
+        col.addWidget(GlyphArt("diag"), 0, Qt.AlignHCenter)
         col.addSpacing(6)
         title = label("진단 대기", "h2")
         title.setAlignment(Qt.AlignHCenter)

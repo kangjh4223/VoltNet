@@ -4,7 +4,7 @@
 아이콘은 그림 파일 없이 직접 그림. 설정은 아직 아이콘만 (누르면 '준비 중' 알림, 메인 창)."""
 from PySide6.QtCore import QPointF, QRectF, QSize, Qt, Signal
 from PySide6.QtGui import QColor, QFont, QPainter, QPainterPath, QPen
-from PySide6.QtWidgets import QAbstractButton, QButtonGroup, QFrame, QVBoxLayout
+from PySide6.QtWidgets import QAbstractButton, QButtonGroup, QFrame, QVBoxLayout, QWidget
 
 from netdiag.ui import theme
 
@@ -63,6 +63,28 @@ def paint_glyph(p, kind, x, y, s, color, bg=None):
         p.drawPath(path)
         p.drawEllipse(QPointF(c, c), s * 0.13, s * 0.13)
     p.restore()
+
+
+class GlyphArt(QWidget):
+    """빈 화면 가운데 그림: 옅은 회색 원 안에 바 아이콘 (진단 대기 = 파형, 새 기준점 측정 = 클립보드). 그림 파일 없이."""
+
+    def __init__(self, kind="diag", size=150):
+        super().__init__()
+        self.kind = kind
+        self.setFixedSize(size, size)
+
+    def paintEvent(self, e):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        s = self.width()
+        p.setPen(Qt.NoPen)
+        p.setBrush(QColor(theme.GREY_SOFT))
+        p.drawEllipse(QRectF(0, 0, s, s))
+        p.setBrush(QColor(theme.SELECT_SOFT))
+        p.drawEllipse(QPointF(s / 2, s / 2), s * 0.32, s * 0.32)
+        g = s * 0.44
+        paint_glyph(p, self.kind, (s - g) / 2, (s - g) / 2, g, theme.ACCENT, theme.SELECT_SOFT)
+        p.end()
 
 
 class NavButton(QAbstractButton):

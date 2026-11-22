@@ -13,13 +13,12 @@ from netdiag.config import normalize_name, time_slot
 from netdiag.ui import text as T
 from netdiag.ui import theme
 from netdiag.ui import viewmodel as VM
-from netdiag.ui.widgets.common import WifiIcon, button, hline, label, vline
+from netdiag.ui.widgets.common import WifiIcon, button, label
+from netdiag.ui.widgets.nav_rail import GlyphArt
 
 
 FIRST_TITLE = "이 장소의 ‘평소 상태’ 등록"     # 처음 실행 제목 (기준점을 아직 모르니 뜻으로)
-PAD = 32          # 패널 안쪽 여백 (홈과 같음)
-SPLIT = (7, 3)    # 이름 입력 : 주의 사항
-FIELD_W = 640     # 이름 칸·네트워크 상자 최대 너비 (창 가로 전체로 늘어나지 않게)
+COL_W = 560       # 가운데 한 줄 최대 너비 (진단 대기 화면과 같음)
 
 class FirstRunScreen(QWidget):
     startBaseline = Signal(str)
@@ -28,8 +27,8 @@ class FirstRunScreen(QWidget):
     def __init__(self, duration_sec):
         super().__init__()
         self.duration_sec = duration_sec
-        # 11-22 패널 기반 (사용자 결정, 홈과 같은 모양): 카드 대신 흰 면 + 얇은 회색 구분선.
-        # 위 = 제목·설명·지금 네트워크 / 아래 = 이름 입력·측정 시작(70%) | 주의 사항(30%)
+        # 11-22 (사용자 결정): 진단 대기 화면처럼 흰 바탕 가운데 한 줄 — 그림 / 제목 / 설명 / 지금 네트워크 /
+        # 이름 입력 / [측정 시작] / 주의 사항(흐린 글씨). 오른쪽 '주의 사항' 칸과 구분선은 없앰
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(0)
@@ -41,19 +40,21 @@ class FirstRunScreen(QWidget):
         page.setStyleSheet(f"#panelpage {{ background: {theme.CARD}; }}")
         area.setWidget(page)
         lay.addWidget(area)
-        col = QVBoxLayout(page)
+        outer = QVBoxLayout(page)
+        outer.setContentsMargins(32, 28, 32, 32)
+        outer.addStretch(2)
+        box = QWidget()
+        box.setMaximumWidth(COL_W)
+        col = QVBoxLayout(box)
         col.setContentsMargins(0, 0, 0, 0)
-        col.setSpacing(0)
+        col.setSpacing(10)
 
-        # ---------------- 위: 단계 표시(처음 실행만) + 제목 + 설명 + 지금 네트워크
-        top = QVBoxLayout()
-        top.setContentsMargins(PAD, 26, PAD, 24)
-        top.setSpacing(12)
-        self.stepper = QWidget()
+        self.stepper = QWidget()                 # 단계 표시 (처음 실행에만 보임)
         st = QHBoxLayout(self.stepper)
-        st.setContentsMargins(0, 0, 0, 4)
+        st.setContentsMargins(0, 0, 0, 8)
         st.setSpacing(10)
-        self.steps = []                          # 단계 표시 (처음 실행에만 보임)
+        st.addStretch(1)
+        self.steps = []
         for i, (n, t) in enumerate((("1", "기준점 등록"), ("2", "불편할 때 진단"))):
             if i:
                 dash = label("—", "faint")
@@ -72,84 +73,64 @@ class FirstRunScreen(QWidget):
             st.addWidget(tl)
             self.steps += [dot, tl]
         st.addStretch(1)
-        top.addWidget(self.stepper)
-        self.title = label(FIRST_TITLE, "h1")
-        top.addWidget(self.title)
-        top.addWidget(label("10분간 네트워크를 측정하여 평소 상태를 기준점으로 저장하고, 진단 시 이 기준점과 비교하여 "
-                            "<b>문제 구간</b>을 판정합니다.", "muted", wrap=True, rich=True))
-        net = QWidget()
-        net.setObjectName("netbox")
-        net.setMaximumWidth(FIELD_W)
-        net.setStyleSheet(f"#netbox {{ background: {theme.GREY_SOFT}; border-radius: 8px; }}")
-        nrow = QHBoxLayout(net)
-        nrow.setContentsMargins(16, 10, 16, 10)
-        nrow.setSpacing(12)
-        nrow.addWidget(WifiIcon(22))
-        self.net_box = label("<b>지금 연결된 네트워크</b>&nbsp;&nbsp; 확인하는 중…", rich=True)
-        self.net_box.setStyleSheet("font-size: 14px; background: transparent;")
-        nrow.addWidget(self.net_box, 1)
-        top.addSpacing(4)
-        top.addWidget(net)
-        col.addLayout(top)
-        col.addWidget(hline())
+        col.addWidget(self.stepper)
+        col.addWidget(GlyphArt("base"), 0, Qt.AlignHCenter)
+        col.addSpacing(6)
+        self.title = label(FIRST_TITLE, "h2")
+        self.title.setAlignment(Qt.AlignHCenter)
+        col.addWidget(self.title)
+        desc = label("10분간 네트워크를 측정하여 평소 상태를 기준점으로 저장합니다.<br>"
+                     "진단 시 이 기준점과 비교하여 <b>문제 구간</b>을 판정합니다.", "muted", wrap=True, rich=True)
+        desc.setAlignment(Qt.AlignHCenter)
+        col.addWidget(desc)
+        nrow = QHBoxLayout()                     # 지금 네트워크: 회색 상자 대신 흐린 글씨 한 줄
+        nrow.setSpacing(8)
+        nrow.addStretch(1)
+        nrow.addWidget(WifiIcon(18))
+        self.net_box = label("확인하는 중…", "muted")
+        nrow.addWidget(self.net_box)
+        nrow.addStretch(1)
+        col.addLayout(nrow)
+        col.addSpacing(14)
 
-        # ---------------- 아래: 이름 입력·측정 시작 | 주의 사항
-        bottom = QHBoxLayout()
-        bottom.setContentsMargins(0, 0, 0, 0)
-        bottom.setSpacing(0)
-        left = QVBoxLayout()
-        left.setContentsMargins(PAD, 24, PAD, 26)
-        left.setSpacing(10)
-        left.addWidget(label("기준점 이름", "h3"))
+        col.addWidget(label("기준점 이름", "h3"))
         self.name_edit = QLineEdit()
-        self.name_edit.setMaximumWidth(FIELD_W)
         self.name_edit.setPlaceholderText("예: 집, 도서관, 카페 2층")
         self.name_edit.textChanged.connect(self._update_name)
         self.name_edit.returnPressed.connect(self._start)
-        left.addWidget(self.name_edit)
+        col.addWidget(self.name_edit)
         self.known = {}                          # {이미 있는 기준점 이름: 실험에 쓰였는지} (메인 창이 Engine 조회로 넘겨 줌)
         self.blocked = False                     # 실험에 쓰인 이름이면 측정 시작 막음 (Engine 도 거절함)
         self.busy = False
         self.hint = label("", wrap=True)         # 같은 이름 안내 한 줄
         self.hint.hide()
-        left.addWidget(self.hint)
-        self.name_lb = label("", "muted", rich=True)
-        left.addWidget(self.name_lb)
-        left.addSpacing(12)
-        row = QHBoxLayout()
+        col.addWidget(self.hint)
+        self.name_lb = label("", "muted", wrap=True, rich=True)
+        col.addWidget(self.name_lb)
+        col.addSpacing(12)
         self.start_btn = button("", "primary")
         self.start_btn.setMinimumHeight(44)
+        self.start_btn.setMinimumWidth(200)
         self.start_btn.clicked.connect(self._start)
-        row.addWidget(self.start_btn)
+        col.addWidget(self.start_btn, 0, Qt.AlignHCenter)
         self.lock = None                         # 진단 중이면 측정을 막는 이유 (11-22)
-        self.lock_lb = label("", "muted")
+        self.lock_lb = label("", "muted", wrap=True)
+        self.lock_lb.setAlignment(Qt.AlignHCenter)
         self.lock_lb.hide()
-        row.addSpacing(10)
-        row.addWidget(self.lock_lb)
-        row.addStretch(1)
-        left.addLayout(row)
+        col.addWidget(self.lock_lb)
+        caution = label("측정 중에는 다운로드와 영상 시청을 중지하고,\n노트북을 평소 사용하는 위치에 두십시오.", "faint", wrap=True)
+        caution.setAlignment(Qt.AlignHCenter)
+        col.addWidget(caution)
         self.skip = button("기준점 없이 진단 (일반 기준값 사용, 정확도 낮음)", "link")
         self.skip.clicked.connect(self.diagnoseWithoutBaseline)
-        left.addWidget(self.skip, 0, Qt.AlignLeft)
-        left.addStretch(1)
+        col.addWidget(self.skip, 0, Qt.AlignHCenter)
 
-        right = QVBoxLayout()
-        right.setContentsMargins(PAD, 24, PAD, 26)
-        right.setSpacing(10)
-        right.addWidget(label("주의 사항", "h3"))
-        for t in ("측정 중에는 다운로드와 영상 시청을 중지하십시오.",
-                  "노트북을 평소 사용하는 위치에 두십시오."):
-            right.addWidget(label(f"•  {t}", "muted", wrap=True))
-        right.addStretch(1)
-
-        bottom.addLayout(left, SPLIT[0])
-        sep = QVBoxLayout()                      # 세로 구분선 (위아래 조금 띄움)
-        sep.setContentsMargins(0, 20, 0, 20)
-        sep.addWidget(vline())
-        bottom.addLayout(sep)
-        bottom.addLayout(right, SPLIT[1])
-        col.addLayout(bottom)
-        col.addStretch(1)
+        row = QHBoxLayout()
+        row.addStretch(1)
+        row.addWidget(box, 4)                    # 최대 COL_W 까지 넓게 (양옆 빈칸보다 먼저 늘어남)
+        row.addStretch(1)
+        outer.addLayout(row)
+        outer.addStretch(3)
         self.set_mode(first=True)
         self.set_busy(False)
         self._update_name()
@@ -166,7 +147,7 @@ class FirstRunScreen(QWidget):
         self.title.setText(FIRST_TITLE if first else "새 기준점 측정")
 
     def set_network(self, line):
-        self.net_box.setText(f"<b>지금 연결된 네트워크</b>&nbsp;&nbsp; <span style='color:{theme.MUTED}'>{line}</span>")
+        self.net_box.setText(line)
 
     def set_known(self, known):
         """이미 있는 기준점 이름 {이름: 실험에 쓰였는지} (같은 이름 안내용)."""
