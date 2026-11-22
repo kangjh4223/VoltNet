@@ -12,8 +12,8 @@ RAIL_W = 76
 ITEMS = (("home", "홈"), ("diag", "진단"), ("base", "기준점"))
 
 
-def paint_glyph(p, kind, x, y, s, color):
-    """(x, y) 에서 한 변 s 인 칸에 선 아이콘. home(집) / diag(파형) / base(위치 핀) / gear(톱니바퀴)."""
+def paint_glyph(p, kind, x, y, s, color, bg=None):
+    """(x, y) 에서 한 변 s 인 칸에 선 아이콘. home(집) / diag(파형) / base(클립보드) / gear(톱니바퀴)."""
     p.save()
     p.translate(x, y)
     p.setPen(QPen(QColor(color), max(1.6, s * 0.085), Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
@@ -42,13 +42,14 @@ def paint_glyph(p, kind, x, y, s, color):
         for a, b in ((0.30, 0.56), (0.40, 0.30), (0.54, 0.80), (0.64, 0.46), (0.72, 0.56), (0.92, 0.56)):
             wave.lineTo(pt(a, b))
         p.drawPath(wave)
-    elif kind == "base":                         # 위치 핀 (장소마다 재는 기준점)
-        pin = QPainterPath(pt(0.50, 0.90))
-        pin.cubicTo(pt(0.30, 0.66), pt(0.18, 0.52), pt(0.18, 0.40))
-        pin.arcTo(QRectF(s * 0.18, s * 0.08, s * 0.64, s * 0.64), 180, -180)
-        pin.cubicTo(pt(0.82, 0.52), pt(0.70, 0.66), pt(0.50, 0.90))
-        p.drawPath(pin)
-        p.drawEllipse(QRectF(s * 0.39, s * 0.29, s * 0.22, s * 0.22))
+    elif kind == "base":                         # 클립보드 + 목록 (기준점 측정 기록, 11-22 사용자 그림)
+        p.drawRoundedRect(QRectF(s * 0.20, s * 0.16, s * 0.60, s * 0.74), s * 0.08, s * 0.08)
+        p.setBrush(QColor(bg or theme.CARD))     # 집게: 판 위에 겹쳐 그림 (뒤 선을 가림, 바탕색으로 채움)
+        p.drawRoundedRect(QRectF(s * 0.36, s * 0.08, s * 0.28, s * 0.16), s * 0.05, s * 0.05)
+        p.setBrush(Qt.NoBrush)
+        for yy in (0.43, 0.58, 0.73):
+            p.drawPoint(pt(0.34, yy))
+            p.drawLine(pt(0.45, yy), pt(0.67, yy))
     elif kind == "gear":                         # 톱니 8개 + 가운데 구멍
         import math
         c, r_out, r_in, n = s * 0.5, s * 0.42, s * 0.31, 8
@@ -108,7 +109,7 @@ class NavButton(QAbstractButton):
         s = 22
         x = (self.width() - s) / 2
         y = 8 if self.caption else (self.height() - s) / 2
-        paint_glyph(p, self.kind, x, y, s, fg)
+        paint_glyph(p, self.kind, x, y, s, fg, bg)
         if self.running:                         # 진행 중인 측정 표시 (파란 점)
             p.setPen(QPen(QColor(bg or theme.CARD), 2))
             p.setBrush(QColor(theme.BLUE))

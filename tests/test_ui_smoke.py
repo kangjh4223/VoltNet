@@ -138,7 +138,8 @@ def test_graphs_always_visible_without_toggle(app, tmp_path):
 def test_every_metric_has_info_tooltip(app):
     """판정 지표마다 제목 옆 ⓘ + 쉬운 설명 (마우스를 올리거나 누르면)."""
     from netdiag.ui import text as T
-    from netdiag.ui.screens.diagnosis import CARDS, GRAPHS, DiagnosisScreen
+    from netdiag.ui.screens.diagnosis import DiagnosisScreen
+    from netdiag.ui.widgets.metrics_panel import CARDS, GRAPHS
     d = DiagnosisScreen(CFG, None, None)
     widgets = {**{m: d.graphs[m] for m, _ in GRAPHS}, **{m: d.cards[m] for m in CARDS}}
     assert set(widgets) == set(T.METRIC_HELP)
@@ -560,3 +561,43 @@ def test_rail_locks_and_ticks_while_diagnosing(app):
     assert _pump(app, 8, lambda: eng.state == IDLE and win.stack.currentWidget() is win.idle)
     assert not win.rail.btns["diag"].running and win.first.lock is None
     win.close()
+
+
+def test_baseline_run_metrics_like_diagnosis_without_usual(app):
+    """기준점 측정 화면 (11-22): 제목 '기준점 측정 중', 진단 화면과 같은 지표 영역(그래프 4 + 카드 5),
+    '평소 …'·'보통 …' 줄과 평소 범위 범례는 없음. 숫자는 Engine 의 baseline_window(최근 1분 통계)로, 검정."""
+    from netdiag.ui import theme
+    from netdiag.ui.screens.baseline_run import BaselineRunScreen
+    b = BaselineRunScreen(CFG)
+    b.show()
+    b.start("집", 600, "SIM_WiFi")
+    assert b.title.text() == "기준점 측정 중"
+    assert set(b.metrics.graphs) == {"gw_rtt_p90", "ext_rtt_p90", "rssi_med", "dns_med"} and len(b.metrics.cards) == 5
+    assert "평소" not in b.metrics.legend.text() and "판정" not in b.metrics.legend.text()
+    assert b.metrics.graphs["gw_rtt_p90"].value.text() == "-"
+    b.on_window({"ts": time.time(), "stats": {"gw_rtt_p90": 12.0, "ext_rtt_p90": 45.0, "rssi_med": -55.0, "dns_med": 9.0,
+                                              "gw_jitter": 1.2, "gw_loss_pct": 0.0, "gw_sent": 60, "ext_loss_pct": 0.0,
+                                              "bg_mbps": 0.3, "tcp_med": 40.0}})
+    g = b.metrics.graphs["gw_rtt_p90"]
+    assert g.value.text() == "12" and g.sub.text() == "" and theme.TEXT in g.value.styleSheet()
+    assert all(c.sub.text() == "" for c in b.metrics.cards.values())
+    assert b.metrics.cards["tcp_med"].value.text() == "40 ms"
+    b.close()
+
+
+def test_engine_emits_baseline_window_during_baseline(app):
+    """기준 측정 중에도 5초마다 최근 1분 통계 (표시용 baseline_window, 저장 안 함)."""
+    eng, ctl, win = _window(app)
+    eng.start_baseline("집", duration_sec=30)
+    assert _pump(app, 9, lambda: win.base_run.metrics.graphs["gw_rtt_p90"].value.text() not in ("", "-"))
+    eng.stop()
+    _pump(app, 5, lambda: eng.state == IDLE)
+    win.close()
+
+
+def test_nav_rail_base_icon_is_clipboard(app):
+    """'기준점' 칸 아이콘 = 클립보드 (11-22 사용자 그림). 고른 칸 바탕색으로 집게를 채워도 그려짐."""
+    from netdiag.ui.widgets.nav_rail import NavButton
+    b = NavButton("base", "기준점")
+    b.setChecked(True)
+    assert not b.grab().isNull()

@@ -41,7 +41,7 @@ class MainWindow(QMainWindow):
         self.first = FirstRunScreen(dur)
         self.home = HomeScreen(dur)
         T.configure(controller.cfg)
-        self.base_run = BaselineRunScreen(controller.cfg.get("rssi_source", "signal_pct"))
+        self.base_run = BaselineRunScreen(controller.cfg)
         self.diag = DiagnosisScreen(controller.cfg, sim_scenarios, settings)
         self.idle = DiagnosisIdleScreen()
         self.idle.share_model(self.home.combo.model())      # 비교 기준 목록은 홈과 같은 것
@@ -212,6 +212,8 @@ class MainWindow(QMainWindow):
                 self._refresh_home()
         elif t == "baseline_progress":
             self.base_run.on_progress(d["elapsed"], d["duration"])
+        elif t == "baseline_window" and self.engine.state == BASELINE:
+            self.base_run.on_window(d)
         elif t == "tick":                        # 보고 있는 탭과 상관없이 진행 중인 화면으로 (돌아왔을 때 그래프가 비지 않게)
             if self.engine.state == BASELINE:
                 self.base_run.on_tick(d.get("items", []))

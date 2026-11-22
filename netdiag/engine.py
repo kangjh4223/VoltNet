@@ -32,6 +32,7 @@ from collections import namedtuple
 
 from netdiag.analysis.analyzer import Analyzer
 from netdiag.analysis.rules import WARMUP
+from netdiag.analysis.stats import stats_options, window_stats
 from netdiag.baseline.service import compute_baseline
 from netdiag.config import day_type, normalize_name, place_from_name, slot_distance, time_slot
 from netdiag.explain.llm import Explainer, build_payload
@@ -374,6 +375,9 @@ class Engine:
                         break
                     elapsed = now - ctx["start"]
                     self._emit("baseline_progress", elapsed=elapsed, duration=ctx["duration"])
+                    if now - last_step >= self.cfg["step_sec"] - 1e-6:
+                        last_step = now
+                        self._baseline_window(builder, now)
                     if elapsed >= ctx["duration"]:
                         break
                 elif now - last_step >= self.cfg["step_sec"] - 1e-6:
@@ -388,6 +392,15 @@ class Engine:
             probes.stop()
             self.storage.insert_items(ctx["session_id"], pending + self._take_notes(ctx, _drain(q)))
             self._finish(ctx, result_status)
+
+    def _baseline_window(self, builder, now):
+        """기준점 측정 화면의 지표 숫자: 진단과 같은 60초 윈도우 통계 (11-22, 표시용).
+        저장하지 않고 기준 계산(baseline/, 저장된 측정값으로 따로)과도 무관. 실패해도 측정은 계속."""
+        try:
+            stats = window_stats(builder.snapshot(now), **stats_options(self.cfg))
+        except Exception:
+            return
+        self._emit("baseline_window", ts=now, stats=stats)
 
     def _take_notes(self, ctx, items):
         """ProbeNote 는 측정값이 아니므로 골라내서 sessions.note 에 남기고, 나머지만 돌려준다.

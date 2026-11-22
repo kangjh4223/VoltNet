@@ -7,16 +7,19 @@
 import time
 
 from PySide6.QtCore import Qt, Signal
-from PySide6.QtWidgets import QHBoxLayout, QLineEdit, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QFrame, QHBoxLayout, QLineEdit, QScrollArea, QVBoxLayout, QWidget
 
 from netdiag.config import normalize_name, time_slot
 from netdiag.ui import text as T
 from netdiag.ui import theme
 from netdiag.ui import viewmodel as VM
-from netdiag.ui.widgets.common import Card, WifiIcon, button, label, scroll_page
+from netdiag.ui.widgets.common import WifiIcon, button, hline, label, vline
 
 
 FIRST_TITLE = "이 장소의 ‘평소 상태’ 등록"     # 처음 실행 제목 (기준점을 아직 모르니 뜻으로)
+PAD = 32          # 패널 안쪽 여백 (홈과 같음)
+SPLIT = (7, 3)    # 이름 입력 : 주의 사항
+FIELD_W = 640     # 이름 칸·네트워크 상자 최대 너비 (창 가로 전체로 늘어나지 않게)
 
 class FirstRunScreen(QWidget):
     startBaseline = Signal(str)
@@ -25,20 +28,30 @@ class FirstRunScreen(QWidget):
     def __init__(self, duration_sec):
         super().__init__()
         self.duration_sec = duration_sec
-        area, col = scroll_page()
-        self.area = area
+        # 11-22 패널 기반 (사용자 결정, 홈과 같은 모양): 카드 대신 흰 면 + 얇은 회색 구분선.
+        # 위 = 제목·설명·지금 네트워크 / 아래 = 이름 입력·측정 시작(70%) | 주의 사항(30%)
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(0)
+        self.area = area = QScrollArea()
+        area.setWidgetResizable(True)
+        area.setFrameShape(QFrame.NoFrame)
+        page = QWidget()
+        page.setObjectName("panelpage")
+        page.setStyleSheet(f"#panelpage {{ background: {theme.CARD}; }}")
+        area.setWidget(page)
         lay.addWidget(area)
+        col = QVBoxLayout(page)
+        col.setContentsMargins(0, 0, 0, 0)
+        col.setSpacing(0)
 
-        center = QHBoxLayout()
-        center.addStretch(1)
-        body = QVBoxLayout()
-        body.setSpacing(14)
+        # ---------------- 위: 단계 표시(처음 실행만) + 제목 + 설명 + 지금 네트워크
+        top = QVBoxLayout()
+        top.setContentsMargins(PAD, 26, PAD, 24)
+        top.setSpacing(12)
         self.stepper = QWidget()
         st = QHBoxLayout(self.stepper)
-        st.setContentsMargins(0, 8, 0, 0)
+        st.setContentsMargins(0, 0, 0, 4)
         st.setSpacing(10)
         self.steps = []                          # 단계 표시 (처음 실행에만 보임)
         for i, (n, t) in enumerate((("1", "기준점 등록"), ("2", "불편할 때 진단"))):
@@ -59,17 +72,14 @@ class FirstRunScreen(QWidget):
             st.addWidget(tl)
             self.steps += [dot, tl]
         st.addStretch(1)
-        body.addWidget(self.stepper)
-
-        card = Card(margins=(34, 30, 34, 30), spacing=12)
-        card.setMinimumWidth(780)
-        card.setMaximumWidth(1000)
+        top.addWidget(self.stepper)
         self.title = label(FIRST_TITLE, "h1")
-        card.lay.addWidget(self.title)
-        card.lay.addWidget(label("10분간 네트워크를 측정하여 평소 상태를 기준점으로 저장하고, 진단 시 이 기준점과 비교하여 "
-                                 "<b>문제 구간</b>을 판정합니다.", "muted", wrap=True, rich=True))
+        top.addWidget(self.title)
+        top.addWidget(label("10분간 네트워크를 측정하여 평소 상태를 기준점으로 저장하고, 진단 시 이 기준점과 비교하여 "
+                            "<b>문제 구간</b>을 판정합니다.", "muted", wrap=True, rich=True))
         net = QWidget()
         net.setObjectName("netbox")
+        net.setMaximumWidth(FIELD_W)
         net.setStyleSheet(f"#netbox {{ background: {theme.GREY_SOFT}; border-radius: 8px; }}")
         nrow = QHBoxLayout(net)
         nrow.setContentsMargins(16, 10, 16, 10)
@@ -78,29 +88,34 @@ class FirstRunScreen(QWidget):
         self.net_box = label("<b>지금 연결된 네트워크</b>&nbsp;&nbsp; 확인하는 중…", rich=True)
         self.net_box.setStyleSheet("font-size: 14px; background: transparent;")
         nrow.addWidget(self.net_box, 1)
-        card.lay.addSpacing(8)
-        card.lay.addWidget(net)
-        card.lay.addSpacing(8)
-        card.lay.addWidget(label("기준점 이름", "h3"))
+        top.addSpacing(4)
+        top.addWidget(net)
+        col.addLayout(top)
+        col.addWidget(hline())
+
+        # ---------------- 아래: 이름 입력·측정 시작 | 주의 사항
+        bottom = QHBoxLayout()
+        bottom.setContentsMargins(0, 0, 0, 0)
+        bottom.setSpacing(0)
+        left = QVBoxLayout()
+        left.setContentsMargins(PAD, 24, PAD, 26)
+        left.setSpacing(10)
+        left.addWidget(label("기준점 이름", "h3"))
         self.name_edit = QLineEdit()
+        self.name_edit.setMaximumWidth(FIELD_W)
         self.name_edit.setPlaceholderText("예: 집, 도서관, 카페 2층")
         self.name_edit.textChanged.connect(self._update_name)
         self.name_edit.returnPressed.connect(self._start)
-        card.lay.addWidget(self.name_edit)
+        left.addWidget(self.name_edit)
         self.known = {}                          # {이미 있는 기준점 이름: 실험에 쓰였는지} (메인 창이 Engine 조회로 넘겨 줌)
         self.blocked = False                     # 실험에 쓰인 이름이면 측정 시작 막음 (Engine 도 거절함)
         self.busy = False
         self.hint = label("", wrap=True)         # 같은 이름 안내 한 줄
         self.hint.hide()
-        card.lay.addWidget(self.hint)
+        left.addWidget(self.hint)
         self.name_lb = label("", "muted", rich=True)
-        card.lay.addWidget(self.name_lb)
-        card.lay.addSpacing(10)
-        card.lay.addWidget(label("주의 사항", "h3"))
-        for t in ("측정 중에는 다운로드와 영상 시청을 중지하십시오.",
-                  "노트북을 평소 사용하는 위치에 두십시오."):
-            card.lay.addWidget(label(f"•  {t}", "muted", wrap=True))
-        card.lay.addSpacing(14)
+        left.addWidget(self.name_lb)
+        left.addSpacing(12)
         row = QHBoxLayout()
         self.start_btn = button("", "primary")
         self.start_btn.setMinimumHeight(44)
@@ -112,15 +127,29 @@ class FirstRunScreen(QWidget):
         row.addSpacing(10)
         row.addWidget(self.lock_lb)
         row.addStretch(1)
-        card.lay.addLayout(row)
+        left.addLayout(row)
         self.skip = button("기준점 없이 진단 (일반 기준값 사용, 정확도 낮음)", "link")
         self.skip.clicked.connect(self.diagnoseWithoutBaseline)
-        card.lay.addWidget(self.skip)
-        body.addWidget(card)
-        body.addStretch(1)
-        center.addLayout(body, 0)
-        center.addStretch(1)
-        col.addLayout(center)
+        left.addWidget(self.skip, 0, Qt.AlignLeft)
+        left.addStretch(1)
+
+        right = QVBoxLayout()
+        right.setContentsMargins(PAD, 24, PAD, 26)
+        right.setSpacing(10)
+        right.addWidget(label("주의 사항", "h3"))
+        for t in ("측정 중에는 다운로드와 영상 시청을 중지하십시오.",
+                  "노트북을 평소 사용하는 위치에 두십시오."):
+            right.addWidget(label(f"•  {t}", "muted", wrap=True))
+        right.addStretch(1)
+
+        bottom.addLayout(left, SPLIT[0])
+        sep = QVBoxLayout()                      # 세로 구분선 (위아래 조금 띄움)
+        sep.setContentsMargins(0, 20, 0, 20)
+        sep.addWidget(vline())
+        bottom.addLayout(sep)
+        bottom.addLayout(right, SPLIT[1])
+        col.addLayout(bottom)
+        col.addStretch(1)
         self.set_mode(first=True)
         self.set_busy(False)
         self._update_name()
