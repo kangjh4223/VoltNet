@@ -51,7 +51,7 @@ CLOCK_JUMP_SEC = 3.0
 class Engine:
     LINE_TTL_SEC = 600          # 회선 정보(공인 IP·통신사) 캐시: 같은 Wi-Fi·공유기면 10분 동안 다시 안 물어봄
 
-    def __init__(self, storage, cfg, probe_factory, explainer=None, line_lookup=None):
+    def __init__(self, storage, cfg, probe_factory, explainer=None, line_lookup=None, wifi=None):
         self.storage = storage
         self.cfg = cfg
         self.probe_factory = probe_factory
@@ -60,6 +60,10 @@ class Engine:
         # 표시용이라 판정에는 안 쓴다 (동결 규칙: analysis/·probes/ 그대로)
         self.line_lookup = line_lookup
         self._line_cache = {}
+        # 실험 기능 창구 (Wi-Fi 탐색·측정·갈아타기, experimental/service.py). None 이면 화면에 '탐색' 칸이 없음.
+        # 판정과 무관 (측정은 실험 기능이 따로 하고, 진단 판정은 원인에 맞는 후보를 고르는 데만 읽음)
+        self.wifi = wifi
+        self.wifi_busy = None              # 'scan' | 'measure' | 'switch' (한 번에 하나)
         self.events = queue.Queue()
         self.state = IDLE
         self._lock = threading.RLock()
@@ -233,6 +237,47 @@ class Engine:
                     self._emit("network_info", info=info, wifi=wifi, from_session=False, error=None, line=line)
 
         threading.Thread(target=work, daemon=True, name="network-info").start()
+
+    # ------------------------------------------------------------------ Wi-Fi 탐색 (실험 기능, 화면 '탐색' 칸)
+    def main_activity(self):
+        """실험 기능이 메인 기능과 겹치지 않게 넘기는 지금 상태 (cli.main_conflict 와 같은 모양)."""
+        kind = {BASELINE: "baseline", DIAGNOSIS: "diagnosis"}.get(self.state)
+        return {"kind": kind, "live": kind is not None,
+                "ext_target": getattr(self._probes, "ext_target", None) if kind else None}
+
+    def _wifi_job(self, kind, work, done_event):
+        """실험 기능 작업을 백그라운드에서. 끝나면 done_event 이벤트 (data 또는 error). 진행 문구는 wifi_progress."""
+        if self.wifi is None:
+            self._emit(done_event, error="이 환경에서는 Wi-Fi 탐색을 쓸 수 없습니다.")
+            return False
+        with self._lock:
+            if self.wifi_busy:
+                return False
+            self.wifi_busy = kind
+
+        def run():
+            try:
+                data = work(lambda line: self._emit("wifi_progress", kind=kind, text=line))
+                self._emit(done_event, data=data, error=None)
+            except Exception as e:                 # 실패도 화면에 (예외 메시지는 사용자용 문장)
+                self._emit(done_event, data=None, error=str(e) or repr(e))
+            finally:
+                self.wifi_busy = None
+                self._emit("wifi_idle", kind=kind)
+
+        threading.Thread(target=run, daemon=True, name=f"wifi-{kind}").start()
+        return True
+
+    def request_wifi_scan(self):
+        return self._wifi_job("scan", lambda _p: self.wifi.scan(), "wifi_scan")
+
+    def request_wifi_measure(self, use_external=True):
+        act, verdict = self.main_activity(), self.current_verdict if self.state == DIAGNOSIS else None
+        return self._wifi_job("measure", lambda p: self.wifi.measure(verdict, act, use_external, p), "wifi_measured")
+
+    def request_wifi_switch(self, best):
+        act = self.main_activity()
+        return self._wifi_job("switch", lambda p: self.wifi.switch(best, act, p), "wifi_switched")
 
     LINE_FAIL_TTL_SEC = 60      # 조회 실패(인터넷 끊김 등)도 잠깐 기억해서 새로 고칠 때마다 시간 초과를 기다리지 않게
 

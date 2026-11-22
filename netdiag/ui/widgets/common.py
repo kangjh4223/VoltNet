@@ -47,6 +47,17 @@ def line_icon(kind, color, size=16):
         elif kind == "plus":
             p.drawLine(QPointF(s * 0.5, s * 0.18), QPointF(s * 0.5, s * 0.82))
             p.drawLine(QPointF(s * 0.18, s * 0.5), QPointF(s * 0.82, s * 0.5))
+        elif kind == "refresh":                  # 새로고침 ↻ (11-22 탐색 화면): 오른쪽 위가 트인 원호 + 12시 끝에서 오른쪽(시계 방향) 화살촉
+            r = s * 0.30
+            cx, cy = s * 0.5, s * 0.54
+            p.drawArc(QRectF(cx - r, cy - r, 2 * r, 2 * r), 30 * 16, -300 * 16)   # 1시 반 → 시계 방향 → 12시
+            head = QPainterPath(QPointF(cx + s * 0.17, cy - r))
+            head.lineTo(QPointF(cx - s * 0.03, cy - r - s * 0.13))
+            head.lineTo(QPointF(cx - s * 0.03, cy - r + s * 0.13))
+            head.closeSubpath()
+            p.setBrush(QColor(color))
+            p.setPen(Qt.NoPen)
+            p.drawPath(head)
         elif kind in ("down", "up"):             # 꺾쇠 (11-22: 측정 지표 펼치기/접기)
             y0, y1 = (0.36, 0.64) if kind == "down" else (0.64, 0.36)
             path = QPainterPath(QPointF(s * 0.22, s * y0))

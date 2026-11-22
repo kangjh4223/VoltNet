@@ -123,6 +123,18 @@ class CaptureFlow(QObject):
         w.rail.btns["diag"].click()                  # 왼쪽 바 '진단': 진단 중이 아니면 대기 화면 (11-22)
         yield self.sleep(0.5)
         self.shot("05b_diagnosis_idle", w.idle)
+        if w.scan is not None:                       # 탐색 (실험 기능, 시뮬레이션 목록): 스캔 → 빠른 측정 결과
+            w.rail.btns["scan"].click()
+            yield "탐색 목록", (lambda: w.scan.scan is not None and not self.ctl.engine.wifi_busy), 20
+            yield self.narrow(True)
+            self.shot("05c_scan_narrow", w.scan)
+            if self.ctl.engine.request_wifi_measure():   # 확인 창 없이 (외장 없는 시뮬레이션이라 화면 버튼은 확인을 물음)
+                w.scan.clear_measured()
+                w.scan.set_busy("measure")
+            yield "탐색 측정", (lambda: w.scan.measured is not None and not self.ctl.engine.wifi_busy), 30
+            yield self.sleep(0.5)
+            self.shot("05d_scan_measured_narrow", w.scan)
+            yield self.narrow(False)
         w.rail.btns["home"].click()
         yield self.sleep(0.5)
         w.home.diag_btn.click()

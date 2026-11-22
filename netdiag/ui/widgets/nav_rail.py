@@ -10,6 +10,7 @@ from netdiag.ui import theme
 
 RAIL_W = 76
 ITEMS = (("home", "홈"), ("diag", "진단"), ("base", "기준점"))
+SCAN_ITEM = ("scan", "탐색")   # 실험 기능 (Wi-Fi 탐색·측정·갈아타기), Engine 에 창구가 있을 때만 '진단' 다음에
 
 
 def paint_glyph(p, kind, x, y, s, color, bg=None):
@@ -50,6 +51,9 @@ def paint_glyph(p, kind, x, y, s, color, bg=None):
         for yy in (0.43, 0.58, 0.73):
             p.drawPoint(pt(0.34, yy))
             p.drawLine(pt(0.45, yy), pt(0.67, yy))
+    elif kind == "scan":                         # 돋보기 (11-22 사용자: 탐색 = 돋보기)
+        p.drawEllipse(QRectF(s * 0.14, s * 0.14, s * 0.54, s * 0.54))
+        p.drawLine(pt(0.61, 0.61), pt(0.88, 0.88))
     elif kind == "gear":                         # 톱니 8개 + 가운데 구멍
         import math
         c, r_out, r_in, n = s * 0.5, s * 0.42, s * 0.31, 8
@@ -150,7 +154,7 @@ class NavRail(QFrame):
     selected = Signal(str)          # 'home' / 'diag' / 'base' (사용자가 누를 때만)
     settingsClicked = Signal()
 
-    def __init__(self):
+    def __init__(self, scan=False):
         super().__init__()
         self.setObjectName("navrail")
         self.setFixedWidth(RAIL_W)
@@ -160,7 +164,10 @@ class NavRail(QFrame):
         self.group = QButtonGroup(self)
         self.group.setExclusive(True)
         self.btns = {}
-        for key, text in ITEMS:
+        items = list(ITEMS)
+        if scan:
+            items.insert(2, SCAN_ITEM)
+        for key, text in items:
             b = NavButton(key, text)
             b.clicked.connect(lambda _=False, k=key: self.selected.emit(k))
             self.group.addButton(b)

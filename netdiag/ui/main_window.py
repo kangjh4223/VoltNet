@@ -14,6 +14,7 @@ from netdiag.ui.screens.diagnosis import DiagnosisScreen
 from netdiag.ui.screens.diagnosis_idle import DiagnosisIdleScreen
 from netdiag.ui.screens.first_run import FirstRunScreen
 from netdiag.ui.screens.home import HomeScreen
+from netdiag.ui.screens.scan import ScanScreen
 from netdiag.ui.widgets.common import Header, Toast
 from netdiag.ui.widgets.nav_rail import NavRail
 
@@ -50,11 +51,17 @@ class MainWindow(QMainWindow):
         self.idle = DiagnosisIdleScreen()
         self.idle.share_model(self.home.combo.model())      # 비교 기준 목록은 홈과 같은 것
         self.stack = QStackedWidget()
-        for w in (self.first, self.home, self.base_run, self.diag, self.idle):
+        # '탐색' (실험 기능: Wi-Fi 탐색·측정·갈아타기) 은 Engine 에 창구가 있을 때만 (11-22)
+        self.scan = ScanScreen() if getattr(self.engine, "wifi", None) is not None else None
+        self.screens = [w for w in (self.first, self.home, self.base_run, self.diag, self.idle, self.scan) if w]
+        for w in self.screens:
             self.stack.addWidget(w)
         self.tab_of = {self.first: "base", self.base_run: "base", self.home: "home", self.diag: "diag", self.idle: "diag"}
+        if self.scan:
+            self.tab_of[self.scan] = "scan"
+        self._rescan = False
         self.header = Header("Wi-Fi 확인 중…")   # 창 전체에 하나 (11-22: 화면마다 있던 것을 합침)
-        self.rail = NavRail()
+        self.rail = NavRail(scan=self.scan is not None)
         shell = QWidget()
         col = QVBoxLayout(shell)
         col.setContentsMargins(0, 0, 0, 0)
@@ -94,6 +101,10 @@ class MainWindow(QMainWindow):
         self.diag.recheckRequested.connect(self._recheck)
         self.diag.baselineChangeRequested.connect(self._change_baseline)
         self.diag.simScenario.connect(self.ctl.set_sim_scenario)
+        if self.scan:
+            self.scan.refreshRequested.connect(self._wifi_scan)
+            self.scan.measureRequested.connect(self._wifi_measure)
+            self.scan.switchRequested.connect(self._wifi_switch)
 
         # controller -> 화면
         self.ctl.event.connect(self.on_event)
@@ -143,7 +154,7 @@ class MainWindow(QMainWindow):
         """화면마다 스크롤 내용의 최소 폭 중 가장 큰 것 + 왼쪽 바 + 세로 스크롤바 (11-22: 더 줄이면 오른쪽이 잘리고
         가로 스크롤이 생겼음)."""
         need = 0
-        for scr in (self.first, self.home, self.base_run, self.diag, self.idle):
+        for scr in self.screens:
             area = getattr(scr, "area", None)
             if area is not None:
                 need = max(need, area.widget().minimumSizeHint().width() + area.verticalScrollBar().sizeHint().width())
@@ -170,6 +181,10 @@ class MainWindow(QMainWindow):
             else:
                 self._refresh_home()             # 비교 기준 목록 (홈과 같은 것)
                 self._show(self.idle)
+        elif tab == "scan" and self.scan:
+            self._show(self.scan)
+            if self.scan.scan is None and not self.engine.wifi_busy:
+                self._wifi_scan()
         elif tab == "base":
             if self.engine.state == BASELINE or self._base_result:
                 self._show(self.base_run)
@@ -280,11 +295,73 @@ class MainWindow(QMainWindow):
             self._set_subtitle(f"Wi-Fi · {d['new']}")       # 진단 중 Wi-Fi 가 바뀌면 머리글도 (판정은 다시 시작)
         elif t in ("window", "verdict_change", "explanation"):
             self.diag.on_event(ev)
+        elif t.startswith("wifi_") and self.scan:
+            self._on_wifi(t, d)
         elif t == "stopped":
             self.diag.on_event(ev)
             if d.get("kind") == "baseline" and not self._baseline_done:
                 self.base_run.on_done(False, "기준점 측정이 중단되었습니다. 기존 기준점은 유지됩니다.")
             self._sync_state()
+
+    # ------------------------------------------------------------------ 탐색 (실험 기능)
+    def _wifi_scan(self):
+        if self.engine.request_wifi_scan():
+            self.scan.set_busy("scan")
+
+    def _wifi_measure(self):
+        from netdiag.engine import BASELINE as _B, DIAGNOSIS as _D
+        if self.engine.state == _B:
+            self.toast.show_text("기준점 측정 중에는 측정할 수 없습니다.", "warn")
+            return
+        ext = (self.scan.scan or {}).get("external")
+        if not ext:
+            if self.engine.state == _D:
+                self.toast.show_text("진단 중에는 외장 어댑터 없이 측정할 수 없습니다. 진단을 멈춘 뒤 측정하십시오.", "warn")
+                return
+            if not self._ask("빠른 측정", "후보 Wi-Fi 에 잠깐씩 연결해 잽니다. 측정하는 동안 인터넷이 잠깐씩 끊깁니다.\n"
+                             "측정하시겠습니까?", yes="측정"):
+                return
+        self.scan.clear_measured()
+        if self.engine.request_wifi_measure():
+            self.scan.set_busy("measure")
+
+    def _wifi_switch(self, best):
+        if not best:
+            return
+        ext = (self.scan.scan or {}).get("external")
+        text = f"{best['ssid']}(으)로 갈아타시겠습니까?" + ("" if ext else "\n갈아타는 동안 인터넷이 몇 초 끊길 수 있습니다.")
+        if not self._ask("갈아타기", text, yes="갈아타기"):
+            return
+        if self.engine.request_wifi_switch(best):
+            self.scan.set_busy("switch")
+
+    def _on_wifi(self, t, d):
+        if t == "wifi_progress":
+            self.scan.set_progress(d.get("text", ""))
+        elif t == "wifi_scan":
+            if d.get("error"):
+                self.scan.show_error(f"Wi-Fi 목록을 읽지 못했습니다: {d['error']}")
+            else:
+                self.scan.set_scan(d["data"])
+        elif t == "wifi_measured":
+            if d.get("error"):
+                self.scan.show_error(d["error"])
+            else:
+                self.scan.set_measured(d["data"])
+        elif t == "wifi_switched":
+            data = d.get("data") or {}
+            if d.get("error") or not data.get("ok"):
+                self.scan.show_error(d.get("error") or f"{data.get('ssid')}(으)로 갈아타지 못했습니다. 원래 네트워크로 돌아왔습니다.")
+            else:
+                self.toast.show_text(f"{data['ssid']}(으)로 갈아탔습니다.")
+                self.scan.clear_measured()
+                self._rescan = True               # 끝나면(wifi_idle) 목록을 새로
+                self.ctl.request_network_info()
+        elif t == "wifi_idle":
+            self.scan.set_busy(None)
+            if self._rescan:
+                self._rescan = False
+                self._wifi_scan()
 
     def _baseline_started(self, r):
         self._baseline_done = False

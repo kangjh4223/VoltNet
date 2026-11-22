@@ -220,6 +220,8 @@ def main_conflict(args, cfg, act=None):
     진단 중 외장 측정이면 외부 ping 대상을 진단과 다르게 바꾼다 (cfg['probe']['ext_host'], 바꾸면 한 줄 출력)."""
     from netdiag.experimental import cause
     if act is None:
+        act = getattr(args, "main_act", None)    # 화면(Engine)에서 부르면 Engine 이 지금 상태를 넘김 (DB 를 안 읽음)
+    if act is None:
         act = cause.main_activity(cause.main_db_path(getattr(args, "db", None)))
     why = cause.busy_reason(act, uses_internal=not getattr(args, "probe_iface", None))
     if why or not (act and act.get("live")):

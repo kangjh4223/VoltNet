@@ -1,0 +1,99 @@
+"""'탐색' 화면 표시 로직 (Qt 없음, 순수 함수). 스캔 결과(연결 전 추정 점수)와 측정 결과(실제로 붙어서 잰 점수)를
+목록 한 줄씩으로 정리한다. 판단(갈아탈지)은 하지 않고 실험 기능(choose_switch)이 준 결정을 보여 주기만 한다."""
+
+SIGNAL_WORDS = ((-55, "강함"), (-67, "보통"), (-200, "약함"))
+
+
+def signal_text(dbm):
+    if dbm is None:
+        return "-"
+    return next(w for lim, w in SIGNAL_WORDS if dbm >= lim)
+
+
+def band_text(band):
+    b = str(band or "").replace("GHz", "").strip()
+    return f"{b}GHz" if b else "-"
+
+
+def _status(row, rec, measured):
+    """(글, 색 종류 ok/warn/muted/plain)."""
+    if rec is None:
+        if not row.get("eligible") and not row.get("connected"):
+            return row.get("reason") or "연결 불가", "muted"
+        return ("측정 안 함", "muted") if measured else ("지금 연결" if row.get("connected") else "후보", "plain")
+    if rec.get("invalid"):
+        return f"측정 실패: {rec['invalid']}", "warn"
+    if rec.get("excluded"):
+        return f"제외: {rec['excluded']}", "muted"
+    if rec.get("postscore") is None:
+        return "인터넷 안 됨", "warn"
+    same = (rec.get("line") or {}).get("same_as_current")
+    if rec.get("was_connected"):
+        return "지금 연결", "plain"
+    return {False: ("다른 회선", "ok"), True: ("같은 회선", "plain")}.get(same, ("측정됨", "plain"))
+
+
+def table(scan, measured=None):
+    """목록 줄들. scan: WifiService.scan() 결과, measured: measure() 결과(없으면 None).
+    순서: 지금 연결 → 후보(측정했으면 측정 점수 순, 아니면 추정 점수 순) → 연결할 수 없는 것."""
+    rows = (scan or {}).get("rows") or []
+    recs = {r["ssid"]: r for r in ((measured or {}).get("results") or [])}
+    dec = (measured or {}).get("decision") or {}
+    pick = dec.get("best") if dec.get("switch") else None
+    out = []
+    cur_bssid = str(((scan or {}).get("current") or {}).get("bssid") or "").lower()
+    for r in rows:
+        rec = recs.get(r["ssid"])
+        b = r.get("best") or {}
+        if r.get("connected") and cur_bssid:     # 같은 이름이 두 대역이면 대표는 신호 센 쪽 -> 지금 줄은 실제로 붙은 공유기 값으로
+            b = next((e for e in r.get("bssids") or [] if str(e.get("bssid") or "").lower() == cur_bssid), b)
+        st, tone = _status(r, rec, measured is not None)
+        if rec is not None and rec.get("postscore") is not None:
+            score, score_kind, sort = f"{rec['postscore']:.0f}점", "measured", rec["postscore"]
+        else:
+            pre = r.get("prescore")
+            score, score_kind, sort = (f"추정 {pre:.0f}" if pre is not None else "-"), "estimate", -1000 + (pre or 0)
+        out.append({"ssid": r["ssid"], "current": bool(r.get("connected")), "signal": signal_text(b.get("rssi_dbm")),
+                    "dbm": b.get("rssi_dbm"), "band": band_text(b.get("band")), "score": score,
+                    "score_kind": score_kind, "status": st, "tone": tone,
+                    "pick": bool(pick and pick.get("ssid") == r["ssid"]), "rec": rec,
+                    "usable": bool(r.get("connected") or r.get("eligible")), "_sort": sort})
+    out.sort(key=lambda x: (not x["current"], not x["usable"], -x["_sort"]))
+    for x in out:
+        x.pop("_sort")
+    return out
+
+
+def current_line(scan):
+    cur = (scan or {}).get("current") or {}
+    if not cur.get("ssid"):
+        return "Wi-Fi 에 연결되어 있지 않음"
+    parts = [cur["ssid"]]
+    if cur.get("band"):
+        parts.append(band_text(cur["band"]))
+    return " · ".join(parts)
+
+
+def method_line(scan):
+    """측정 방법 안내 한 줄 (외장 어댑터가 있으면 끊김 없음)."""
+    ext = (scan or {}).get("external")
+    if ext:
+        return f"외장 어댑터({ext})로 측정 · 지금 연결은 끊기지 않음"
+    return "지금 어댑터로 측정 · 측정하는 동안 인터넷이 잠깐씩 끊김"
+
+
+def decision_line(measured):
+    """측정 뒤 판단 한 줄 + 갈아탈 대상 (없으면 None)."""
+    if not measured:
+        return "", None
+    dec = measured.get("decision") or {}
+    best = dec.get("best") if dec.get("switch") else None
+    return polish(dec.get("reason") or ""), best
+
+
+def polish(text):
+    """실험 기능의 '~해요' 문구를 화면 문체로 (짧은 판단 문장만, 개발용 표현은 그대로)."""
+    for a, b in (("그대로 둬요", "그대로 둡니다"), ("가장 좋아요", "가장 좋습니다"), ("높아요", "높습니다"),
+                 ("없어요", "없습니다"), ("안 돼요", "안 됩니다"), ("믿을 수 없어요", "믿을 수 없습니다")):
+        text = text.replace(a, b)
+    return text

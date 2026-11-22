@@ -73,7 +73,16 @@ def _make_engine(args):
             line_lookup = wrap_line_lookup(line_lookup)
         except ImportError:
             pass
-    return Engine(Storage(args.db), cfg, _probe_factory(args), line_lookup=line_lookup), cfg
+    wifi = None                                     # (실험 브랜치) 화면 '탐색' 칸: Wi-Fi 탐색·측정·갈아타기
+    try:
+        from netdiag.experimental.service import SimWifiService, WifiService
+        if getattr(args, "sim", None) is not None:
+            wifi = SimWifiService()
+        elif WifiService.available:
+            wifi = WifiService()
+    except ImportError:
+        pass
+    return Engine(Storage(args.db), cfg, _probe_factory(args), line_lookup=line_lookup, wifi=wifi), cfg
 
 
 def _print_event(ev):

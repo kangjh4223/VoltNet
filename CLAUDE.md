@@ -583,6 +583,21 @@ LLM: 쓰지 않음 (설계 결정 1, 2026-11-18). 코드에서 기본 꺼짐 (�
         → 도우미가 메트릭을 바꿀 때(set) 외장 기본 경로(IPv4·IPv6)의 경로 메트릭을 0 으로 (`guard_body`, ActiveStore 라
         연결이 바뀌면 새 경로가 생김). 평소 값으로 되돌려도 경로 0 + 인터페이스 510 이라 외장이 계속 뒤. 전환 뒤 5초 안에
         실제로 기본 경로가 외장인지 확인해 기록(`routed`). 작업 스케줄러 도우미가 설치돼 있었다면 내용이 바뀌어 자동으로 UAC 로 돌아감
+    - [x] **화면 '탐색' 칸** (2026-11-22 밤, 사용자 설계, GUI 붙이기 1단계): 왼쪽 바 홈 / 진단 / **탐색(돋보기)** / 기준점.
+      위 = 'Wi-Fi 탐색' + 지금 연결 + 측정 방법 한 줄(외장이 있으면 '끊기지 않음') + 오른쪽 새로고침 아이콘(글자 없음, 누르면 다시 스캔),
+      가운데 = 목록(이름·신호(강함/보통/약함 + dBm)·대역·점수·상태), 아래 = [빠른 측정] → 점수를 목록에 반영 → 확실히 나은 곳이 있으면
+      [갈아타기: SSID] (확인 대화상자). 처음 들어가면 자동 스캔. 측정 후 바로 갈아타기·원클릭 옵션은 설정 화면에 (나중, 사용자 결정)
+      - 구조: `experimental/service.py` `WifiService` (scan / measure / switch) 가 cli 함수(_scan_rows, _prepare, _measure_phase,
+        choose_switch, _seamless_switch, _switch_internal)를 그대로 써서 명령과 규칙이 같음. 명령의 print 는 진행 문구(wifi_progress)로.
+        Engine(`wifi=`)이 유일한 창구 (설계 결정 11): `request_wifi_scan/measure/switch` → 백그라운드 → 이벤트 wifi_scan / wifi_measured /
+        wifi_switched / wifi_idle, 한 번에 하나(`wifi_busy`). 겹침은 Engine 상태를 넘겨(`main_activity`, args.main_act) cli.main_conflict
+        규칙 그대로. 진단 중이면 그 판정으로 원인에 맞는 후보만 (정상·내 트래픽이어도 사용자가 누른 측정이라 같은 전파만 빼고 잼)
+      - 외장이 없으면: 측정 전에 '인터넷이 잠깐씩 끊김' 확인, 진단 중이면 막음(알림), 갈아타기는 보통 방식. 외장이 있으면 확인 없이 측정,
+        갈아타기는 끊김 없이(`_seamless_switch`, 작업 스케줄러 도우미면 UAC 없음)
+      - 표시(`ui/scanview.py`, 순수): 지금 연결 → 후보(측정했으면 측정 점수 순) → 연결 불가. 지금 줄은 실제로 붙은 BSSID 값 (같은 이름이 두 대역이면
+        대표가 신호 센 2.4GHz 로 나와서 5GHz 연결이 2.4GHz 로 보였음). 상태: 지금 연결 / 다른 회선(파랑) / 같은 회선 / 인터넷 안 됨(주황) / 제외: 이유
+      - 시뮬레이션(`--sim`)은 `SimWifiService`(정해진 4개 목록·점수), 캡처 `05c_scan_narrow`·`05d_scan_measured_narrow`, `tests/test_ui_scan.py`
+      - 다음: 진단 화면에서 [더 나은 Wi-Fi 찾기](탐색으로 연결)·예비 자동 전환(이중 연결), 설정 화면(측정 후 바로 갈아타기·원클릭)
     - **학교·회사 로그인 Wi-Fi(Enterprise)를 외장으로 재기**: 지금은 이유를 알려 주고 건너뜀
       (`probe.profile_copy_problem`/`add_profile_problem`). 사용자 선호: **내장 저장소의 로그인 정보를 외장 프로필로
       직접 옮기기** (레지스트리의 사용자별 EAP 데이터, 공개 안 된 구조라 업데이트에 깨질 수 있음). 대안:
