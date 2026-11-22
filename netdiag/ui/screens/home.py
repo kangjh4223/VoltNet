@@ -3,7 +3,7 @@
 (제목 줄 오른쪽에 개수 + 이름 검색). 일치 안내는 진단 시작 패널 안 (초록).
 11-22 왼쪽 바: '새 기준점 측정' 패널은 바의 '기준점' 칸으로 옮겨서 뺌. 머리글은 메인 창에 하나."""
 from PySide6.QtCore import QEvent, QObject, Qt, Signal
-from PySide6.QtWidgets import QComboBox, QFrame, QGridLayout, QHBoxLayout, QLineEdit, QScrollArea, QSizePolicy, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QComboBox, QFrame, QGridLayout, QHBoxLayout, QLineEdit, QScrollArea, QVBoxLayout, QWidget
 
 from netdiag.ui import theme
 from netdiag.ui import viewmodel as VM
@@ -11,7 +11,7 @@ from netdiag.ui.widgets.common import StarButton, StatusIcon, button, hline, lab
 
 COLS = ("기준 이름", "측정 시각", "평소 공유기 / 외부 RTT", "Wi-Fi", "")     # 마지막 칸: 지우기(X)
 PAD = 32          # 패널 안쪽 여백
-TOP_MAX_W = 860  # 진단 시작 패널 내용 최대 너비 (11-22: 오른쪽 패널이 빠져 창 가로 전체가 되어서)
+COL_MAX_W = 1200  # 홈 내용(진단 시작 + 저장된 기준점 표) 가운데 열 최대 너비 (11-22: 넓은 창에서도 가운데에 모이게)
 DIAG_TEXT = "  진단 시작"    # 아이콘과 글자 사이 띄움
 TONE = {"ok": (theme.GREEN_SOFT, theme.GREEN_LINE, theme.TEXT),        # 일치 안내 (바탕, 테두리, 글자)
         "warn": (theme.ORANGE_SOFT, theme.ORANGE_LINE, theme.TEXT),
@@ -69,7 +69,15 @@ class HomeScreen(QWidget):
         page.setStyleSheet(f"#panelpage {{ background: {theme.CARD}; }}")
         area.setWidget(page)
         lay.addWidget(area)
-        col = QVBoxLayout(page)
+        outer = QHBoxLayout(page)                # 가운데 열: 진단 시작과 표의 왼쪽·오른쪽 끝이 같은 줄
+        outer.setContentsMargins(0, 0, 0, 0)
+        outer.setSpacing(0)
+        column = QWidget()
+        column.setMaximumWidth(COL_MAX_W + 2 * PAD)
+        outer.addStretch(1)
+        outer.addWidget(column, 100)             # 최대 너비까지는 열이 먼저 늘어남
+        outer.addStretch(1)
+        col = QVBoxLayout(column)
         col.setContentsMargins(0, 0, 0, 0)
         col.setSpacing(0)
 
@@ -78,7 +86,6 @@ class HomeScreen(QWidget):
         top.setContentsMargins(0, 0, 0, 0)
         top.setSpacing(0)
         left_w = QWidget()
-        left_w.setMaximumWidth(TOP_MAX_W + 2 * PAD)
         left = QVBoxLayout(left_w)
         left.setContentsMargins(PAD, 26, PAD, 26)
         left.setSpacing(12)
@@ -136,9 +143,7 @@ class HomeScreen(QWidget):
         left.addLayout(r1)
         left.addStretch(1)
 
-        left_w.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Preferred)
-        top.addWidget(left_w, 10)                # 왼쪽 정렬 (최대 너비를 넘는 폭은 오른쪽 빈칸)
-        top.addStretch(1)
+        top.addWidget(left_w, 1)                 # 열 너비를 끝까지 (일치 안내·드롭다운 오른쪽 끝 = 표 오른쪽 끝)
         col.addLayout(top)
         col.addWidget(hline())
 
