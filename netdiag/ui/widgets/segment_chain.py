@@ -2,7 +2,7 @@
 
 예전 4칸(Wi-Fi 신호 → 노트북↔공유기 → 공유기↔인터넷 → DNS)은 화살표 때문에 '신호를 지나 공유기에 닿고, 인터넷을 지나
 DNS 에 닿는' 순서처럼 읽혔다. 실제로는 길이 2개(노트북↔공유기, 공유기↔인터넷)이고, 신호는 첫 길의 상태, DNS 는 그 길 위에서
-쓰는 서비스다. 그래서 신호·응답을 첫 길 아래에, 응답·주소 찾기(DNS)를 둘째 길 아래에 두 줄씩 둔다
+쓰는 서비스다. 그래서 신호·응답을 첫 길 아래에, 응답·DNS 응답을 둘째 길 아래에 두 줄씩 둔다
 (11-20: DNS 를 인터넷 아이콘 밑에 점선으로 매달았더니 혼자 아래·오른쪽으로 삐져나와 보여서 옮김. DNS 질의도 인터넷 회선을 지난다).
 상태 4개(wifi, gw, ext, dns)의 계산은 그대로 viewmodel.segments (화면 배치만 다름).
 
@@ -29,7 +29,7 @@ FRAME_MS = 33             # 막대가 있을 때만 약 30fps 로 다시 그림
 ROW_Y = ICON / 2 + 2      # 선이 지나가는 높이 (아이콘 가운데)
 
 # 칸 이름표: (앞 글자, 놓이는 곳)
-PILL_PREFIX = {"wifi": "신호", "gw": "응답", "ext": "응답", "dns": "주소 찾기 (DNS)"}
+PILL_PREFIX = {"wifi": "신호", "gw": "응답", "ext": "응답", "dns": "DNS 응답"}   # 11-22: '주소 찾기 (DNS)' → 'DNS 응답' (사용자 결정)
 
 
 def line_style(tone):
@@ -216,7 +216,7 @@ class Pill(QFrame):
         else:                                    # 정상 쪽: 상자 없이 (11-21). 자리는 같아서 글씨 위치가 안 움직임
             self.setStyleSheet("#pill { background: transparent; border: 1px solid transparent; border-radius: 6px; }")
         self.title.setStyleSheet(f"color: {theme.MUTED}; font-size: 13px; background: transparent;")
-        self.state.setStyleSheet(f"color: {fg}; font-size: 15px; font-weight: 800; background: transparent;")
+        self.state.setStyleSheet(f"color: {fg}; font-size: 13px; font-weight: 800; background: transparent;")   # 11-22: 앞 글자(신호·응답)와 같은 크기 (15 → 13px)
         self.state.setText(text)
 
 
@@ -247,7 +247,7 @@ class SegmentChain(QWidget):
         first.addWidget(self.boxes["gw"])
         first.addStretch(1)
         g.addLayout(first, 1, 1)
-        second = QVBoxLayout()                   # 둘째 길(인터넷 회선) 아래: 응답 + 주소 찾기(DNS)
+        second = QVBoxLayout()                   # 둘째 길(인터넷 회선) 아래: 응답 + DNS 응답
         second.setSpacing(6)
         second.addWidget(self.boxes["ext"])
         second.addWidget(self.boxes["dns"])
