@@ -15,6 +15,8 @@ from netdiag.ui import viewmodel as VM
 from netdiag.ui.widgets.common import Card, Header, WifiIcon, button, label, scroll_page
 
 
+FIRST_TITLE = "이 장소의 ‘평소 상태’ 등록"     # 처음 실행 제목 (기준점을 아직 모르니 뜻으로)
+
 class FirstRunScreen(QWidget):
     startBaseline = Signal(str)
     diagnoseWithoutBaseline = Signal()
@@ -27,16 +29,16 @@ class FirstRunScreen(QWidget):
         self.area = area
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(0)
         lay.addWidget(area)
 
-        self.header = Header("처음 오셨네요")
-        self.count = self.header.add_right(label("기준점 0개", "muted"))
-        col.addWidget(self.header)
+        self.header = Header("첫 실행")
+        lay.insertWidget(0, self.header)          # 머리글 띠: 스크롤 영역 위에 고정, 창 가로 끝까지
 
         center = QHBoxLayout()
         center.addStretch(1)
         body = QVBoxLayout()
-        body.setSpacing(18)
+        body.setSpacing(14)
         self.stepper = QWidget()
         st = QHBoxLayout(self.stepper)
         st.setContentsMargins(0, 8, 0, 0)
@@ -65,22 +67,22 @@ class FirstRunScreen(QWidget):
         st.addWidget(self.back_btn)
         body.addWidget(self.stepper)
 
-        card = Card(margins=(48, 44, 48, 44), spacing=16)
+        card = Card(margins=(34, 30, 34, 30), spacing=12)
         card.setMinimumWidth(780)
         card.setMaximumWidth(1000)
-        self.title = label("먼저 이 장소의 ‘평소 상태’를\n등록해 주세요", "h1")
+        self.title = label(FIRST_TITLE, "h1")
         card.lay.addWidget(self.title)
-        card.lay.addWidget(label("10분 동안 네트워크를 측정해서 평소 상태를 저장해요. 나중에 인터넷이 느리다고 느낄 때 "
-                                 "이 기준점과 비교해서 <b>어느 구간이 문제인지</b> 알려드려요.", "muted", wrap=True, rich=True))
+        card.lay.addWidget(label("10분간 네트워크를 측정하여 평소 상태를 기준점으로 저장하고, 진단 시 이 기준점과 비교하여 "
+                                 "<b>문제 구간</b>을 판정합니다.", "muted", wrap=True, rich=True))
         net = QWidget()
         net.setObjectName("netbox")
-        net.setStyleSheet(f"#netbox {{ background: {theme.GREY_SOFT}; border-radius: 12px; }}")
+        net.setStyleSheet(f"#netbox {{ background: {theme.GREY_SOFT}; border-radius: 8px; }}")
         nrow = QHBoxLayout(net)
-        nrow.setContentsMargins(20, 14, 20, 14)
+        nrow.setContentsMargins(16, 10, 16, 10)
         nrow.setSpacing(12)
         nrow.addWidget(WifiIcon(22))
         self.net_box = label("<b>지금 연결된 네트워크</b>&nbsp;&nbsp; 확인하는 중…", rich=True)
-        self.net_box.setStyleSheet("font-size: 15px; background: transparent;")
+        self.net_box.setStyleSheet("font-size: 14px; background: transparent;")
         nrow.addWidget(self.net_box, 1)
         card.lay.addSpacing(8)
         card.lay.addWidget(net)
@@ -101,18 +103,18 @@ class FirstRunScreen(QWidget):
         card.lay.addWidget(self.name_lb)
         card.lay.addSpacing(10)
         card.lay.addWidget(label("주의 사항", "h3"))
-        for t in ("다운로드나 영상 시청은 잠시 멈춰 주세요. 평소 상태가 정확하게 저장돼요.",
-                  "노트북을 평소 쓰는 자리에 두고 측정해 주세요."):
+        for t in ("측정 중에는 다운로드와 영상 시청을 중지하십시오.",
+                  "노트북을 평소 사용하는 위치에 두십시오."):
             card.lay.addWidget(label(f"•  {t}", "muted", wrap=True))
         card.lay.addSpacing(14)
         row = QHBoxLayout()
         self.start_btn = button("", "primary")
-        self.start_btn.setMinimumHeight(56)
+        self.start_btn.setMinimumHeight(44)
         self.start_btn.clicked.connect(self._start)
         row.addWidget(self.start_btn)
         row.addStretch(1)
         card.lay.addLayout(row)
-        self.skip = button("기준 없이 바로 진단하기 (일반 기준값을 써서 정확도가 낮아요)", "link")
+        self.skip = button("기준점 없이 진단 (일반 기준값 사용, 정확도 낮음)", "link")
         self.skip.clicked.connect(self.diagnoseWithoutBaseline)
         card.lay.addWidget(self.skip)
         body.addWidget(card)
@@ -135,10 +137,9 @@ class FirstRunScreen(QWidget):
         self.skip.setVisible(first)
         # 시작 화면에서 들어오면 제목 = 시작 화면 카드 이름 '새 기준점 측정' (11-20). 머리글 작은 글씨는 같은 말이라 숨김.
         # 처음 실행은 '기준점'을 아직 모르니 뜻으로 풀어 쓴 제목 그대로
-        self.header.subtitle.setText("처음 오셨네요" if first else "")
+        self.header.subtitle.setText("첫 실행" if first else "")
         self.header.subtitle.setVisible(first)
-        self.title.setText("먼저 이 장소의 ‘평소 상태’를\n등록해 주세요" if first else "새 기준점 측정")
-        self.count.setText(f"기준점 {count}개")
+        self.title.setText(FIRST_TITLE if first else "새 기준점 측정")
 
     def set_network(self, line):
         self.net_box.setText(f"<b>지금 연결된 네트워크</b>&nbsp;&nbsp; <span style='color:{theme.MUTED}'>{line}</span>")
@@ -156,8 +157,8 @@ class FirstRunScreen(QWidget):
 
     def _update_name(self):
         name = normalize_name(self.name_edit.text())
-        self.name_lb.setText(f"이름은 자유롭게 정해도 돼요. 측정한 날짜와 시간대는 따로 기록돼요 "
-                             f"(목록에 ‘{time.strftime('%m/%d')} {time_slot(time.time())} 측정’처럼 보여요).")
+        self.name_lb.setText(f"측정 날짜와 시간대는 자동으로 기록됩니다 "
+                             f"(목록 표시 예: ‘{time.strftime('%m/%d')} {time_slot(time.time())} 측정’).")
         hint = VM.name_hint(name, self.known)
         self.blocked = bool(hint and hint[0] == "blocked")
         if hint:
@@ -175,7 +176,7 @@ class FirstRunScreen(QWidget):
         name = normalize_name(self.name_edit.text())
         if not name:
             self.name_edit.setFocus()
-            self.name_lb.setText(f"<span style='color:{theme.ORANGE}'>기준점 이름을 입력해 주세요.</span>")
+            self.name_lb.setText(f"<span style='color:{theme.ORANGE}'>기준점 이름을 입력하십시오.</span>")
             return
         if self.blocked:
             return

@@ -182,7 +182,7 @@ class Link(QWidget):
             a = max(0.0, min(1.0, alpha))
             c = QColor(pulse_color(ok))
             c.setAlphaF(a)
-            ring = QColor(theme.BG)                 # 어두운 테두리: 선이 어떤 색이어도 막대가 떨어져 보이게
+            ring = QColor(theme.CARD)               # 바탕색 테두리: 선이 어떤 색이어도 막대가 떨어져 보이게
             ring.setAlphaF(0.85 * a)
             p.setPen(QPen(ring, 2))
             p.setBrush(c)
@@ -196,8 +196,8 @@ class Pill(QFrame):
         super().__init__()
         self.setObjectName("pill")
         row = QHBoxLayout(self)
-        row.setContentsMargins(10, 5, 12, 5)
-        row.setSpacing(8)
+        row.setContentsMargins(14, 9, 14, 9)    # 11-22: 카드처럼 (여백 크게, 흰 바탕·테두리·둥근 모서리)
+        row.setSpacing(10)
         self.title = label(prefix)
         self.state = label("확인 중")
         row.addWidget(self.title)
@@ -210,9 +210,13 @@ class Pill(QFrame):
         self.tone = tone
         fg, bg, border = theme.TONES.get(tone, theme.TONES["pending"])
         width = 2 if tone in ("issue", "busy") else 1
-        self.setStyleSheet(f"#pill {{ background: {bg}; border: {width}px solid {border}; border-radius: 9px; }}")
-        self.title.setStyleSheet(f"color: {theme.MUTED}; font-size: 12px; background: transparent;")
-        self.state.setStyleSheet(f"color: {fg}; font-size: 14px; font-weight: 800; background: transparent;")
+        if bg:
+            line = f"{width}px solid {border}" if border else f"{width}px solid transparent"   # 테두리 없는 칸도 자리는 같게
+            self.setStyleSheet(f"#pill {{ background: {bg}; border: {line}; border-radius: 6px; }}")
+        else:                                    # 정상 쪽: 상자 없이 (11-21). 자리는 같아서 글씨 위치가 안 움직임
+            self.setStyleSheet("#pill { background: transparent; border: 1px solid transparent; border-radius: 6px; }")
+        self.title.setStyleSheet(f"color: {theme.MUTED}; font-size: 13px; background: transparent;")
+        self.state.setStyleSheet(f"color: {fg}; font-size: 15px; font-weight: 800; background: transparent;")
         self.state.setText(text)
 
 

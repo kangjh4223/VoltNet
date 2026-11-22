@@ -1,13 +1,51 @@
-"""② 시작 화면 (기준이 있을 때): 진단 시작 / 새 기준 측정 / 저장된 기준 표 (오른쪽 X = 목록에서 지우기)."""
-from PySide6.QtCore import Qt, Signal
-from PySide6.QtWidgets import QComboBox, QGridLayout, QHBoxLayout, QVBoxLayout, QWidget
+"""② 시작 화면 (기준이 있을 때): 진단 시작 / 새 기준점 측정 / 저장된 기준점 표 (오른쪽 X = 목록에서 지우기).
+11-21 (사용자 목업): 카드 대신 패널 — 흰 바탕을 얇은 회색 선으로 나눔. 위쪽은 진단 시작(70%) | 새 기준점 측정(30%),
+아래는 창 가로 전체의 저장된 기준점 표 (제목 줄 오른쪽에 개수 + 이름 검색). 일치 안내는 진단 시작 패널 안 (초록)."""
+from PySide6.QtCore import QEvent, QObject, Qt, Signal
+from PySide6.QtWidgets import QComboBox, QFrame, QGridLayout, QHBoxLayout, QLineEdit, QScrollArea, QVBoxLayout, QWidget
 
 from netdiag.ui import text as T
 from netdiag.ui import theme
 from netdiag.ui import viewmodel as VM
-from netdiag.ui.widgets.common import Card, Header, StarButton, StatusIcon, button, label, scroll_page
+from netdiag.ui.widgets.common import (Header, StarButton, StatusIcon, button, hline, label, line_icon, vline)
 
 COLS = ("기준 이름", "측정 시각", "평소 공유기 / 외부 RTT", "Wi-Fi", "")     # 마지막 칸: 지우기(X)
+PAD = 32          # 패널 안쪽 여백
+SPLIT = (7, 3)    # 진단 시작 : 새 기준점 측정 (창 크기가 바뀌어도 이 비율)
+DIAG_TEXT = "  진단 시작"    # 아이콘과 글자 사이 띄움
+TONE = {"ok": (theme.GREEN_SOFT, theme.GREEN_LINE, theme.TEXT),        # 일치 안내 (바탕, 테두리, 글자)
+        "warn": (theme.ORANGE_SOFT, theme.ORANGE_LINE, theme.TEXT),
+        "none": (theme.GREY_SOFT, theme.BORDER, theme.MUTED)}
+
+
+class _RowClick(QObject):
+    """표 줄의 칸을 누르면 그 기준점을 비교 기준으로 (별·× 버튼은 자기 클릭을 먹어서 여기까지 안 옴).
+    누른 뒤에는 표에 키보드 초점 -> ↑/↓ 로 줄 이동 (11-22)."""
+
+    def __init__(self, parent, pick, focus):
+        super().__init__(parent)
+        self.pick, self.focus = pick, focus
+
+    def eventFilter(self, obj, ev):
+        if ev.type() == QEvent.MouseButtonRelease and ev.button() == Qt.LeftButton:
+            self.pick(obj.property("baseline"))
+            self.focus.setFocus(Qt.MouseFocusReason)
+            return True
+        return False
+
+
+class _ArrowKeys(QObject):
+    """표(또는 검색창)에 초점이 있을 때 ↑/↓ = 고른 줄을 위/아래로 (페이지를 넘어가면 그 페이지로)."""
+
+    def __init__(self, parent, move):
+        super().__init__(parent)
+        self.move = move
+
+    def eventFilter(self, obj, ev):
+        if ev.type() == QEvent.KeyPress and ev.key() in (Qt.Key_Up, Qt.Key_Down):
+            self.move(-1 if ev.key() == Qt.Key_Up else 1)
+            return True
+        return False
 
 
 class HomeScreen(QWidget):
@@ -20,76 +58,134 @@ class HomeScreen(QWidget):
         super().__init__()
         self.duration_sec = duration_sec
         self.match_name = None
-        area, col = scroll_page()
-        self.area = area
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(0)
+        self.header = Header("Wi-Fi 확인 중…")
+        lay.addWidget(self.header)               # 머리글 띠: 스크롤 영역 위에 고정, 창 가로 끝까지
+        self.area = area = QScrollArea()
+        area.setWidgetResizable(True)
+        area.setFrameShape(QFrame.NoFrame)
+        page = QWidget()
+        page.setObjectName("panelpage")
+        page.setStyleSheet(f"#panelpage {{ background: {theme.CARD}; }}")
+        area.setWidget(page)
         lay.addWidget(area)
+        col = QVBoxLayout(page)
+        col.setContentsMargins(0, 0, 0, 0)
+        col.setSpacing(0)
 
-        self.header = Header("Wi-Fi 확인하는 중…")
-        self.count = self.header.add_right(label("기준점 0개", "muted"))
-        col.addWidget(self.header)
-
-        self.match_box = QWidget()
+        # ---------------- 위쪽: 진단 시작 | 새 기준점 측정
+        top = QHBoxLayout()
+        top.setContentsMargins(0, 0, 0, 0)
+        top.setSpacing(0)
+        left = QVBoxLayout()
+        left.setContentsMargins(PAD, 26, PAD, 26)
+        left.setSpacing(12)
+        left.addWidget(label("진단 시작", "h2"))
+        self.diag_desc = label("", "muted", wrap=True, rich=True)
+        left.addWidget(self.diag_desc)
+        self.match_box = QWidget()               # 일치 안내 (초록 / 주황 / 회색)
         self.match_box.setObjectName("matchbox")
+        self.match_box.setAttribute(Qt.WA_StyledBackground, True)
         mrow = QHBoxLayout(self.match_box)
-        mrow.setContentsMargins(22, 16, 22, 16)
+        mrow.setContentsMargins(18, 12, 18, 12)
         mrow.setSpacing(14)
         self.match_icon = StatusIcon("info", 24)
         mrow.addWidget(self.match_icon)
-        self.match = label("", wrap=True)
+        self.match_sep = QFrame()                # 아이콘과 글 사이 짧은 세로선
+        self.match_sep.setFixedSize(1, 22)
+        mrow.addWidget(self.match_sep)
+        self.match = label("", wrap=True, rich=True)
         mrow.addWidget(self.match, 1)
-        col.addWidget(self.match_box)
-
-        cards = QHBoxLayout()
-        cards.setSpacing(18)
-        c1 = Card(strong=True, margins=(36, 32, 36, 32), spacing=14)
-        c1.lay.addWidget(label("진단 시작", "h2"))
-        self.diag_desc = label("", "muted", wrap=True, rich=True)
-        c1.lay.addWidget(self.diag_desc)
-        c1.lay.addStretch(1)
+        left.addSpacing(4)
+        left.addWidget(self.match_box)
         crow = QHBoxLayout()
+        crow.setSpacing(14)
         crow.addWidget(label("비교 기준", "muted"))
         self.combo = QComboBox()                 # 자동으로 고른 기준이 기본, 바꿀 수 있음
-        self.combo.setMinimumWidth(300)
+        self.combo.setMinimumWidth(260)
         self.combo.activated.connect(self._picked)
         crow.addWidget(self.combo, 1)
-        c1.lay.addLayout(crow)
+        left.addSpacing(4)
+        left.addLayout(crow)
+        self.warn = QWidget()                    # 다른 Wi-Fi 에서 잰 기준점을 고르면 주의 한 줄 (11-22)
+        wrow = QHBoxLayout(self.warn)
+        wrow.setContentsMargins(0, 0, 0, 0)
+        wrow.setSpacing(8)
+        wrow.addWidget(StatusIcon("warn", 16), 0, Qt.AlignTop)
+        self.warn_text = label(VM.OTHER_WIFI_WARN, "muted", wrap=True)
+        wrow.addWidget(self.warn_text, 1)
+        self.warn.hide()
+        left.addWidget(self.warn)
+        self.ssid_of, self.cur_ssid = {}, None   # 기준점 이름 -> 잰 Wi-Fi, 지금 Wi-Fi
         self.picked = None                       # 사용자가 드롭다운에서 직접 고른 기준 이름
         r1 = QHBoxLayout()
-        self.diag_btn = button("진단 시작", "primary")
-        self.diag_btn.setMinimumHeight(56)
+        self.diag_btn = button(DIAG_TEXT, "primary")
+        self.diag_btn.setIcon(line_icon("play", theme.ON_ACCENT))
+        self.diag_btn.setMinimumHeight(44)
+        self.diag_btn.setMinimumWidth(180)
         self.diag_btn.clicked.connect(lambda: self.startDiagnosis.emit(self.combo.currentData()))
         r1.addWidget(self.diag_btn)
         r1.addStretch(1)
-        c1.lay.addLayout(r1)
-        c2 = Card(margins=(36, 32, 36, 32), spacing=14)
-        c2.lay.addWidget(label("새 기준점 측정", "h2"))
-        c2.lay.addWidget(label("새로운 장소에 왔거나, 같은 장소의 기준을 새로 만들고 싶을 때 써요. 이름은 자유롭게 정할 수 "
-                               "있어요. 같은 이름으로 측정하면 측정이 끝난 뒤 이전 기록은 삭제되고 새 기준으로 바뀌어요.",
-                               "muted", wrap=True))
-        # 11-20: '(실험에 쓰인 기준은 바뀌지 않아요)' 삭제 — 일반 사용자에겐 개발용 말. 막는 기능은 그대로이고
-        # 그런 이름을 쓰면 측정 화면의 이름 칸 아래 안내가 알려 줌 (VM.name_hint)
-        c2.lay.addStretch(1)
+        left.addSpacing(4)
+        left.addLayout(r1)
+        left.addStretch(1)
+
+        right = QVBoxLayout()
+        right.setContentsMargins(PAD, 26, PAD, 26)
+        right.setSpacing(12)
+        right.addWidget(label("새 기준점 측정", "h2"))
+        right.addWidget(label("현재 네트워크 상태를 측정하여 새로운 비교 기준을 생성합니다.", "muted", wrap=True))
         r2 = QHBoxLayout()
-        self.base_btn = button("새로 측정하기", "secondary")      # 측정은 다음 화면에서 시작 (시간 표시는 거기 버튼에)
-        self.base_btn.setMinimumHeight(52)
+        self.base_btn = button("  새로 측정하기", "secondary")      # 측정은 다음 화면에서 시작 (시간 표시는 거기 버튼에)
+        self.base_btn.setIcon(line_icon("plus", theme.TEXT))
+        self.base_btn.setMinimumHeight(42)
+        self.base_btn.setMinimumWidth(180)
         self.base_btn.clicked.connect(self.newBaseline)
         r2.addWidget(self.base_btn)
         r2.addStretch(1)
-        c2.lay.addLayout(r2)
-        cards.addWidget(c1, 1)
-        cards.addWidget(c2, 1)
-        col.addLayout(cards)
+        right.addSpacing(16)
+        right.addLayout(r2)
+        right.addStretch(1)
 
-        table = Card(margins=(32, 26, 32, 26), spacing=10)
-        table.lay.addWidget(label("저장된 기준점", "h2"))
+        top.addLayout(left, SPLIT[0])
+        sep = QVBoxLayout()                      # 세로 구분선 (위아래 조금 띄움)
+        sep.setContentsMargins(0, 20, 0, 20)
+        sep.addWidget(vline())
+        top.addLayout(sep)
+        top.addLayout(right, SPLIT[1])
+        col.addLayout(top)
+        col.addWidget(hline())
+
+        # ---------------- 아래: 저장된 기준점 (창 가로 전체)
+        bottom = QVBoxLayout()
+        bottom.setContentsMargins(PAD, 22, PAD, 22)
+        bottom.setSpacing(10)
+        trow = QHBoxLayout()
+        trow.setSpacing(16)
+        trow.addWidget(label("저장된 기준점", "h2"))
+        trow.addStretch(1)
+        self.total = label("", "muted")          # 'N개' (검색 중이면 'M / N개'), 0개면 숨김
+        trow.addWidget(self.total)
+        self.search = QLineEdit()                # 기준점 이름 검색 (보이는 줄만 거름, 데이터는 그대로)
+        self.search.setPlaceholderText("이름 검색")
+        self.search.addAction(line_icon("search", theme.MUTED), QLineEdit.LeadingPosition)
+        self.search.setClearButtonEnabled(True)
+        self.search.setFixedWidth(320)
+        self.search.setStyleSheet(f"QLineEdit {{ background: {theme.CARD}; padding: 7px 10px; font-size: 13px; }}")
+        self.search.textChanged.connect(self._searched)
+        trow.addWidget(self.search)
+        bottom.addLayout(trow)
+        self.query = ""
+        self.overview_count = 0
         self.grid_box = QWidget()
+        self.grid_box.setFocusPolicy(Qt.ClickFocus)   # 줄을 누르면 초점 -> ↑/↓ 로 이동
         self.grid = QGridLayout(self.grid_box)
         self.grid.setContentsMargins(0, 6, 0, 0)
         self.grid.setHorizontalSpacing(0)
         self.grid.setVerticalSpacing(0)
-        table.lay.addWidget(self.grid_box)
+        bottom.addWidget(self.grid_box)
         self.rows, self.page, self.pages = [], 1, 1   # 한 페이지 5개 (< 1 2 3 >)
         self._full_h = 0                          # 꽉 찬 페이지의 표 높이 (마지막 페이지가 짧아도 버튼이 안 움직이게)
         self.pager = QWidget()
@@ -97,12 +193,14 @@ class HomeScreen(QWidget):
         self.pager_row.setContentsMargins(0, 8, 0, 0)
         self.pager_row.setSpacing(6)
         self.pager.hide()
-        table.lay.addWidget(self.pager)
-        col.addWidget(table)
-        self.recent = label("", "muted")
-        col.addWidget(self.recent)
+        bottom.addWidget(self.pager)
+        col.addLayout(bottom)
         col.addStretch(1)
         self.remove_btns = []
+        self.row_click = _RowClick(self, self.pick_baseline, self.grid_box)
+        self.arrows = _ArrowKeys(self, self.move_selection)
+        self.grid_box.installEventFilter(self.arrows)
+        self.search.installEventFilter(self.arrows)  # 검색하다가 바로 ↑/↓ 로 골라도 됨
         self.busy = False
         self.set_busy(False)
 
@@ -112,35 +210,34 @@ class HomeScreen(QWidget):
         self.base_btn.setEnabled(not busy)
         for b, locked in self.remove_btns:
             b.setEnabled(not busy and not locked)
-        self.diag_btn.setText("준비 중…" if busy else "진단 시작")
+        self.diag_btn.setText("준비 중…" if busy else DIAG_TEXT)
 
     def refresh(self, overview, match, info, wifi, recent, line=None):
-        self.count.setText(f"기준점 {len(overview)}개")
-        self.header.subtitle.setText(f"Wi-Fi · {T.network_line(info, wifi, line)}" if info else "Wi-Fi 확인하는 중…")
-        tone, text = VM.match_text(match, info) if info else ("none", "지금 연결된 Wi-Fi 를 확인하고 있어요…")
-        bg, line, fg = {"ok": (theme.BLUE_SOFT, theme.BLUE_LINE, theme.TEXT),
-                        "warn": (theme.ORANGE_SOFT, theme.ORANGE_LINE, theme.TEXT),
-                        "none": (theme.CARD, theme.BORDER, theme.MUTED)}[tone]
-        self.match_icon.set_kind({"ok": "ok", "warn": "warn"}.get(tone, "info"))
+        """recent(최근 진단)는 받기만 함 (11-22: 표 아래 '최근 진단' 줄 삭제)."""
+        self.header.subtitle.setText(f"Wi-Fi · {T.network_line(info, wifi, line)}" if info and info.ssid
+                                     else T.network_line(info) if info else "Wi-Fi 확인 중…")   # 'Wi-Fi · Wi-Fi 연결 없음' 겹침 방지
+        tone, text = VM.match_text(match, info) if info else ("none", "연결된 Wi-Fi 확인 중…")
+        self.overview_count = len(overview)
+        bg, border, fg = TONE[tone]
+        self.match_icon.set_kind({"ok": "ok", "warn": "warn"}.get(tone, "info"),
+                                 theme.GREEN if tone == "ok" else None, filled=tone == "ok")
+        self.match_sep.setStyleSheet(f"background: {border}; border: none;")
         self.match.setText(text)
-        self.match_box.setStyleSheet(f"#matchbox {{ background: {bg}; border: 1px solid {line}; border-radius: 12px; }}")
-        self.match.setStyleSheet(f"font-size: 16px; color: {fg}; background: transparent;")
+        self.match_box.setStyleSheet(f"#matchbox {{ background: {bg}; border: 1px solid {border}; border-radius: 6px; }}")
+        self.match.setStyleSheet(f"font-size: 14px; font-weight: {700 if tone == 'ok' else 400}; color: {fg}; "
+                                 f"background: transparent;")
         b = (match or {}).get("baseline")
         self.match_name = b["name"] if b else None
         if b:
-            self.diag_desc.setText(f"인터넷이 느리거나 끊긴다고 느껴질 때 눌러 주세요. <b>{b['name']}</b> 기준과 실시간으로 "
-                                   f"비교해서 어느 구간이 문제인지 알려드려요.")
+            self.diag_desc.setText(VM.diag_desc(b["name"]))
         else:
-            self.diag_desc.setText("인터넷이 느리거나 끊긴다고 느껴질 때 눌러 주세요. 이 네트워크의 기준이 없어서 "
-                                   "<b>일반 기준값</b>과 비교해요 (정확도가 낮아요).")
+            self.diag_desc.setText(VM.diag_desc(None, no_match=True))
+        self.ssid_of = {b["name"]: b.get("ssid") for b in overview}
+        self.cur_ssid = info.ssid if info else None
         self._fill_combo(VM.baseline_choices(overview, self.match_name, info.ssid if info else None))
+        self._update_warn()
         self.rows = VM.baseline_rows(overview, self.match_name)
         self._fill_table()
-        if recent:
-            self.recent.setText(f"최근 진단: {T.stamp(recent['started_at'])} · {recent['place'] or '-'} · "
-                                f"{T.verdict_name(recent['verdict']) or '판정 없음'}")
-        else:
-            self.recent.setText("")
 
     def _fill_combo(self, choices):
         """(표시 문구, 기준 이름 또는 None) 목록. 직접 고른 기준이 아직 있으면 그대로, 아니면 자동 선택."""
@@ -155,12 +252,41 @@ class HomeScreen(QWidget):
                 self.combo.setCurrentIndex(i)
         self.combo.blockSignals(False)
 
+    def _update_warn(self):
+        self.warn.setVisible(VM.other_wifi(self.combo.currentData(), self.ssid_of, self.cur_ssid))
+
     def _picked(self, i):
         name = self.combo.itemData(i)
         self.picked = name if name != self.match_name else None
-        self.diag_desc.setText(f"인터넷이 느리거나 끊긴다고 느껴질 때 눌러 주세요. <b>{name}</b> 기준과 실시간으로 비교해서 "
-                               f"어느 구간이 문제인지 알려드려요." if name else
-                               "인터넷이 느리거나 끊긴다고 느껴질 때 눌러 주세요. <b>일반 기준값</b>과 비교해요 (정확도가 낮아요).")
+        self.diag_desc.setText(VM.diag_desc(name))
+        self._update_warn()
+        self._fill_table()                       # 고른 줄 표시를 다시 그림
+
+    def move_selection(self, step):
+        """↑/↓: 지금 보이는(검색으로 거른) 줄 안에서 고른 기준점을 한 칸 위/아래로. 고른 줄이 없으면 첫 줄."""
+        names = [r["name"] for r in VM.filter_rows(self.rows, self.query)]
+        if not names:
+            return None
+        cur = self.combo.currentData()
+        i = names.index(cur) + step if cur in names else 0
+        i = max(0, min(len(names) - 1, i))
+        self.page = i // VM.HOME_ROWS + 1        # 다른 페이지로 넘어가면 그 페이지를 보여 줌
+        self.pick_baseline(names[i])
+        return names[i]
+
+    def pick_baseline(self, name):
+        """저장된 기준점 표에서 줄을 누르면 진단 시작 패널의 비교 기준을 그 기준점으로 (11-21)."""
+        for i in range(self.combo.count()):
+            if self.combo.itemData(i) == name:
+                self.combo.setCurrentIndex(i)
+                self._picked(i)
+                return True
+        return False
+
+    def _searched(self, text):
+        self.query = text
+        self.page = 1                            # 검색이 바뀌면 첫 페이지부터
+        self._fill_table()
 
     def go_page(self, page):
         self.page = page
@@ -197,7 +323,11 @@ class HomeScreen(QWidget):
         self.pager_row.addStretch(1)
 
     def _fill_table(self):
-        rows, self.page, self.pages = VM.page_rows(self.rows, self.page)
+        shown = VM.filter_rows(self.rows, self.query)
+        n, total = len(shown), self.overview_count or len(self.rows)
+        self.total.setText(f"{n} / {total}개" if self.query.strip() else f"{total}개")
+        self.total.setVisible(bool(total))
+        rows, self.page, self.pages = VM.page_rows(shown, self.page)
         self._fill_pager()
         while self.grid.count():
             w = self.grid.takeAt(0).widget()
@@ -206,26 +336,33 @@ class HomeScreen(QWidget):
                 w.deleteLater()
         for c, h in enumerate(COLS):
             hl = label(h, "muted")
-            hl.setStyleSheet(f"color: {theme.MUTED}; padding: 10px 16px; border-bottom: 1px solid {theme.BORDER};")
+            hl.setStyleSheet(f"color: {theme.MUTED}; background: {theme.TABLE_HEAD}; padding: 9px 16px; "
+                             f"border-top: 1px solid {theme.BORDER}; border-bottom: 1px solid {theme.BORDER};")
             self.grid.addWidget(hl, 0, c)
         self.remove_btns = []
         self.star_btns = []
+        chosen = self.combo.currentData()        # 지금 비교 기준 (줄을 누르거나 드롭다운에서 고른 것)
         for r, row in enumerate(rows, start=1):
-            bg = theme.BLUE_SOFT if row["current"] else theme.CARD
-            name = row["name"] + (f"   <span style='color:{theme.BLUE}; font-size:12px; font-weight:700'>현재 위치</span>"
+            bg = theme.BLUE_SOFT if row["current"] else theme.SELECT_SOFT if row["name"] == chosen else theme.CARD
+            name = row["name"] + (f"&nbsp;&nbsp;<span style='color:{theme.BLUE}; background:{theme.BLUE_SOFT}; "
+                                  f"font-size:12px; font-weight:700'>&nbsp;현재 위치&nbsp;</span>"
                                   if row["current"] else "") + \
-                (f"   <span style='color:{theme.MUTED}; font-size:12px'>실험에 쓰임</span>" if row.get("locked") else "")
-            cells = [self._name_cell(row, name, bg), label(row["measured"], "mono"), label(row["usual"], "mono"),
-                     label(row["wifi"], "muted"), self._remove_cell(row, bg)]
+                (f"&nbsp;&nbsp;<span style='color:{theme.MUTED}; font-size:12px'>실험에 쓰임</span>" if row.get("locked") else "")
+            cells = [self._name_cell(row, name, bg), label(row["measured"]), label(row["usual"]),
+                     label(row["wifi"]), self._remove_cell(row, bg)]
             for c, w in enumerate(cells):
                 if 0 < c < 4:                    # 이름(별)·X 칸은 따로 (규칙이 버튼에 번지지 않게 선택자로)
-                    w.setStyleSheet(w.styleSheet() + f"background: {bg}; padding: 16px; "
+                    w.setStyleSheet(w.styleSheet() + f"background: {bg}; padding: 11px 16px; "
                                     f"border-bottom: 1px solid {theme.BORDER};")
+                w.setProperty("baseline", row["name"])          # 줄을 누르면 비교 기준으로
+                w.setCursor(Qt.PointingHandCursor)
+                w.setToolTip("" if c == 4 else "클릭하면 비교 기준으로 선택")
+                w.installEventFilter(self.row_click)
                 self.grid.addWidget(w, r, c)
         for c in range(len(COLS)):
             self.grid.setColumnStretch(c, (3, 3, 3, 2, 0)[c])
         if not rows:
-            self.grid.addWidget(label("저장된 기준점이 없어요.", "muted"), 1, 0)
+            self.grid.addWidget(label("검색 결과가 없습니다." if self.rows else "저장된 기준점이 없습니다.", "muted"), 1, 0)
         for r in range(self.grid.rowCount() + 1):
             self.grid.setRowStretch(r, 0)
         self.grid.setRowStretch(len(rows) + 1, 1)    # 줄이 적은 페이지는 위로 붙고 아래가 빔
@@ -252,7 +389,7 @@ class HomeScreen(QWidget):
         self.star_btns.append(star)
         lay.addWidget(star)
         nm = label(name_html, rich=True)
-        nm.setStyleSheet("font-weight: 800; padding: 16px 8px 16px 2px; background: transparent;")
+        nm.setStyleSheet("font-weight: 800; padding: 11px 8px 11px 2px; background: transparent;")
         lay.addWidget(nm, 1)
         return cell
 
@@ -267,9 +404,9 @@ class HomeScreen(QWidget):
         b = button("×", "remove")
         b.setFixedSize(32, 32)
         if row.get("locked"):
-            b.setToolTip("실험에 쓰인 기준이라 지울 수 없어요")
+            b.setToolTip("실험에 사용된 기준점은 삭제할 수 없습니다")
         else:
-            b.setToolTip("목록에서 지우기")
+            b.setToolTip("목록에서 삭제")
             b.clicked.connect(lambda _=False, n=row["name"]: self.hideBaseline.emit(n))
         b.setEnabled(not self.busy and not row.get("locked"))
         self.remove_btns.append((b, bool(row.get("locked"))))

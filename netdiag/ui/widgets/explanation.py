@@ -15,8 +15,8 @@ class ExplanationPanel(Card):
     recheck = Signal()
 
     def __init__(self):
-        super().__init__(margins=(30, 24, 30, 24), spacing=12)
-        self.setMinimumHeight(240)          # 옆 판정 기록이 3줄쯤 보이게 (판정 기록 높이는 이 카드가 정함)
+        super().__init__(margins=(24, 18, 24, 18), spacing=10)
+        self.setMinimumHeight(224)          # 옆 판정 기록이 3줄쯤 보이게 (판정 기록 높이는 이 카드가 정함)
         top = QHBoxLayout()
         top.addWidget(label("안내", "h2"))
         top.addStretch(1)
@@ -28,8 +28,8 @@ class ExplanationPanel(Card):
                                    f"padding: 8px 12px; font-weight: 700;")
         self.compare.hide()
         self.lay.addWidget(self.compare)
-        self.body = label("첫 판정이 나오면 여기에서 쉬운 말로 설명해 드려요.", wrap=True)
-        self.body.setStyleSheet("font-size: 16px; line-height: 150%;")
+        self.body = label("첫 판정 후 안내가 표시됩니다.", wrap=True)
+        self.body.setStyleSheet("font-size: 14px; line-height: 150%;")
         self.lay.addWidget(self.body)
         self.lay.addStretch(1)
         row = QHBoxLayout()
@@ -54,5 +54,5 @@ class ExplanationPanel(Card):
         self.compare.setVisible(bool(line))
 
     def reset(self):
-        self.body.setText("첫 판정이 나오면 여기에서 쉬운 말로 설명해 드려요.")
+        self.body.setText("첫 판정 후 안내가 표시됩니다.")
         self.meta.setText("")

@@ -2,7 +2,7 @@
 import time
 
 from PySide6.QtCore import Qt, QTimer, Signal
-from PySide6.QtWidgets import QComboBox, QGridLayout, QHBoxLayout, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QComboBox, QFrame, QGridLayout, QHBoxLayout, QScrollArea, QVBoxLayout, QWidget
 
 from netdiag.analysis.rules import NORMAL, WARMUP
 from netdiag.config import measured_label
@@ -11,7 +11,7 @@ from netdiag.models import PingResult
 from netdiag.ui import text as T
 from netdiag.ui import theme
 from netdiag.ui import viewmodel as VM
-from netdiag.ui.widgets.common import Header, button, label, scroll_page
+from netdiag.ui.widgets.common import Header, button, hline, label, vline
 from netdiag.ui.widgets.explanation import ExplanationPanel
 from netdiag.ui.widgets.metric_card import MetricCard
 from netdiag.ui.widgets.metric_graph import MetricGraph
@@ -23,8 +23,7 @@ DEFAULT_ITEM = "일반 기준값 (정확도 낮음)"
 GRAPHS = (("gw_rtt_p90", "rtt"), ("ext_rtt_p90", "rtt"), ("rssi_med", "signal"), ("dns_med", "dns"))
 CARDS = ("gw_jitter", "gw_loss_pct", "ext_loss_pct", "bg_mbps", "tcp_med")
 SPARK_FLOOR = {"gw_jitter": 5.0, "bg_mbps": 4.0, "tcp_med": 60.0}     # 작은 그래프 세로 범위 최소값 (평온할 때 납작하게)
-SMALL = "small"                     # 예전(11-18) 저장값: 숫자 카드 작은 그래프 전체 -> 읽을 때 카드 5개로 풀어 씀
-FOLD_KEY = "diagnosis/collapsed"    # QSettings: 접어 둔 그래프 (다음 실행에도 기억)
+# 11-22: 그래프 숨기기 버튼 삭제 (사용자 결정) -> 그래프는 늘 보임. 예전에 저장한 'diagnosis/graphs_hidden' 은 안 읽음
 
 
 class DiagnosisScreen(QWidget):
@@ -40,81 +39,108 @@ class DiagnosisScreen(QWidget):
         self.series = VM.LiveSeries(cfg.get("rssi_source", "signal_pct"))
         self.info, self.result, self.before, self.start_ts = None, None, None, None
         self.current_name = None
-        area, col = scroll_page()
-        self.area = area
+        # 11-22 패널 기반: 머리글(로고·Wi-Fi·창 버튼) / 판정 띠(조작 포함) / 안내 | 판정 기록 (흰 면, 구분선)
+        # / 아래 지표는 회색 바탕 위 카드 그대로
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
-        lay.addWidget(area)
-
+        lay.setSpacing(0)
         self.header = Header("")
-        if sim_scenarios:
-            self.header.add_right(label("시뮬레이션", "faint"))
-            self.sim = self.header.add_right(QComboBox())
-            self.sim.addItems(sim_scenarios)
-            self.sim.textActivated.connect(self.simScenario)
-        self.header.add_right(label("비교 기준", "muted"))
-        self.combo = self.header.add_right(QComboBox())
-        self.combo.setMinimumWidth(260)
-        self.combo.activated.connect(self._combo_changed)
-        self.status = self.header.add_right(label("", "mono"))
-        self.stop_btn = self.header.add_right(button("진단 중지", "secondary"))
-        self.stop_btn.clicked.connect(self.stopRequested)
-        col.addWidget(self.header)
+        lay.addWidget(self.header)               # 머리글 띠: 스크롤 영역 위에 고정, 창 가로 끝까지
+        self.area = area = QScrollArea()
+        area.setWidgetResizable(True)
+        area.setFrameShape(QFrame.NoFrame)
+        page = QWidget()
+        page.setObjectName("page")               # 회색 바탕 (지표 카드 영역)
+        area.setWidget(page)
+        lay.addWidget(area)
+        top = QVBoxLayout(page)
+        top.setContentsMargins(0, 0, 0, 0)
+        top.setSpacing(0)
 
         self.banner = VerdictBanner()
-        col.addWidget(self.banner)
+        if sim_scenarios:
+            self.banner.add_control(label("시뮬레이션", "faint"), sim=True)
+            self.sim = self.banner.add_control(QComboBox(), sim=True)
+            self.banner.sim_controls.addStretch(1)
+            self.sim.addItems(sim_scenarios)
+            self.sim.textActivated.connect(self.simScenario)
+        self.banner.add_control(label("비교 기준", "muted"))
+        self.combo = self.banner.add_control(QComboBox(), stretch=1)
+        self.combo.setMinimumWidth(160)            # 왼쪽 칸 안에 한 줄로 들어가게 (남는 폭을 차지)
+        self.combo.activated.connect(self._combo_changed)
+        self.status = self.banner.add_control(label("", "mono"))
+        self.stop_btn = self.banner.add_control(button("진단 중지", "secondary"))
+        self.stop_btn.clicked.connect(self.stopRequested)
+        top.addWidget(self.banner)
 
         # 결론(판정) → 안내·판정 기록(할 일) → 근거(그래프·지표) 순서
-        brow = QHBoxLayout()
-        brow.setSpacing(18)
+        brow_w = QWidget()
+        brow_w.setObjectName("plainpanel")
+        brow_w.setAttribute(Qt.WA_StyledBackground, True)
+        brow = QHBoxLayout(brow_w)
+        brow.setContentsMargins(8, 0, 8, 0)
+        brow.setSpacing(0)
         self.explain = ExplanationPanel()
         self.explain.recheck.connect(lambda: self.recheckRequested.emit(VM.snapshot(self.result)))
         self.timeline = Timeline()
+        for w in (self.explain, self.timeline):
+            w.setObjectName("plainpanel")        # 카드 테두리 없이 흰 면
         brow.addWidget(self.explain, 7)
-        brow.addWidget(self.timeline, 4)
-        col.addLayout(brow)
+        sep = QVBoxLayout()
+        sep.setContentsMargins(0, 18, 0, 18)
+        sep.addWidget(vline())
+        brow.addLayout(sep)
+        brow.addWidget(self.timeline, 3)
+        top.addWidget(brow_w)
+        top.addWidget(hline())
 
-        legend = QHBoxLayout()
-        legend.addWidget(label(f"<span style='color:{theme.BLUE}'>━</span> 현재 값 (1초) &nbsp;&nbsp; "
+        metrics = QWidget()                      # 지표: 회색 바탕 위 카드
+        metrics.setObjectName("page")
+        col = QVBoxLayout(metrics)
+        col.setContentsMargins(22, 14, 22, 22)
+        col.setSpacing(14)
+        top.addWidget(metrics)
+        top.addStretch(1)
+        mhead = QHBoxLayout()                    # 구역 제목 (11-22): 위는 결론(판정·안내), 아래는 근거(측정값)
+        mhead.addWidget(label("측정 지표", "h2"))
+        mhead.addStretch(1)
+        mhead.addWidget(label("최근 3분", "muted"), 0, Qt.AlignBottom)
+        col.addLayout(mhead)
+
+        self.legend = legend_lb = None           # 범례: 지표 영역 맨 아래 (11-22)
+        legend_row = QHBoxLayout()
+        legend_row.addWidget(legend_lb := label(f"<span style='color:{theme.BLUE}'>━</span> 현재 값 (1초) &nbsp;&nbsp; "
                                f"<span style='color:{theme.BAND}'>■</span> 평소 범위 &nbsp;&nbsp; "
                                f"<span style='color:{theme.FAINT}'>- - -</span> 평소 값 &nbsp;&nbsp; "
                                # 손실은 그래프 맨 위 작은 네모 점, 판정 변경은 세로선이라 따로 (11-20: 묶여 있어 점이 뭔지 몰랐음)
                                f"<span style='color:{theme.ORANGE}; font-size:9px'>■</span> 패킷 손실 (위쪽 점) &nbsp;&nbsp; "
                                f"<span style='color:{theme.ORANGE}'>┃</span> 판정 변경 &nbsp;&nbsp; "
                                f"<span style='color:{theme.blend(theme.ORANGE, theme.BG, 0.45)}'>■</span> 문제 판정 구간", "muted", rich=True))
-        legend.addStretch(1)
-        self.fold_all = button("그래프 모두 접기", "link")
-        self.fold_all.clicked.connect(self._toggle_all)
-        legend.addWidget(self.fold_all)
-        col.addLayout(legend)
+        self.legend = legend_lb                  # 그래프를 숨기면 범례도 숨김 (그래프 설명이라)
+        legend_row.addStretch(1)
 
         grid = QGridLayout()
-        grid.setSpacing(18)
+        grid.setSpacing(14)
         H = T.METRIC_HELP
         self.graphs = {m: MetricGraph(T.METRIC_VIEW[m]["title"], None, kind, T.METRIC_VIEW[m]["unit"],
-                                      help_text=H[m], how=T.metric_how(m))
+                                      help_text=H[m], how=T.metric_how(m), horizontal=True)
                        for m, kind in GRAPHS}           # 재는 방법은 제목 아래 회색 줄 대신 ⓘ 에
         for i, (m, _) in enumerate(GRAPHS):
-            grid.addWidget(self.graphs[m], i // 2, i % 2, Qt.AlignTop)   # 한쪽만 접혀도 위로 붙게
-            self.graphs[m].foldToggled.connect(lambda c, m=m: self._set_folded({m}, c))
+            grid.addWidget(self.graphs[m], i // 2, i % 2, Qt.AlignTop)
+            self.graphs[m].info.set_detail(VM.graph_detail(m, self.window_sec))   # 큰 숫자가 무슨 값인지
         col.addLayout(grid)
 
         crow = QHBoxLayout()
-        crow.setSpacing(14)
+        crow.setSpacing(12)
         self.cards = {}
         for m in CARDS:
             g = PingStrip() if m.endswith("loss_pct") else Sparkline(floor=SPARK_FLOOR[m])
             self.cards[m] = MetricCard(T.METRIC_VIEW[m]["title"], g, T.METRIC_HELP[m], T.metric_how(m))
-            crow.addWidget(self.cards[m], 1, Qt.AlignTop)          # 하나만 접혀도 위로 붙게
-            self.cards[m].foldToggled.connect(lambda c, m=m: self._set_folded({m}, c))
+            crow.addWidget(self.cards[m], 1, Qt.AlignTop)
         col.addLayout(crow)
+        col.addLayout(legend_row)                # 범례: 지표 영역 맨 아래 (그래프 주석)
         self.refs = {}
         self.settings = settings
-        self.folded = set()
-        saved = {k for k in str((settings.value(FOLD_KEY, "") if settings is not None else "") or "").split(",") if k}
-        if SMALL in saved:                       # 예전 저장값 (작은 그래프 전체)
-            saved = (saved - {SMALL}) | set(CARDS)
-        self._set_folded(saved, True, save=False)
 
 
         self.clock = QTimer(self)
@@ -126,7 +152,7 @@ class DiagnosisScreen(QWidget):
         self.start_ts = info["start"] if info else time.time()
         self.series.clear()
         net = info["net"] if info else None
-        self.header.subtitle.setText(f"Wi-Fi · {T.network_line(net)}")
+        self.header.subtitle.setText(f"Wi-Fi · {T.network_line(net)}" if net and net.ssid else T.network_line(net))
         self.current_name = info.get("baseline_name") if info else None
         self.combo.blockSignals(True)
         self.combo.clear()
@@ -202,7 +228,7 @@ class DiagnosisScreen(QWidget):
             if not (first and r.verdict == NORMAL):
                 self.series.mark(r.ts, VM.mark_label(r.verdict))
             self.series.verdict(r.ts, r.verdict)
-            sub = "첫 판정 (평소와 비교할 측정값을 모은 뒤)" if first else T.confidence(r.confidence)
+            sub = "첫 판정" if first else T.confidence(r.confidence)
             self.timeline.add(T.verdict_name(r.verdict), sub, problem=r.verdict != NORMAL, ts=r.ts)
             if r.verdict == NORMAL:
                 self.explain.set_text(fallback_text(NORMAL), False)
@@ -257,14 +283,10 @@ class DiagnosisScreen(QWidget):
         marks = self.series.marks_x(now)
         spans = self.series.spans_x(now)
         for m, _ in GRAPHS:
-            if m in self.folded:                 # 접힌 그래프는 그리기만 쉼 (측정값은 계속 모음)
-                continue
             s = self.series.s[m]
             xs, ys = s.xy(now)
             self.graphs[m].update_data(xs, ys, s.loss_x(now), marks, now, spans)
         for m in CARDS:
-            if m in self.folded:
-                continue
             g = self.cards[m].graph
             if m.endswith("loss_pct"):
                 g.set_data(self.series.pings["gw" if m.startswith("gw") else "ext"])
@@ -272,25 +294,3 @@ class DiagnosisScreen(QWidget):
                 s = self.series.s[m]
                 xs, ys = s.xy(now)
                 g.set_data(xs, ys, s.loss_x(now), self.refs.get(m), spans)
-
-    # ------------------------------------------------------------------ 그래프 접기
-    def _set_folded(self, keys, collapsed, save=True):
-        """keys: 큰 그래프·숫자 카드의 지표 이름들 (카드마다 따로 접힘)."""
-        keys = {k for k in keys if k in self.graphs or k in self.cards}
-        self.folded = (self.folded | keys) if collapsed else (self.folded - keys)
-        for m in keys & set(self.graphs):
-            self.graphs[m].set_collapsed(collapsed)
-        for m in keys & set(self.cards):
-            self.cards[m].set_graph_visible(not collapsed)
-        self.fold_all.setText("그래프 모두 펴기" if self.folded >= self._all_folds() else "그래프 모두 접기")
-        if save and self.settings is not None:
-            self.settings.setValue(FOLD_KEY, ",".join(sorted(self.folded)))
-        if not collapsed:
-            self._render_graphs()                # 다시 펴면 지난 3분을 바로 그림
-
-    def _all_folds(self):
-        return set(self.graphs) | {m for m, c in self.cards.items() if c.graph is not None}
-
-    def _toggle_all(self):
-        everything = self._all_folds()
-        self._set_folded(everything, not self.folded >= everything)
