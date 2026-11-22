@@ -133,6 +133,10 @@ class Controller:
         self.state, self.streak = PRIMARY, 0
         self.switched_at, self.returned_at, self.recover_since = None, None, None
 
+    def force_primary(self, now):
+        """밖의 이유(메인 기능이 기준점 측정을 시작함 등)로 원래 네트워크로 되돌렸을 때. 되돌린 뒤 기다림도 같이."""
+        self.state, self.returned_at, self.recover_since, self.streak = PRIMARY, now, None, 0
+
     def step(self, now, verdict, mode, fits, primary, backup):
         c = self.cfg
         if self.state == PRIMARY:

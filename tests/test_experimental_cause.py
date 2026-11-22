@@ -176,3 +176,53 @@ def test_main_db_path(tmp_path):
     here.write_bytes(b"")
     assert cause.main_db_path(None, str(here), common) == str(here)             # 이 폴더에 있으면 그것
     assert cause.main_db_path(None, str(tmp_path / "x" / "n.db"), str(tmp_path / "none" / ".git")) == str(tmp_path / "x" / "n.db")
+
+
+def _main_db(tmp_path, kind, status, started_s, last_ping_s=None, ext="8.8.8.8"):
+    """실제 스키마로 메인 DB (Storage 가 만드는 것과 같음)."""
+    from netdiag.storage.db import Storage
+    import uuid
+    p = str(tmp_path / f"main_{uuid.uuid4().hex[:8]}.db")
+    Storage(p).conn.close()
+    con = sqlite3.connect(p)
+    con.execute("INSERT INTO sessions (id, kind, config_json, started_at, status, ext_target) VALUES (1, ?, '{}', ?, ?, ?)",
+                (kind, int(started_s * 1000), status, ext))
+    if last_ping_s is not None:
+        con.execute("INSERT INTO ping_results VALUES (1, 'ext', 1, ?, 30.0)", (int(last_ping_s * 1000),))
+    con.commit()
+    con.close()
+    return p
+
+
+def test_main_activity(tmp_path):
+    now = 10_000.0
+    a = cause.main_activity(_main_db(tmp_path, "diagnosis", "running", now - 300, now - 2), now)
+    assert a == {"kind": "diagnosis", "session_id": 1, "ext_target": "8.8.8.8", "live": True}
+    assert cause.main_activity(_main_db(tmp_path, "baseline", "running", now - 5), now)["live"]     # 막 시작 (ping 아직)
+    assert not cause.main_activity(_main_db(tmp_path, "diagnosis", "running", now - 900, now - 600), now)["live"]  # 비정상 종료
+    assert not cause.main_activity(_main_db(tmp_path, "diagnosis", "completed", now - 300, now - 2), now)["live"]
+    assert cause.main_activity(str(tmp_path / "none.db"), now) is None
+
+
+def test_busy_reason_and_avoid_target():
+    live = lambda kind: {"kind": kind, "live": True, "ext_target": "8.8.8.8"}
+    assert "기준점" in cause.busy_reason(live("baseline"), uses_internal=False)                 # 기준점 측정 중엔 무엇이든 안 함
+    assert "진단을 멈춘 뒤" in cause.busy_reason(live("diagnosis"), uses_internal=True)          # 내장으로 재면 진단이 흐트러짐
+    assert cause.busy_reason(live("diagnosis"), uses_internal=False) is None                     # 외장은 됨
+    assert cause.busy_reason(dict(live("baseline"), live=False), uses_internal=True) is None
+    assert cause.busy_reason(None, True) is None
+    assert cause.avoid_target("8.8.8.8", "8.8.8.8") == "1.1.1.1"
+    assert cause.avoid_target("1.1.1.1", "1.1.1.1") == "8.8.8.8"
+    assert cause.avoid_target("1.1.1.1", "8.8.8.8") == "1.1.1.1" and cause.avoid_target("8.8.8.8", None) == "8.8.8.8"
+
+
+def test_main_conflict_switches_probe_target(capsys):
+    args = types.SimpleNamespace(probe_iface="Wi-Fi 2", db=None)
+    cfg = {"probe": {"ext_host": "8.8.8.8"}}
+    assert xcli.main_conflict(args, cfg, act={"kind": "diagnosis", "live": True, "ext_target": "8.8.8.8"}) is None
+    assert cfg["probe"]["ext_host"] == "1.1.1.1" and "1.1.1.1 로 재요" in capsys.readouterr().out
+    cfg = {"probe": {"ext_host": "8.8.8.8"}}
+    assert xcli.main_conflict(args, cfg, act={"kind": "diagnosis", "live": False, "ext_target": "8.8.8.8"}) is None
+    assert cfg["probe"]["ext_host"] == "8.8.8.8"                                                 # 진단이 꺼져 있으면 그대로
+    args.probe_iface = None
+    assert xcli.main_conflict(args, cfg, act={"kind": "diagnosis", "live": True, "ext_target": "8.8.8.8"})

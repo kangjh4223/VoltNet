@@ -215,12 +215,32 @@ def cleanup_leftovers(path=None):
         print(f"※ 지난번에 못 지운 임시 프로필 {left}개가 있어요 (그 어댑터를 꽂고 다시 실행하면 지워요).")
 
 
+def main_conflict(args, cfg, act=None):
+    """메인 기능(진단·기준점 측정)과 겹치는지 보고 맞춘다. 반환: 지금 하면 안 되는 이유 또는 None.
+    진단 중 외장 측정이면 외부 ping 대상을 진단과 다르게 바꾼다 (cfg['probe']['ext_host'], 바꾸면 한 줄 출력)."""
+    from netdiag.experimental import cause
+    if act is None:
+        act = cause.main_activity(cause.main_db_path(getattr(args, "db", None)))
+    why = cause.busy_reason(act, uses_internal=not getattr(args, "probe_iface", None))
+    if why or not (act and act.get("live")):
+        return why
+    want = cfg["probe"]["ext_host"]
+    alt = cause.avoid_target(want, act.get("ext_target"))
+    if alt != want:
+        cfg["probe"]["ext_host"] = alt
+        print(f"※ 메인 진단이 외부 ping 을 {want} 로 하고 있어서 실험 측정은 {alt} 로 재요 (같은 대상을 동시에 치면 서로 손실)")
+    return None
+
+
 def _prepare(args, cfg):
     """인터페이스·후보 목록. (alias, orig_ssid, orig_profile, targets, route)"""
     from netdiag.experimental import probe_live as pl
     from netdiag.experimental.wlanapi import WlanError
     pc = cfg["probe"]
     alias = args.iface
+    busy = main_conflict(args, cfg)
+    if busy:
+        sys.exit(busy)
     cleanup_leftovers()
     st0 = _require_adapter(alias, exclude=args.probe_iface)
     orig_ssid = st0.get("ssid") if st0.get("connected") else None
@@ -351,6 +371,10 @@ def _run_probes(alias, targets, cfg, args, t_start, created):
         if time.perf_counter() - t_start > pc["budget_sec"]:
             print(f"  {r['ssid']}: 시간 제한({pc['budget_sec']}초)으로 건너뜀")
             continue
+        busy = main_conflict(args, cfg)                  # 재는 도중에 메인 기능이 시작했을 수 있음
+        if busy:
+            print(f"  {busy} → 남은 후보는 건너뛰어요.")
+            break
         if not pl.wifi_state(meas):
             why = "측정 어댑터가 사라짐 (빠졌거나 꺼짐)"
             print(f"  측정 어댑터({meas})가 사라졌어요. 남은 후보는 건너뛰어요.")
@@ -863,6 +887,9 @@ def cmd_wifi_bench(args):
             order = targets if rnd % 2 else list(reversed(targets))
             print(f"[{rnd}/{rounds}회]")
             for r in order:
+                busy = main_conflict(args, cfg)
+                if busy:
+                    raise MainBusy(busy)
                 print(f"  {r['ssid']} 연결 중…", end="", flush=True)
                 already = pl.wifi_state(alias).get("ssid") == r["ssid"]
                 ok, csec, (ip, gw, dns), note = pl.connect(alias, r["profile"], r["ssid"],
@@ -903,6 +930,8 @@ def cmd_wifi_bench(args):
         print("\n중단했어요. 지금까지 잰 것만 정리해요.")
     except AdapterGone as e:
         print(f"  어댑터({e})가 사라졌어요. 지금까지 잰 것만 정리해요.")
+    except MainBusy as e:
+        print(f"  {e} → 멈추고 지금까지 잰 것만 정리해요.")
     finally:
         print()
         _restore(alias, orig_profile, orig_ssid, cfg)
@@ -915,6 +944,10 @@ def cmd_wifi_bench(args):
 
 class AdapterGone(Exception):
     """재는 어댑터가 사라짐 (빠졌거나 꺼짐)."""
+
+
+class MainBusy(Exception):
+    """재는 도중에 메인 기능이 겹치는 측정(진단·기준점)을 시작함."""
 
 
 def setup_status_text(st, names):
@@ -1040,7 +1073,8 @@ def cmd_wifi_dual(args):
         pip, pgw, _ = pl.ip_config(alias)
         # 메인 진단(8.8.8.8)과 다른 대상 + 두 쪽을 엇갈려서: 8.8.8.8 은 같은 공인 IP 에서 10ms 안에 겹쳐 온 ping 을 버린다
         # (2026-11-22 실측: 동시 20개 중 8~14개 손실, 0.05초 이상 떨어지면 0, 대상이 다르면 0). 같은 대상이면 메인 진단 손실도 올림
-        ext = dcfg.get("ext_host") or cfg["probe"]["ext_host"]
+        act0 = cause.main_activity(db)
+        ext = cause.avoid_target(dcfg.get("ext_host") or cfg["probe"]["ext_host"], (act0 or {}).get("ext_target"))
         pingers = {"p_ext": pl.Pinger(pip, ext, 1.0), "b_ext": pl.Pinger(bip, ext, 1.0)}
         if pgw:                                                   # 진단 판정이 없을 때 직접 판정용 (공유기 구간)
             pingers["p_gw"] = pl.Pinger(pip, pgw, 1.0)
@@ -1061,7 +1095,7 @@ def cmd_wifi_dual(args):
         can_switch = bool(guard and guard.active) and not args.dry_run
         normal = guard.metric if guard else None
         ctl = dual.Controller(dcfg)
-        switched, last_print = False, 0.0
+        switched, last_print, held = False, 0.0, False
         end = time.time() + args.minutes * 60 if args.minutes else None
         print(f"\n지켜보는 중 (5초마다{', 끝내려면 Ctrl+C' if not end else f', {args.minutes:g}분 뒤 끝남'})"
               f"{' — 시험 모드: 판단만 하고 우선순위는 안 바꿔요' if not can_switch else ''}")
@@ -1079,6 +1113,21 @@ def cmd_wifi_dual(args):
                     p.samples["idle"] = [x for x in p.samples.get("idle", []) if now - x[0] <= dcfg["window_sec"]]
                 ps = dual.light_stats(pingers["p_ext"].samples.get("idle"), now, dcfg["window_sec"])
                 bs = dual.light_stats(pingers["b_ext"].samples.get("idle"), now, dcfg["window_sec"])
+                act = cause.main_activity(db, now)
+                if act and act["live"] and act["kind"] == "baseline":   # 기준점 측정과 겹치면 안 됨: 원래대로 두고 기다림
+                    if not held:
+                        held = True
+                        ev("hold", reason="기준점 측정 중")
+                        print(f"[{time.strftime('%H:%M:%S')}] 메인 기능이 기준점을 측정하는 중이라 전환을 멈춰요"
+                              + (" (원래 네트워크로 되돌림)" if ctl.state == dual.BACKUP else ""))
+                    if ctl.state == dual.BACKUP:
+                        if can_switch and guard.set_metric(normal):
+                            switched = False
+                        ctl.force_primary(now)
+                    continue
+                if held:
+                    held = False
+                    print(f"[{time.strftime('%H:%M:%S')}] 기준점 측정이 끝나서 다시 지켜봐요")
                 verdict, vwhy = None, "진단 DB 없음"
                 if os.path.exists(db):
                     verdict, vwhy = cause.usable_diagnosis(cause.latest_diagnosis(db), orig_ssid, now,

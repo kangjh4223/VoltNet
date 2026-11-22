@@ -127,3 +127,12 @@ def test_fallback_matches_frozen_thresholds():
 def test_p90_recent():
     s = [(100 + i, float(i)) for i in range(11)] + [(0, 999.0)]
     assert dual.p90_recent(s, 110, 60) == 9.0 and dual.p90_recent([], 0) is None
+
+
+def test_force_primary_waits_cooldown():
+    c = dual.Controller({"cooldown_sec": 50})
+    c.state, c.switched_at = dual.BACKUP, 0
+    c.force_primary(100)
+    assert c.state == dual.PRIMARY
+    mode = cause.policy_for(ISP)[0]
+    assert "기다려요" in c.step(120, ISP, mode, True, BAD, GOOD)[1]

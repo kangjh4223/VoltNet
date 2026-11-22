@@ -17,3 +17,10 @@ def _isolate_experimental_files(tmp_path, monkeypatch):
     monkeypatch.setattr(taskhelper, "install_dir", lambda: str(tmp_path / "no_install"))
     monkeypatch.setattr(taskhelper, "task_registered", lambda: False)
     monkeypatch.setattr(taskhelper, "request_dir", lambda: str(tmp_path / "helper_req"))
+    # 실험 명령이 이 PC 의 실제 메인 DB(진단·기준점 측정 중인지)를 읽지 않게: 없는 경로로. 필요한 테스트는 경로를 직접 넘긴다
+    from netdiag.experimental import cause
+    _real_main_db_path = cause.main_db_path
+    monkeypatch.setattr(cause, "main_db_path",
+                        lambda explicit=None, default=None, common_dir=None:
+                        _real_main_db_path(explicit, default or str(tmp_path / "no_main.db"),
+                                           common_dir if common_dir is not None else str(tmp_path / "no_git")))

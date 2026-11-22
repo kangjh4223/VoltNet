@@ -113,6 +113,58 @@ def now():
     return time.time()
 
 
+def main_activity(db_path, now=None, fresh_sec=30):
+    """메인 기능이 지금 측정 중인지 (DB 읽기 전용). 반환: {kind, session_id, live, ext_target} 또는 None(DB·세션 없음).
+    live: 가장 최근 세션이 'running' 이고 마지막 ping(없으면 시작 시각)이 fresh_sec 안 (비정상 종료로 'running' 이 남은 세션은 빠짐).
+    ext_target: 그 세션의 외부 ping 대상 (도중에 바뀌면 바뀐 대상)."""
+    now = time.time() if now is None else now
+    if not db_path or not os.path.exists(db_path):
+        return None
+    try:
+        con = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True, timeout=2)
+    except sqlite3.Error:
+        return None
+    try:
+        row = con.execute("SELECT id, kind, status, ext_target, started_at FROM sessions "
+                          "ORDER BY started_at DESC LIMIT 1").fetchone()
+        if not row:
+            return None
+        last = con.execute("SELECT MAX(ts) FROM ping_results WHERE session_id = ?", (row[0],)).fetchone()[0]
+        ref = (last or row[4]) / 1000.0
+        return {"kind": row[1], "session_id": row[0], "ext_target": row[3] or "8.8.8.8",
+                "live": row[2] == "running" and now - ref <= fresh_sec}
+    except sqlite3.Error:
+        return None
+    finally:
+        con.close()
+
+
+def busy_reason(act, uses_internal):
+    """메인 기능과 겹쳐서 지금 실험 측정을 하면 안 되는 이유 (순수 함수, 2026-11-22). 없으면 None.
+    - 기준점 측정 중: 무엇이든 안 함 (우선순위·연결이 바뀌거나 ping 이 겹치면 기준점에 다른 값이 섞임, 설계 결정 4 취지)
+    - 진단 중 + 내장 어댑터로 재기(--probe-iface 없음, wifi-bench): 지금 Wi-Fi 를 끊고 다른 곳에 붙으니 진단이 흐트러짐
+    진단 중 + 외장으로 재기는 됨 (외부 ping 대상만 진단과 다르게, avoid_target)."""
+    if not act or not act.get("live"):
+        return None
+    if act.get("kind") == "baseline":
+        return "메인 기능이 기준점을 측정하는 중이에요. 기준점 측정이 끝난 뒤에 실행해 주세요 (기준점에 다른 값이 섞이지 않게)"
+    if uses_internal:
+        return ("메인 진단이 켜져 있어요. 진단을 멈춘 뒤에 실행하거나 --probe-iface 로 외장 어댑터를 써 주세요 "
+                "(지금 Wi-Fi 를 끊고 다른 곳에 붙어서 재기 때문에 진단이 흐트러져요)")
+    return None
+
+
+ALT_TARGETS = ("8.8.8.8", "1.1.1.1")
+
+
+def avoid_target(want, main_target):
+    """실험 측정의 외부 ping 대상을 메인 기능의 대상과 다르게 (순수 함수). 8.8.8.8 은 같은 공인 IP 에서 10ms 안에 겹쳐 온
+    ping 을 하나 버려서(2026-11-22 실측) 같은 대상을 치면 서로 손실이 늘어난다."""
+    if not main_target or want != main_target:
+        return want
+    return next(t for t in ALT_TARGETS if t != main_target) if main_target in ALT_TARGETS else ALT_TARGETS[0]
+
+
 def main_db_path(explicit=None, default=None, common_dir=None):
     """판정을 읽을 메인 진단 DB 경로. 순서: --db → 이 폴더의 data/netdiag.db (있으면) → git worktree 면 메인 체크아웃의
     data/netdiag.db (있으면) → 이 폴더 경로 그대로(없음). 실험 브랜치 작업 폴더(worktree)에는 data/ 가 없고 화면은 메인 폴더에서
