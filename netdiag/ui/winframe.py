@@ -64,13 +64,17 @@ class SquareWindows:
 
     @staticmethod
     def make(parent):
-        from PySide6.QtCore import QEvent, QObject
+        from PySide6.QtCore import QEvent, QObject, QTimer
 
         class _Filter(QObject):
             def eventFilter(self, obj, ev):
-                if ev.type() == QEvent.Show and obj.isWidgetType() and obj.isWindow()                         and not obj.property("_square"):
+                # Show 이벤트 순간에는 창이 아직 화면에 안 올라와서 DWM 이 설정을 무시함 (실제 대화상자에서 확인:
+                # 그 자리에서 부르면 둥근 모서리 그대로, 보인 뒤에 부르면 직각) -> 이벤트 처리가 끝난 직후에 적용.
+                # 다시 보일 때마다 적용 (드롭다운 목록처럼 숨겼다 다시 쓰는 창도)
+                if ev.type() == QEvent.Show and obj.isWidgetType() and obj.isWindow():
                     obj.setProperty("_square", True)
-                    square_corners(int(obj.winId()))
+                    hwnd = int(obj.winId())
+                    QTimer.singleShot(0, lambda h=hwnd: square_corners(h))
                 return False
 
         return _Filter(parent)
