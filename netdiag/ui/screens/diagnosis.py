@@ -60,8 +60,12 @@ class DiagnosisScreen(QWidget):
         self.banner.add_control(label("비교 기준", "muted"))
         self.combo = self.banner.add_control(QComboBox(), stretch=1)
         self.combo.setMinimumWidth(160)            # 왼쪽 칸 안에 한 줄로 들어가게 (남는 폭을 차지)
+        # 11-22: 긴 기준점 이름이 들어와도 최소 폭이 늘지 않게 (늘면 창 최소 폭보다 넓어져 오른쪽이 잘렸음). 넘치면 글자를 줄임
+        self.combo.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
+        self.combo.setMinimumContentsLength(12)
         self.combo.activated.connect(self._combo_changed)
         self.status = self.banner.add_control(label("", "mono"))
+        self.status.setMinimumWidth(self.status.fontMetrics().horizontalAdvance("● 진단 중 00:00:00") + 6)   # 시간이 흘러도 폭 그대로
         self.stop_btn = self.banner.add_control(button("진단 중지", "secondary"))
         self.stop_btn.clicked.connect(self.stopRequested)
         top.addWidget(self.banner)

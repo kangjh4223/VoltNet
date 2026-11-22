@@ -101,7 +101,21 @@ class MainWindow(QMainWindow):
 
         self.show_start()
         self._sync_state()
+        self._fit_min_width()
         self.ctl.request_network_info()
+
+    def _fit_min_width(self):
+        """창 최소 가로 = 그래프·카드가 잘리지 않는 가장 좁은 폭 (11-22: 더 줄이면 오른쪽이 잘리고 가로 스크롤이 생겼음).
+        화면마다 스크롤 내용의 최소 폭 중 가장 큰 것 + 왼쪽 바 + 세로 스크롤바."""
+        need = 0
+        for scr in (self.first, self.home, self.base_run, self.diag, self.idle):
+            area = getattr(scr, "area", None)
+            if area is not None:
+                need = max(need, area.widget().minimumSizeHint().width() + area.verticalScrollBar().sizeHint().width())
+            else:
+                need = max(need, scr.minimumSizeHint().width())
+        self.min_width = self.rail.width() + need + 2
+        self.setMinimumWidth(self.min_width)
 
     # ------------------------------------------------------------------ 화면 전환 (왼쪽 바)
     def _show(self, w):

@@ -639,3 +639,15 @@ def test_verdict_title_icon_without_box(app):
         seen.add(b.caption.styleSheet())
     assert len(seen) == 1 and theme.MUTED in seen.pop()
     b.close()
+
+
+def test_window_min_width_keeps_graphs_uncut(app):
+    """창 최소 가로 = 화면 내용이 잘리지 않는 폭 (11-22). 최소 폭으로 줄여도 진단 화면에 가로 스크롤이 없음."""
+    eng, ctl, win = _window(app)
+    d = win.diag
+    need = win.rail.width() + d.area.widget().minimumSizeHint().width() + d.area.verticalScrollBar().sizeHint().width()
+    assert win.minimumWidth() == win.min_width >= need
+    d.status.setText("● 진단 중 59:59")                          # 시간이 흘러도 최소 폭이 안 늘어남
+    d.combo.addItem("아주아주 긴 기준점 이름 (11/22 저녁 측정 · 자동)")
+    assert win.rail.width() + d.area.widget().minimumSizeHint().width() + d.area.verticalScrollBar().sizeHint().width() <= win.min_width
+    win.close()
