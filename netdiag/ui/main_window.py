@@ -22,6 +22,9 @@ LOCK_DIAGNOSIS = "기준점 측정 중에는 진단할 수 없습니다."
 SETTINGS_SOON = "설정은 준비 중입니다."
 
 
+COMPACT_OPEN_W = 780     # 처음 열 때 가로 (좁은 배치)
+
+
 class MainWindow(QMainWindow):
     def __init__(self, controller, sim_scenarios=None, settings=None):
         super().__init__()
@@ -103,12 +106,42 @@ class MainWindow(QMainWindow):
         self.show_start()
         self._sync_state()
         self._fit_min_width()
-        self._fit_screen(self.min_width)         # 처음 가로 = 최소 폭 (11-22, 사용자 결정), 높이는 화면의 92%
+        # 처음 가로 = 좁은 배치로 보기 좋은 폭 (11-22 사용자: 최소 폭 589px 는 너무 좁고 길쭉해 보임 -> 780px, 넓은 배치보다는 좁게).
+        # 높이는 화면의 92%. 최소 폭은 그대로라 더 줄일 수 있음
+        self._fit_screen(max(self.min_width, min(COMPACT_OPEN_W, self.wide_width - 1)))
         self.ctl.request_network_info()
 
+    COMPACT_SCREENS = ("diag", "home", "base_run")
+
+    def _set_compact(self, compact):
+        """좁은 창 / 넓은 창 배치 (11-22 사용자 결정: 가로를 줄이고 세로로, 측정 지표는 접어 두고 펴서 봄.
+        넓히면 예전 배치). 화면마다 set_compact."""
+        self.compact = bool(compact)
+        for name in self.COMPACT_SCREENS:
+            scr = getattr(self, name)
+            scr.set_compact(self.compact)
+            # 배치 방향만 바뀐 위젯은 레이아웃이 기억한 크기(최소 폭)를 그대로 써서 좁아지지 않았음 -> 크기를 다시 계산하게
+            for w in scr.findChildren(QWidget):
+                w.updateGeometry()
+
     def _fit_min_width(self):
-        """창 최소 가로 = 그래프·카드가 잘리지 않는 가장 좁은 폭 (11-22: 더 줄이면 오른쪽이 잘리고 가로 스크롤이 생겼음).
-        화면마다 스크롤 내용의 최소 폭 중 가장 큰 것 + 왼쪽 바 + 세로 스크롤바."""
+        """넓은 배치가 잘리지 않는 폭(wide_width)과 좁은 배치의 최소 폭(min_width)을 잰다. 창 최소 가로 = 좁은 배치.
+        창이 wide_width 이상이면 넓은 배치, 아니면 좁은 배치 (resizeEvent). 배치를 바꿔도 최소 폭이 그대로라 왔다 갔다 하지 않음."""
+        self._set_compact(False)
+        self.wide_width = self._need_width()
+        self._set_compact(True)
+        self.min_width = self._need_width()
+        self.setMinimumWidth(self.min_width)
+
+    def resizeEvent(self, e):
+        super().resizeEvent(e)
+        want = self.width() < getattr(self, "wide_width", 0)
+        if getattr(self, "compact", None) is not None and want != self.compact:
+            self._set_compact(want)
+
+    def _need_width(self):
+        """화면마다 스크롤 내용의 최소 폭 중 가장 큰 것 + 왼쪽 바 + 세로 스크롤바 (11-22: 더 줄이면 오른쪽이 잘리고
+        가로 스크롤이 생겼음)."""
         need = 0
         for scr in (self.first, self.home, self.base_run, self.diag, self.idle):
             area = getattr(scr, "area", None)
@@ -116,8 +149,7 @@ class MainWindow(QMainWindow):
                 need = max(need, area.widget().minimumSizeHint().width() + area.verticalScrollBar().sizeHint().width())
             else:
                 need = max(need, scr.minimumSizeHint().width())
-        self.min_width = self.rail.width() + need + 2
-        self.setMinimumWidth(self.min_width)
+        return self.rail.width() + need + 2
 
     # ------------------------------------------------------------------ 화면 전환 (왼쪽 바)
     def _show(self, w):

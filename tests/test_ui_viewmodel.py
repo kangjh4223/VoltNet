@@ -392,3 +392,15 @@ def test_value_color_replaces_badges():
     assert VM.value_color(("bad", "나쁨")) == theme.ORANGE and VM.value_color(("very_bad", "매우 나쁨")) == theme.RED
     assert VM.value_color(("usage", "많음")) == theme.ORANGE and VM.value_color(("usage", "매우 많음")) == theme.RED
     assert VM.value_color(("unknown", "모름")) == theme.FAINT
+
+
+def test_metrics_summary_for_collapsed_panel():
+    from netdiag.ui import viewmodel as VM
+    assert VM.metrics_summary({}, warm=True) == ("판정 중", False)
+    ok = {"gw_rtt_p90": {"level": "ok"}, "bg_mbps": {"level": "ok"}}
+    assert VM.metrics_summary(ok) == ("모든 지표 평소 범위 내", False)
+    bad = {"gw_rtt_p90": {"level": "very_bad"}, "ext_rtt_p90": {"level": "bad"}, "dns_med": {"level": "unknown"},
+           "bg_mbps": {"level": "bad"}}
+    text, problem = VM.metrics_summary(bad)
+    assert problem and text == "평소보다 나쁨 2개: 공유기 RTT, 외부 RTT · 내 기기 트래픽 많음"
+    assert VM.metrics_summary({"bg_mbps": {"level": "very_bad"}}) == ("내 기기 트래픽 많음", False)   # 사용량만 많음은 문제 아님

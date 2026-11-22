@@ -2,7 +2,7 @@
 import time
 
 from PySide6.QtCore import Qt, QTimer, Signal
-from PySide6.QtWidgets import QComboBox, QFrame, QHBoxLayout, QScrollArea, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QBoxLayout, QComboBox, QFrame, QHBoxLayout, QScrollArea, QVBoxLayout, QWidget
 
 from netdiag.analysis.rules import NORMAL, WARMUP
 from netdiag.config import measured_label
@@ -18,6 +18,7 @@ from netdiag.ui.widgets.timeline import Timeline
 from netdiag.ui.widgets.verdict_banner import VerdictBanner
 
 DEFAULT_ITEM = "일반 기준값 (정확도 낮음)"
+EXPLAIN_MIN_H = 224       # 넓은 창: 안내 카드 최소 높이 (explanation.py 와 같은 값, 옆 판정 기록이 3줄쯤 보이게)
 # 11-22: 그래프 숨기기 버튼 삭제 (사용자 결정) -> 그래프는 늘 보임. 예전에 저장한 'diagnosis/graphs_hidden' 은 안 읽음
 
 
@@ -74,7 +75,7 @@ class DiagnosisScreen(QWidget):
         brow_w = QWidget()
         brow_w.setObjectName("plainpanel")
         brow_w.setAttribute(Qt.WA_StyledBackground, True)
-        brow = QHBoxLayout(brow_w)
+        brow = self.brow = QHBoxLayout(brow_w)
         brow.setContentsMargins(8, 0, 8, 0)
         brow.setSpacing(0)
         self.explain = ExplanationPanel()
@@ -83,9 +84,10 @@ class DiagnosisScreen(QWidget):
         for w in (self.explain, self.timeline):
             w.setObjectName("plainpanel")        # 카드 테두리 없이 흰 면
         brow.addWidget(self.explain, 7)
-        sep = QVBoxLayout()
+        sep = self.sep_lay = QVBoxLayout()
         sep.setContentsMargins(0, 18, 0, 18)
-        sep.addWidget(vline())
+        self.sep = vline()
+        sep.addWidget(self.sep)
         brow.addLayout(sep)
         brow.addWidget(self.timeline, 3)
         top.addWidget(brow_w)
@@ -101,6 +103,19 @@ class DiagnosisScreen(QWidget):
 
         self.clock = QTimer(self)
         self.clock.timeout.connect(self._tick_clock)
+
+    def set_compact(self, compact):
+        """좁은 창 (11-22 사용자 결정): 판정 → 구간 → 안내 → 판정 기록 → 측정 지표(접힘)를 세로로.
+        넓은 창은 예전 배치 그대로 (판정 | 구간, 안내 | 판정 기록, 지표 늘 펼침)."""
+        self.banner.set_compact(compact)
+        self.brow.setDirection(QBoxLayout.TopToBottom if compact else QBoxLayout.LeftToRight)
+        self.sep.setVisible(not compact)
+        self.sep_lay.setContentsMargins(0, 0 if compact else 18, 0, 0 if compact else 18)   # 숨긴 세로선의 여백이 빈칸으로 남지 않게
+        self.brow.setStretch(0, 0 if compact else 7)     # 세로일 때 안내 칸이 늘어나 판정 기록과 벌어지지 않게
+        self.brow.setStretch(2, 0 if compact else 3)
+        self.timeline.set_compact(compact)
+        self.explain.setMinimumHeight(0 if compact else EXPLAIN_MIN_H)   # 옆 판정 기록에 맞추던 높이 (좁으면 필요 없음)
+        self.metrics.set_compact(compact)
 
     # ------------------------------------------------------------------ 시작
     def begin(self, info, overview, before=None):
@@ -218,6 +233,7 @@ class DiagnosisScreen(QWidget):
         for m, _ in GRAPHS:
             value, unit, badge, sub = VM.graph_header(m, r.stats if r else {}, r.status if r else {}, base, self.window_sec)
             self.graphs[m].set_header(value, ("unknown", "") if warm else badge, sub)
+        self.metrics.set_summary(*VM.metrics_summary(r.status if r else {}, warm))
         for c in VM.cards(r.stats if r else {}, r.status if r else {}, base, self.cfg, info.get("availability")):
             if warm:
                 c["badge"] = ("unknown", "")

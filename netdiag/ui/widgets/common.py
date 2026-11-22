@@ -25,7 +25,8 @@ def button(text, kind="primary"):
 
 
 def line_icon(kind, color, size=16):
-    """버튼·입력칸 안의 작은 아이콘 (글꼴 기호 대신 직접 그림): play(채운 ▶) / plus(+) / search(돋보기)."""
+    """버튼·입력칸 안의 작은 아이콘 (글꼴 기호 대신 직접 그림): play(채운 ▶) / plus(+) / search(돋보기) /
+    down·up(꺾쇠 ˅ ˄, 접기·펼치기)."""
     from PySide6.QtGui import QIcon, QPixmap
     icon = QIcon()
     for scale in (1, 2):                         # 고해상도 화면용 2배
@@ -46,6 +47,12 @@ def line_icon(kind, color, size=16):
         elif kind == "plus":
             p.drawLine(QPointF(s * 0.5, s * 0.18), QPointF(s * 0.5, s * 0.82))
             p.drawLine(QPointF(s * 0.18, s * 0.5), QPointF(s * 0.82, s * 0.5))
+        elif kind in ("down", "up"):             # 꺾쇠 (11-22: 측정 지표 펼치기/접기)
+            y0, y1 = (0.36, 0.64) if kind == "down" else (0.64, 0.36)
+            path = QPainterPath(QPointF(s * 0.22, s * y0))
+            path.lineTo(QPointF(s * 0.5, s * y1))
+            path.lineTo(QPointF(s * 0.78, s * y0))
+            p.drawPath(path)
         elif kind == "search":
             p.drawEllipse(QRectF(s * 0.14, s * 0.14, s * 0.52, s * 0.52))
             p.drawLine(QPointF(s * 0.58, s * 0.58), QPointF(s * 0.86, s * 0.86))

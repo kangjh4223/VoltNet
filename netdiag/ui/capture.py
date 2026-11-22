@@ -86,6 +86,12 @@ class CaptureFlow(QObject):
         self.saved.append(path)
         print("저장:", path)
 
+    def narrow(self, on):
+        """좁은 창 배치로 (11-22): 처음 열 때와 같은 폭(780) / 원래 캡처 크기로."""
+        from netdiag.ui.main_window import COMPACT_OPEN_W
+        self.win.resize(max(self.win.min_width, COMPACT_OPEN_W) if on else 1360, 750)
+        return self.sleep(0.6, "창 크기 바꿈")
+
     def verdict(self):
         r = self.win.diag.result
         return r.verdict if r else None
@@ -102,12 +108,18 @@ class CaptureFlow(QObject):
         yield "기준 측정 화면", (lambda: w.stack.currentWidget() is w.base_run), 30
         yield self.sleep(min(25, ctl.baseline_duration() * 0.4))
         self.shot("03_baseline_running", w.base_run)
+        yield self.narrow(True)
+        self.shot("03n_baseline_running_narrow", w.base_run)
+        yield self.narrow(False)
         yield "기준 측정 끝", (lambda: w._baseline_done), ctl.baseline_duration() + 60
         yield self.sleep(1)
         self.shot("04_baseline_done", w.base_run)
         w.base_run.home_btn.click()
         yield self.sleep(1.5)
         self.shot("05_home", w.home)
+        yield self.narrow(True)
+        self.shot("05n_home_narrow", w.home)
+        yield self.narrow(False)
         w.rail.btns["diag"].click()                  # 왼쪽 바 '진단': 진단 중이 아니면 대기 화면 (11-22)
         yield self.sleep(0.5)
         self.shot("05b_diagnosis_idle", w.idle)
@@ -124,6 +136,13 @@ class CaptureFlow(QObject):
         yield "혼잡 판정", (lambda: self.verdict() == "Wi-Fi 혼잡·간섭"), 150
         yield self.sleep(8)
         self.shot("08_diagnosis_congestion", w.diag)
+        yield self.narrow(True)                      # 좁은 창: 세로 배치, 측정 지표는 접힘 + 요약 한 줄
+        self.shot("08n_diagnosis_congestion_narrow", w.diag)
+        w.diag.metrics.set_expanded(True)            # 펼친 모습
+        yield self.sleep(0.6)
+        self.shot("08n2_diagnosis_congestion_narrow_open", w.diag)
+        w.diag.metrics.set_expanded(False)
+        yield self.narrow(False)
         ctl.set_sim_scenario("own_traffic")
         yield "내 트래픽 포화 판정", (lambda: self.verdict() == "내 트래픽 포화"), 150
         yield self.sleep(5)

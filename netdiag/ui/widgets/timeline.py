@@ -8,6 +8,7 @@ from netdiag.ui import theme
 from netdiag.ui.widgets.common import Card, label
 
 MAX_ROWS = 10
+COMPACT_H = 210           # 좁은 창에서 판정 기록 높이
 
 
 class Timeline(Card):
@@ -32,6 +33,16 @@ class Timeline(Card):
         # 세로 크기는 옆 안내 카드가 정함 (이 카드는 그 높이 안에서 스크롤)
         self.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Ignored)
         self.entries = []
+
+    def set_compact(self, compact):
+        """좁은 창 (11-22): 안내 아래에 놓여서 옆 카드에 맞출 높이가 없음 -> 기록 3줄쯤 보이는 고정 높이, 넘치면 스크롤."""
+        if compact:
+            self.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Fixed)
+            self.setFixedHeight(COMPACT_H)
+        else:
+            self.setMinimumHeight(0)
+            self.setMaximumHeight(16777215)
+            self.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Ignored)
 
     def add(self, title, sub="", problem=False, ts=None):
         self.entries.insert(0, (ts or time.time(), title, sub, problem))

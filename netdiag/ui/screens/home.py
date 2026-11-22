@@ -13,6 +13,7 @@ COLS = ("기준 이름", "측정 시각", "평소 공유기 / 외부 RTT", "Wi-F
 PAD = 32          # 패널 안쪽 여백
 MATCH_W = 620     # 진단 시작: 일치 안내 상자 너비 = '비교 기준' 줄 너비 (11-22: 둘 길이를 맞춤, 사용자 결정)
 CHOICE_W = MATCH_W
+COMPACT_HIDE = (2, 3)   # 좁은 창에서 빼는 표 칸 (평소 RTT, Wi-Fi)
 COL_MAX_W = 1200  # 홈 내용(진단 시작 + 저장된 기준점 표) 가운데 열 최대 너비 (11-22: 넓은 창에서도 가운데에 모이게)
 DIAG_TEXT = "  진단 시작"    # 아이콘과 글자 사이 띄움
 TONE = {"ok": (theme.GREEN_SOFT, theme.GREEN_LINE, theme.TEXT),        # 일치 안내 (바탕, 테두리, 글자)
@@ -121,18 +122,20 @@ class HomeScreen(QWidget):
         mrow.addWidget(self.match_sep)
         self.match = label("", wrap=True, rich=True)   # 상자 안은 왼쪽 정렬 (11-22), 길면 줄바꿈
         mrow.addWidget(self.match, 1)
-        self.match_box.setFixedWidth(MATCH_W)
+        self.match_box.setMaximumWidth(MATCH_W)   # 11-22 좁은 창: 고정 폭 대신 최대 폭 (좁으면 같이 줄어듦)
         left.addSpacing(4)
         self.match_row = _centered(self.match_box)
         left.addLayout(self.match_row)
         choice = QWidget()
-        choice.setFixedWidth(CHOICE_W)
+        choice.setMaximumWidth(CHOICE_W)
         crow = QHBoxLayout(choice)
         crow.setContentsMargins(0, 0, 0, 0)
         crow.setSpacing(14)
         crow.addWidget(label("비교 기준", "muted"))
         self.combo = QComboBox()                 # 자동으로 고른 기준이 기본, 바꿀 수 있음
-        self.combo.setMinimumWidth(260)
+        self.combo.setMinimumWidth(200)
+        self.combo.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)   # 긴 이름이 최소 폭을 늘리지 않게
+        self.combo.setMinimumContentsLength(14)
         self.combo.activated.connect(self._picked)
         crow.addWidget(self.combo, 1)
         left.addSpacing(4)
@@ -180,7 +183,8 @@ class HomeScreen(QWidget):
         self.search.setPlaceholderText("이름 검색")
         self.search.addAction(line_icon("search", theme.MUTED), QLineEdit.LeadingPosition)
         self.search.setClearButtonEnabled(True)
-        self.search.setFixedWidth(320)
+        self.search.setMinimumWidth(140)
+        self.search.setMaximumWidth(320)
         self.search.setStyleSheet(f"QLineEdit {{ background: {theme.CARD}; padding: 7px 10px; font-size: 13px; }}")
         self.search.textChanged.connect(self._searched)
         trow.addWidget(self.search)
@@ -210,7 +214,14 @@ class HomeScreen(QWidget):
         self.grid_box.installEventFilter(self.arrows)
         self.search.installEventFilter(self.arrows)  # 검색하다가 바로 ↑/↓ 로 골라도 됨
         self.busy, self.lock = False, None
+        self.compact = False
         self.set_busy(False)
+
+    def set_compact(self, compact):
+        """좁은 창 (11-22): 표에서 '평소 RTT'·'Wi-Fi' 칸을 빼고 이름·측정 시각만 (자세한 값은 넓히면 보임)."""
+        if bool(compact) != self.compact:
+            self.compact = bool(compact)
+            self._fill_table()
 
     def set_busy(self, busy):
         self.busy = busy
@@ -357,11 +368,14 @@ class HomeScreen(QWidget):
             if w:
                 w.hide()                         # 실제 삭제는 다음 이벤트 때라, 그 전에 화면에 남지 않게
                 w.deleteLater()
+        cols = [c for c in range(len(COLS)) if not (self.compact and c in COMPACT_HIDE)]
         for c, h in enumerate(COLS):
+            if c not in cols:
+                continue
             hl = label(h, "muted")
             hl.setStyleSheet(f"color: {theme.MUTED}; background: {theme.TABLE_HEAD}; padding: 9px 16px; "
                              f"border-top: 1px solid {theme.BORDER}; border-bottom: 1px solid {theme.BORDER};")
-            self.grid.addWidget(hl, 0, c)
+            self.grid.addWidget(hl, 0, cols.index(c))
         self.remove_btns = []
         self.star_btns = []
         chosen = self.combo.currentData()        # 지금 비교 기준 (줄을 누르거나 드롭다운에서 고른 것)
@@ -374,6 +388,9 @@ class HomeScreen(QWidget):
             cells = [self._name_cell(row, name, bg), label(row["measured"]), label(row["usual"]),
                      label(row["wifi"]), self._remove_cell(row, bg)]
             for c, w in enumerate(cells):
+                if c not in cols:
+                    w.deleteLater()
+                    continue
                 if 0 < c < 4:                    # 이름(별)·X 칸은 따로 (규칙이 버튼에 번지지 않게 선택자로)
                     w.setStyleSheet(w.styleSheet() + f"background: {bg}; padding: 11px 16px; "
                                     f"border-bottom: 1px solid {theme.BORDER};")
@@ -381,9 +398,9 @@ class HomeScreen(QWidget):
                 w.setCursor(Qt.PointingHandCursor)
                 w.setToolTip("" if c == 4 else "클릭하면 비교 기준으로 선택")
                 w.installEventFilter(self.row_click)
-                self.grid.addWidget(w, r, c)
-        for c in range(len(COLS)):
-            self.grid.setColumnStretch(c, (3, 3, 3, 2, 0)[c])
+                self.grid.addWidget(w, r, cols.index(c))
+        for i in range(len(COLS)):
+            self.grid.setColumnStretch(i, (3, 3, 3, 2, 0)[cols[i]] if i < len(cols) else 0)
         if not rows:
             self.grid.addWidget(label("검색 결과가 없습니다." if self.rows else "저장된 기준점이 없습니다.", "muted"), 1, 0)
         for r in range(self.grid.rowCount() + 1):

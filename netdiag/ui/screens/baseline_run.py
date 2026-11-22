@@ -87,6 +87,11 @@ class BaselineRunScreen(QWidget):
         col.addWidget(self.metrics)
         col.addStretch(1)
 
+    def set_compact(self, compact):
+        """좁은 창: 측정 지표를 세로로 세우고 접어 둠 (요약 줄 = 측정 중). 넓은 창은 예전 그대로."""
+        self.metrics.set_compact(compact)
+        self.metrics.set_summary("기준점 측정 중 · 펼치면 실시간 값을 볼 수 있습니다")
+
     def start(self, name, duration, net_line=""):
         self.duration = duration
         self.series.clear()
