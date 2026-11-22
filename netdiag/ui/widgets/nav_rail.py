@@ -179,9 +179,10 @@ class NavRail(QFrame):
         sep.setStyleSheet(f"background: {theme.BORDER}; border: none;")
         lay.addWidget(sep, 0, Qt.AlignHCenter)
         lay.addSpacing(6)
-        self.settings = NavButton("gear", checkable=False)
+        self.settings = NavButton("gear")          # 11-22: 설정 화면이 생겨서 고른 칸 표시도 (예전엔 '준비 중' 알림만)
         self.settings.setToolTip("설정")
         self.settings.clicked.connect(self.settingsClicked)
+        self.group.addButton(self.settings)
         lay.addWidget(self.settings, 0, Qt.AlignHCenter)
 
     def current(self):
@@ -191,6 +192,8 @@ class NavRail(QFrame):
         """화면이 바뀔 때 고른 칸 표시만 (selected 신호는 안 냄)."""
         if key in self.btns:
             self.btns[key].setChecked(True)
+        elif key == "settings":
+            self.settings.setChecked(True)
 
     def set_running(self, key):
         """진행 중인 측정이 있는 칸에 점 (None = 없음)."""

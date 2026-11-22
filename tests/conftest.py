@@ -1,6 +1,10 @@
 """모든 테스트 공통: 실험 기능이 사용자 PC 에 남기는 파일(%LOCALAPPDATA%\\netdiag\\...)을 테스트 임시 폴더로 돌린다.
 (네트워크 기억 experimental_networks.json, 못 되돌린 설정 experimental_pending.json)"""
+import os
+
 import pytest
+
+os.environ.setdefault("NETDIAG_NO_PREFS", "1")     # 테스트는 이 PC 의 화면 설정(어두운 테마 등)을 안 읽음
 
 
 @pytest.fixture(autouse=True)

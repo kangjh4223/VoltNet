@@ -134,6 +134,9 @@ class CaptureFlow(QObject):
             yield "탐색 측정", (lambda: w.scan.measured is not None and not self.ctl.engine.wifi_busy), 30
             yield self.sleep(0.5)
             self.shot("05d_scan_measured_narrow", w.scan)
+            w.rail.settings.click()                  # 설정 (11-22 밤)
+            yield "설정 외장 확인", (lambda: not w.settings_scr.adapter_row.desc.text().startswith("확인하는 중")), 20
+            self.shot("05e_settings_narrow", w.settings_scr)
             yield self.narrow(False)
         w.rail.btns["home"].click()
         yield self.sleep(0.5)

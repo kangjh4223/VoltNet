@@ -1,5 +1,5 @@
 """공통 위젯: 카드, 상단 헤더, 배지, 버튼, 잠깐 뜨는 알림."""
-from PySide6.QtCore import QPointF, QPropertyAnimation, QRectF, Qt, QTimer
+from PySide6.QtCore import QPointF, QPropertyAnimation, QRectF, QSize, Qt, QTimer
 from PySide6.QtGui import QColor, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import (QAbstractButton, QFrame, QGraphicsOpacityEffect, QHBoxLayout, QLabel, QPushButton,
                                QToolTip,
@@ -524,3 +524,34 @@ class Toast(QLabel):
         self._anim.setEndValue(0.0)
         self._anim.finished.connect(self.hide)
         self._anim.start()
+
+
+class ToggleSwitch(QAbstractButton):
+    """켜기/끄기 스위치 (설정 화면, 11-22). 직접 그림: 켜짐 = 남색 바탕 + 오른쪽 동그라미, 꺼짐 = 회색 + 왼쪽."""
+
+    def __init__(self, checked=False):
+        super().__init__()
+        self.setCheckable(True)
+        self.setChecked(checked)
+        self.setCursor(Qt.PointingHandCursor)
+        self.setFixedSize(42, 24)
+
+    def sizeHint(self):
+        return QSize(42, 24)
+
+    def paintEvent(self, e):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        on, en = self.isChecked(), self.isEnabled()
+        track = theme.ACCENT if on else theme.LINE
+        if not en:
+            track = theme.DISABLED
+        p.setPen(Qt.NoPen)
+        p.setBrush(QColor(track))
+        r = QRectF(0, 0, self.width(), self.height())
+        p.drawRoundedRect(r, r.height() / 2, r.height() / 2)
+        d = r.height() - 6
+        x = r.width() - d - 3 if on else 3
+        p.setBrush(QColor(theme.ON_ACCENT if en else theme.CARD))
+        p.drawEllipse(QRectF(x, 3, d, d))
+        p.end()

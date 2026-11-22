@@ -96,3 +96,67 @@ def test_current_row_uses_connected_bssid():
                                  {"bssid": "aa:bb", "rssi_dbm": -30, "band": "5"}]}]}
     r = SV.table(scan)[0]
     assert r["band"] == "5GHz" and r["dbm"] == -30
+
+
+def _scan_window(svc):
+    from netdiag.config import load_config
+    from netdiag.engine import Engine
+    from netdiag.probes.sim import SimProbeSet
+    from netdiag.storage.db import Storage
+    from netdiag.ui.app import build, make_app
+    app = make_app()
+    cfg = {**load_config(), "llm": {"provider": "none"}}
+    eng = Engine(Storage(":memory:"), cfg, lambda: SimProbeSet("normal", seed=1), wifi=svc)
+    ctl, win = build(eng, cfg, sim=True, baseline_sec=30)
+    win.show()
+    return app, eng, win
+
+
+def test_settings_adapter_and_toggles():
+    svc = SimWifiService(delay=0.01, external="Wi-Fi 2")
+    app, eng, win = _scan_window(svc)
+    win.rail.settings.click()
+    s = win.settings_scr
+    assert win.stack.currentWidget() is s
+    assert _pump(app, 3, lambda: s.adapter is not None)
+    assert "인식됨 · Wi-Fi 2" in s.adapter_row.desc.text() and s.dual.isEnabled()
+    assert s.helper_btn.text() == "설정" and "설정 안 됨" in s.helper_row.desc.text()
+    s.helper_btn.click()                                             # UAC 없이 사용 설정 (시뮬레이션)
+    assert _pump(app, 3, lambda: s.helper_btn.text() == "해제")
+    svc.external = None                                              # 외장을 뽑고 다시 확인 -> 예비 자동 전환 못 켬
+    s.refresh.click()
+    assert _pump(app, 3, lambda: "인식되지 않음" in s.adapter_row.desc.text())
+    assert not s.dual.isEnabled()
+    s.bg.click()
+    assert win.prefs.get("run/background") is False
+    win._closing = True
+    win.close()
+
+
+def test_auto_switch_after_measure():
+    svc = SimWifiService(delay=0.01, external="Wi-Fi 2")
+    app, eng, win = _scan_window(svc)
+    win.prefs.set("switch/auto_after_measure", True)
+    win.rail.btns["scan"].click()
+    assert _pump(app, 5, lambda: win.scan.scan is not None and eng.wifi_busy is None)
+    win._ask = lambda *a, **k: pytest.fail("측정 후 바로 갈아타기는 묻지 않아야 함")
+    win.scan.measure_btn.click()
+    assert _pump(app, 8, lambda: svc.current == "SIM_WiFi_5G" and eng.wifi_busy is None)
+    win._closing = True
+    win.close()
+
+
+def test_one_click_measures_then_switches():
+    svc = SimWifiService(delay=0.01, external="Wi-Fi 2")
+    app, eng, win = _scan_window(svc)
+    win._ask = lambda *a, **k: pytest.fail("원클릭은 묻지 않아야 함")
+    win.prefs.set("switch/one_click", True)
+    win._pref_changed("switch/one_click", True)
+    assert win.diag.one_click
+    win.rail.btns["scan"].click()
+    assert _pump(app, 5, lambda: win.scan.scan is not None and eng.wifi_busy is None)
+    win._one_click()
+    assert win.stack.currentWidget() is win.scan
+    assert _pump(app, 8, lambda: svc.current == "SIM_WiFi_5G" and eng.wifi_busy is None)
+    win._closing = True
+    win.close()

@@ -14,13 +14,14 @@ from netdiag.ui.screens.diagnosis import DiagnosisScreen
 from netdiag.ui.screens.diagnosis_idle import DiagnosisIdleScreen
 from netdiag.ui.screens.first_run import FirstRunScreen
 from netdiag.ui.screens.home import HomeScreen
+from netdiag.ui.prefs import Prefs
 from netdiag.ui.screens.scan import ScanScreen
+from netdiag.ui.screens.settings import SettingsScreen
 from netdiag.ui.widgets.common import Header, Toast
 from netdiag.ui.widgets.nav_rail import NavRail
 
 LOCK_BASELINE = "진단 중에는 기준점을 측정할 수 없습니다. 진단을 먼저 중지하세요."
 LOCK_DIAGNOSIS = "기준점 측정 중에는 진단할 수 없습니다."
-SETTINGS_SOON = "설정은 준비 중입니다."
 
 
 COMPACT_OPEN_W = 780     # 처음 열 때 가로 (좁은 배치)
@@ -53,12 +54,19 @@ class MainWindow(QMainWindow):
         self.stack = QStackedWidget()
         # '탐색' (실험 기능: Wi-Fi 탐색·측정·갈아타기) 은 Engine 에 창구가 있을 때만 (11-22)
         self.scan = ScanScreen() if getattr(self.engine, "wifi", None) is not None else None
-        self.screens = [w for w in (self.first, self.home, self.base_run, self.diag, self.idle, self.scan) if w]
+        self.prefs = Prefs(settings)                 # 설정 탭 값 (11-22). settings=None(테스트·캡처)이면 메모리에만
+        self.settings_scr = SettingsScreen(self.prefs, wifi=self.scan is not None)
+        self.diag.one_click = bool(self.scan) and self.prefs.get("switch/one_click")
+        self._auto_once = False                      # 이번 측정 뒤엔 확인 없이 갈아타기 (원클릭)
+        self._pending_switch = None
+        self.screens = [w for w in (self.first, self.home, self.base_run, self.diag, self.idle, self.scan,
+                                    self.settings_scr) if w]
         for w in self.screens:
             self.stack.addWidget(w)
         self.tab_of = {self.first: "base", self.base_run: "base", self.home: "home", self.diag: "diag", self.idle: "diag"}
         if self.scan:
             self.tab_of[self.scan] = "scan"
+        self.tab_of[self.settings_scr] = "settings"
         self._rescan = False
         self.header = Header("Wi-Fi 확인 중…")   # 창 전체에 하나 (11-22: 화면마다 있던 것을 합침)
         self.rail = NavRail(scan=self.scan is not None)
@@ -82,7 +90,10 @@ class MainWindow(QMainWindow):
 
         # 왼쪽 바
         self.rail.selected.connect(self.go)
-        self.rail.settingsClicked.connect(lambda: self.toast.show_text(SETTINGS_SOON))
+        self.rail.settingsClicked.connect(self._open_settings)
+        self.settings_scr.prefChanged.connect(self._pref_changed)
+        self.settings_scr.adapterRefresh.connect(self._check_adapter)
+        self.settings_scr.helperAction.connect(self._helper_action)
 
         # 화면 -> 명령
         self.first.startBaseline.connect(lambda name: self.ctl.start_baseline(name))
@@ -101,6 +112,7 @@ class MainWindow(QMainWindow):
         self.diag.recheckRequested.connect(self._recheck)
         self.diag.baselineChangeRequested.connect(self._change_baseline)
         self.diag.simScenario.connect(self.ctl.set_sim_scenario)
+        self.diag.oneClickRequested.connect(self._one_click)
         if self.scan:
             self.scan.refreshRequested.connect(self._wifi_scan)
             self.scan.measureRequested.connect(self._wifi_measure)
@@ -303,12 +315,50 @@ class MainWindow(QMainWindow):
                 self.base_run.on_done(False, "기준점 측정이 중단되었습니다. 기존 기준점은 유지됩니다.")
             self._sync_state()
 
+    # ------------------------------------------------------------------ 설정 (11-22)
+    def _open_settings(self):
+        self._show(self.settings_scr)
+        self._check_adapter()
+
+    def _check_adapter(self):
+        if self.scan and self.engine.request_wifi_adapter():
+            self.settings_scr.set_adapter(None, None, checking=True)
+
+    def _pref_changed(self, key, value):
+        if key == "ui/theme":
+            self.toast.show_text("다시 시작하면 적용됩니다.")
+        elif key == "switch/one_click":
+            self.diag.one_click = bool(value) and self.scan is not None
+            self.diag._render(self.diag.result)
+
+    def _helper_action(self, action):
+        guid = (self.settings_scr.adapter or {}).get("guid")
+        if action == "install" and not guid:
+            return
+        if self.engine.request_wifi_helper(action, guid):
+            self.settings_scr.set_helper_busy(True)
+            self.toast.show_text("관리자 권한 확인 창에서 '예'를 누르십시오.")
+
     # ------------------------------------------------------------------ 탐색 (실험 기능)
     def _wifi_scan(self):
         if self.engine.request_wifi_scan():
             self.scan.set_busy("scan")
 
-    def _wifi_measure(self):
+    def _one_click(self):
+        """원클릭 갈아타기 (설정에서 켰을 때 진단 화면 버튼): 측정 → 더 나은 곳이 있으면 확인 없이 갈아타기.
+        외장이 없으면 진단을 멈춘 뒤 지금 어댑터로 잰다 (진단 중에는 지금 Wi-Fi 를 끊을 수 없음)."""
+        from netdiag.engine import DIAGNOSIS as _D
+        if not self.scan:
+            return
+        self._auto_once = True
+        self._show(self.scan)
+        if self.engine.wifi_external() is None and self.engine.state == _D:
+            self.toast.show_text("진단을 멈추고 측정합니다.")
+            self.ctl.stop(then=lambda: self._wifi_measure(confirm=False))
+            return
+        self._wifi_measure(confirm=False)
+
+    def _wifi_measure(self, confirm=True):
         from netdiag.engine import BASELINE as _B, DIAGNOSIS as _D
         if self.engine.state == _B:
             self.toast.show_text("기준점 측정 중에는 측정할 수 없습니다.", "warn")
@@ -318,7 +368,7 @@ class MainWindow(QMainWindow):
             if self.engine.state == _D:
                 self.toast.show_text("진단 중에는 외장 어댑터 없이 측정할 수 없습니다. 진단을 멈춘 뒤 측정하십시오.", "warn")
                 return
-            if not self._ask("빠른 측정", "후보 Wi-Fi 에 잠깐씩 연결해 잽니다. 측정하는 동안 인터넷이 잠깐씩 끊깁니다.\n"
+            if confirm and not self._ask("빠른 측정", "후보 Wi-Fi 에 잠깐씩 연결해 잽니다. 측정하는 동안 인터넷이 잠깐씩 끊깁니다.\n"
                              "측정하시겠습니까?", yes="측정"):
                 return
         self.scan.clear_measured()
@@ -348,6 +398,11 @@ class MainWindow(QMainWindow):
                 self.scan.show_error(d["error"])
             else:
                 self.scan.set_measured(d["data"])
+                auto = self._auto_once or self.prefs.get("switch/auto_after_measure")
+                dec = d["data"].get("decision") or {}
+                if auto and dec.get("switch") and dec.get("best"):
+                    self._pending_switch = dec["best"]      # 측정 작업이 끝나면(wifi_idle) 바로 갈아타기
+            self._auto_once = False
         elif t == "wifi_switched":
             data = d.get("data") or {}
             if d.get("error") or not data.get("ok"):
@@ -357,8 +412,20 @@ class MainWindow(QMainWindow):
                 self.scan.clear_measured()
                 self._rescan = True               # 끝나면(wifi_idle) 목록을 새로
                 self.ctl.request_network_info()
+        elif t == "wifi_adapter":
+            self.settings_scr.set_adapter(d.get("adapter"), d.get("helper"), error=d.get("error"))
+        elif t == "wifi_helper":
+            data = d.get("data") or {}
+            ok = not d.get("error") and data.get("ok")
+            self.toast.show_text("완료했습니다." if ok else f"하지 못했습니다: {d.get('error') or data.get('why')}",
+                                 "info" if ok else "warn")
+            self._check_adapter()
         elif t == "wifi_idle":
             self.scan.set_busy(None)
+            best, self._pending_switch = self._pending_switch, None
+            if best and self.engine.request_wifi_switch(best):
+                self.scan.set_busy("switch")
+                return
             if self._rescan:
                 self._rescan = False
                 self._wifi_scan()
@@ -501,7 +568,8 @@ class MainWindow(QMainWindow):
     def closeEvent(self, event):
         """측정 중이면 확인 → engine.stop() → stopped 이벤트까지 기다린 뒤 닫는다 (세션이 running 으로 남지 않게).
         알림 영역 아이콘이 있으면 측정 중 X 는 묻지 않고 창만 숨긴다 (측정 계속). 끝내기는 아이콘 메뉴 '완전히 종료'."""
-        if self.tray and self.ctl.measuring and not self.quit_requested and not self._closing:
+        if self.tray and self.prefs.get("run/background") and self.ctl.measuring and not self.quit_requested \
+                and not self._closing:
             event.ignore()
             self.tray.hide_window()
             return

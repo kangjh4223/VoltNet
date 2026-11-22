@@ -38,6 +38,40 @@ RED = "#D0342C"           # 11-22 (사용자 결정): 지표 숫자 '매우 나�
 SELECT_SOFT = "#EEF1F7"   # 표에서 비교 기준으로 고른 줄 (옅은 남색. '현재 위치' 줄은 BLUE_SOFT 그대로)
 DARK = ACCENT             # 예전 이름 (밝은 테마에서 '검정 버튼'이던 자리)
 
+# 11-22 밤 (사용자 결정): 설정에서 밝게/어둡게. 색 이름·역할은 같고 값만 다름 (파랑 = 정상, 주황 = 문제, 남색 계열 = 프로그램).
+# 어두운 값은 11-21 의 짙은 회색 테마를 바탕으로 지금 색 이름에 맞춤 (어두운 바탕에서 읽히게 파랑·주황·남색은 밝게).
+# 시작할 때 한 번 정해짐 (QSettings 'ui/theme') -> 바꾸면 다시 시작해야 적용
+DARK_PALETTE = {
+    "BG": "#111214", "CARD": "#1A1B1F", "BORDER": "#2A2C31", "LINE": "#3A3D44", "TEXT": "#E6E7EA", "MUTED": "#A3A7AE",
+    "FAINT": "#757A82", "BLUE": "#4FB3E8", "BLUE_SOFT": "#16303F", "BLUE_LINE": "#2C5E7A", "ORANGE": "#FF9B5E",
+    "ORANGE_SOFT": "#3A2516", "ORANGE_LINE": "#8A5530", "GREY_SOFT": "#23252A", "BAND": "#283541",
+    "ACCENT": "#4A78C2", "ACCENT_HOVER": "#5A88D2", "ON_ACCENT": "#FFFFFF", "DISABLED": "#2C2E33",
+    "GREEN": "#4CC46E", "GREEN_SOFT": "#16301E", "GREEN_LINE": "#2F7A45", "TABLE_HEAD": "#202227",
+    "RED": "#FF5A50", "SELECT_SOFT": "#1F2638",
+}
+THEMES = ("light", "dark")
+
+
+def _pref_mode():
+    """NETDIAG_THEME 환경 변수 > 저장된 설정 > 밝게. 테스트·캡처(NETDIAG_NO_PREFS)는 늘 밝게 (같은 화면)."""
+    env = os.environ.get("NETDIAG_THEME")
+    if env in THEMES:
+        return env
+    if os.environ.get("NETDIAG_NO_PREFS"):
+        return "light"
+    try:
+        from PySide6.QtCore import QSettings
+        v = QSettings("netdiag", "netdiag-ui").value("ui/theme", "light")
+        return v if v in THEMES else "light"
+    except Exception:
+        return "light"
+
+
+MODE = _pref_mode()
+if MODE == "dark":
+    globals().update(DARK_PALETTE)
+    DARK = ACCENT
+
 FONT_CANDIDATES = ("Pretendard", "Pretendard Variable", "Malgun Gothic", "Apple SD Gothic Neo", "Noto Sans KR")
 MONO_CANDIDATES = ("Cascadia Mono", "Consolas", "D2Coding", "Menlo", "monospace")
 

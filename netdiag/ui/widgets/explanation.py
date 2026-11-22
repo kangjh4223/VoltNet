@@ -13,6 +13,7 @@ from netdiag.ui.widgets.common import Card, button, label
 
 class ExplanationPanel(Card):
     recheck = Signal()
+    oneClick = Signal()                  # 원클릭 갈아타기 (설정에서 켰을 때만, 11-22)
 
     def __init__(self):
         super().__init__(margins=(24, 18, 24, 18), spacing=10)
@@ -37,6 +38,10 @@ class ExplanationPanel(Card):
         self.btn_recheck.clicked.connect(self.recheck)
         self.btn_recheck.hide()
         row.addWidget(self.btn_recheck)
+        self.btn_one = button("더 나은 Wi-Fi 로 갈아타기", "secondary")
+        self.btn_one.clicked.connect(self.oneClick)
+        self.btn_one.hide()
+        row.addWidget(self.btn_one)
         row.addStretch(1)
         self.lay.addLayout(row)
 

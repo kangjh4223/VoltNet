@@ -76,6 +76,42 @@ class WifiService:
         ext = next((n for n in names if n != main), None)
         return main, ext
 
+    def adapter_info(self):
+        """외장 어댑터 인식 상태 (설정 화면): {name, description, state, ssid, guid} 또는 None(없음)."""
+        from netdiag.experimental import probe_live as pl
+        from netdiag.experimental.wlanapi import Wlan
+        with Wlan() as w:
+            its = w.interfaces()
+        named = [(pl.alias_of_guid(it["guid_str"]), it) for it in its]
+        names = [n for n, _ in named if n]
+        route = pl.default_route()
+        main = route if route in names else ("Wi-Fi" if "Wi-Fi" in names else (names[0] if names else None))
+        for n, it in named:
+            if n and n != main:
+                st = pl.wifi_state(n)
+                return {"name": n, "description": it["description"], "state": it["state"],
+                        "ssid": st.get("ssid") if st.get("connected") else None, "guid": it["guid_str"]}
+        return None
+
+    def helper_status(self, guid=None):
+        """UAC 없이 쓰기(작업 스케줄러 도우미) 상태: {installed, current, allowed}."""
+        from netdiag.experimental import taskhelper
+        from netdiag.experimental.pending import norm_guid
+        st = taskhelper.status()
+        return {"installed": bool(st["registered"] and st["files"]), "current": bool(st["script_current"]),
+                "allowed": bool(guid) and norm_guid(guid) in st["guids"]}
+
+    def helper_install(self, guid):
+        """설치 (UAC 1번). 이미 허용된 어댑터는 그대로 두고 이 어댑터를 더함. 반환 {ok, why}."""
+        from netdiag.experimental import taskhelper
+        ok, why = taskhelper.install(sorted(set(taskhelper.status()["guids"]) | {guid}))
+        return {"ok": ok, "why": why}
+
+    def helper_remove(self):
+        from netdiag.experimental import taskhelper
+        ok, why = taskhelper.remove()
+        return {"ok": ok, "why": why}
+
     # ------------------------------------------------------------------ 스캔
     def scan(self):
         """주변 네트워크. 반환 {iface, external, current(지금 연결 상태), rows(cli 의 후보 행, 연결 전 점수 순)}."""
@@ -178,10 +214,27 @@ class SimWifiService:
     SCORES = {"SIM_WiFi": 70.5, "SIM_WiFi_5G": 88.9, "SIM_Hotspot": 72.8}
 
     def __init__(self, delay=0.3, external=None):
-        self.delay, self.external, self.current = delay, external, "SIM_WiFi"
+        self.delay, self.external, self.current, self.helper = delay, external, "SIM_WiFi", False
 
     def adapters(self):
         return "Wi-Fi", self.external
+
+    def adapter_info(self):
+        return ({"name": self.external, "description": "SIM USB Wi-Fi", "state": "connected", "ssid": None,
+                 "guid": "00000000-0000-0000-0000-000000000002"} if self.external else None)
+
+    def helper_status(self, guid=None):
+        return {"installed": self.helper, "current": self.helper, "allowed": self.helper and bool(guid)}
+
+    def helper_install(self, guid):
+        time.sleep(self.delay)
+        self.helper = True
+        return {"ok": True, "why": ""}
+
+    def helper_remove(self):
+        time.sleep(self.delay)
+        self.helper = False
+        return {"ok": True, "why": ""}
 
     def _rows(self):
         return [dict(r, connected=r["ssid"] == self.current) for r in self.ROWS]

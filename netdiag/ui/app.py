@@ -21,7 +21,7 @@ def make_app():
         except (AttributeError, OSError):
             pass
     try:                                    # Windows 제목 표시줄·기본 대화상자도 어두운 색으로 (Qt 6.8+)
-        app.styleHints().setColorScheme(Qt.ColorScheme.Light)
+        app.styleHints().setColorScheme(Qt.ColorScheme.Dark if theme.MODE == "dark" else Qt.ColorScheme.Light)
     except AttributeError:
         pass
     font, mono = theme.pick_font(), theme.pick_font(theme.MONO_CANDIDATES)

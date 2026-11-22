@@ -507,8 +507,7 @@ def _with_baselines(names):
 
 
 def test_nav_rail_tabs_and_settings_icon(app):
-    """왼쪽 바 (11-22): 홈 / 진단(대기 화면) / 기준점(이름 입력) + 맨 아래 설정 아이콘(아직 '준비 중' 알림만)."""
-    from netdiag.ui.main_window import SETTINGS_SOON
+    """왼쪽 바 (11-22): 홈 / 진단(대기 화면) / 기준점(이름 입력) + 맨 아래 설정 (11-22 밤: 설정 화면)."""
     eng, ctl, win = _window(app, _with_baselines(["집", "카페"]))
     assert win.stack.currentWidget() is win.home and win.rail.current() == "home"
     win.rail.btns["diag"].click()
@@ -520,8 +519,9 @@ def test_nav_rail_tabs_and_settings_icon(app):
     win.rail.btns["home"].click()
     assert win.stack.currentWidget() is win.home
     win.rail.settings.click()
-    assert win.toast.text() == SETTINGS_SOON and not win.rail.settings.isCheckable()
-    assert win.rail.current() == "home"                                   # 설정은 탭이 아님
+    assert win.stack.currentWidget() is win.settings_scr and win.rail.settings.isChecked()
+    assert win.rail.current() is None                                     # 위 칸들은 모두 꺼짐
+    assert not hasattr(win.settings_scr, "dual")                          # 실험 창구가 없으면 외장·갈아타기 범주 없음
     win.close()
 
 

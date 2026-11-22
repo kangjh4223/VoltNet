@@ -278,6 +278,28 @@ class Engine:
         except Exception:
             return None
 
+    def request_wifi_adapter(self):
+        """외장 어댑터 인식 상태 + UAC 없이 쓰기 상태를 wifi_adapter 이벤트로 (설정 화면, 백그라운드. 측정 중이어도 됨)."""
+        if self.wifi is None:
+            return False
+
+        def run():
+            try:
+                ad = self.wifi.adapter_info()
+                helper = self.wifi.helper_status(ad["guid"] if ad else None)
+                self._emit("wifi_adapter", adapter=ad, helper=helper, error=None)
+            except Exception as e:
+                self._emit("wifi_adapter", adapter=None, helper=None, error=str(e) or repr(e))
+
+        threading.Thread(target=run, daemon=True, name="wifi-adapter").start()
+        return True
+
+    def request_wifi_helper(self, action, guid=None):
+        """UAC 없이 쓰기 설치('install', guid 필요) / 제거('remove'). 결과는 wifi_helper 이벤트 (UAC 창이 한 번 뜸)."""
+        if action == "install":
+            return self._wifi_job("helper", lambda _p: self.wifi.helper_install(guid), "wifi_helper")
+        return self._wifi_job("helper", lambda _p: self.wifi.helper_remove(), "wifi_helper")
+
     def request_wifi_scan(self):
         return self._wifi_job("scan", lambda _p: self.wifi.scan(), "wifi_scan")
 
