@@ -28,7 +28,6 @@ def test_table_orders_and_marks():
 def test_signal_and_method_lines():
     assert SV.signal_text(-40) == "강함" and SV.signal_text(-60) == "보통" and SV.signal_text(-80) == "약함"
     assert SV.signal_text(None) == "-"
-    assert "끊기지 않음" in SV.method_line({"external": "Wi-Fi 2"}) and "끊김" in SV.method_line({"external": None})
 
 
 pytest.importorskip("PySide6")

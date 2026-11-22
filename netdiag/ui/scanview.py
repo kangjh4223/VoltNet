@@ -74,14 +74,6 @@ def current_line(scan):
     return " · ".join(parts)
 
 
-def method_line(scan):
-    """측정 방법 안내 한 줄 (외장 어댑터가 있으면 끊김 없음)."""
-    ext = (scan or {}).get("external")
-    if ext:
-        return f"외장 어댑터({ext})로 측정 · 지금 연결은 끊기지 않음"
-    return "지금 어댑터로 측정 · 측정하는 동안 인터넷이 잠깐씩 끊김"
-
-
 def decision_line(measured):
     """측정 뒤 판단 한 줄 + 갈아탈 대상 (없으면 None)."""
     if not measured:

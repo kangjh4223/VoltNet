@@ -313,7 +313,7 @@ class MainWindow(QMainWindow):
         if self.engine.state == _B:
             self.toast.show_text("기준점 측정 중에는 측정할 수 없습니다.", "warn")
             return
-        ext = (self.scan.scan or {}).get("external")
+        ext = self.engine.wifi_external()            # 누를 때 확인 (스캔 뒤 외장을 뽑거나 꽂았을 수 있음)
         if not ext:
             if self.engine.state == _D:
                 self.toast.show_text("진단 중에는 외장 어댑터 없이 측정할 수 없습니다. 진단을 멈춘 뒤 측정하십시오.", "warn")
@@ -328,7 +328,7 @@ class MainWindow(QMainWindow):
     def _wifi_switch(self, best):
         if not best:
             return
-        ext = (self.scan.scan or {}).get("external")
+        ext = self.engine.wifi_external()            # 누를 때 확인 (스캔 뒤 외장을 뽑거나 꽂았을 수 있음)
         text = f"{best['ssid']}(으)로 갈아타시겠습니까?" + ("" if ext else "\n갈아타는 동안 인터넷이 몇 초 끊길 수 있습니다.")
         if not self._ask("갈아타기", text, yes="갈아타기"):
             return

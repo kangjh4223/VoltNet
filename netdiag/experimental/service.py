@@ -180,6 +180,9 @@ class SimWifiService:
     def __init__(self, delay=0.3, external=None):
         self.delay, self.external, self.current = delay, external, "SIM_WiFi"
 
+    def adapters(self):
+        return "Wi-Fi", self.external
+
     def _rows(self):
         return [dict(r, connected=r["ssid"] == self.current) for r in self.ROWS]
 

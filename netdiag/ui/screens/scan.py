@@ -55,8 +55,6 @@ class ScanScreen(QWidget):
         self.current = label("", wrap=True)
         self.current.setStyleSheet("font-size: 14px; font-weight: 700;")
         col.addWidget(self.current)
-        self.method = label("", "muted", wrap=True)
-        col.addWidget(self.method)
         col.addSpacing(6)
 
         self.grid_box = QWidget()
@@ -130,7 +128,6 @@ class ScanScreen(QWidget):
     # ------------------------------------------------------------------ 그리기
     def render(self):
         self.current.setText(f"지금 연결: {SV.current_line(self.scan)}" if self.scan else "")
-        self.method.setText(SV.method_line(self.scan) if self.scan else "")
         rows = SV.table(self.scan, self.measured) if self.scan else []
         self._fill(rows)
         self.empty.setVisible(not rows)

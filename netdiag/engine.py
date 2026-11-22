@@ -268,6 +268,16 @@ class Engine:
         threading.Thread(target=run, daemon=True, name=f"wifi-{kind}").start()
         return True
 
+    def wifi_external(self):
+        """지금 꽂혀 있는 외장 어댑터 이름 (없으면 None). 누를 때마다 확인 (스캔 때 값은 그 뒤 뽑거나 꽂으면 틀림).
+        WLAN 인터페이스 목록만 읽어서 빠름."""
+        if self.wifi is None:
+            return None
+        try:
+            return self.wifi.adapters()[1]
+        except Exception:
+            return None
+
     def request_wifi_scan(self):
         return self._wifi_job("scan", lambda _p: self.wifi.scan(), "wifi_scan")
 
