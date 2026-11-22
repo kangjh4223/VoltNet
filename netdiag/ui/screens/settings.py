@@ -11,6 +11,7 @@ from netdiag.ui.widgets.common import ToggleSwitch, button, hline, label, line_i
 
 PAD = 28
 THEME_ITEMS = (("light", "밝게"), ("dark", "어둡게"))
+DUAL_DESC = "문제가 확인되면 외장 어댑터로 더 나은 Wi-Fi 를 찾아 연결을 넘기고, 원래 Wi-Fi 가 회복되면 되돌립니다."
 
 
 def _row(title, desc, control):
@@ -104,8 +105,7 @@ class SettingsScreen(QWidget):
             col.addWidget(_row("원클릭 갈아타기", "진단에서 문제가 확인되면 버튼 한 번으로 측정부터 갈아타기까지 진행합니다.", self.one))
             self.dual = ToggleSwitch(prefs.get("switch/dual"))
             self.dual.toggled.connect(lambda on: self._set("switch/dual", on))
-            self.dual_row = _row("예비 자동 전환", "외장 어댑터로 더 나은 Wi-Fi 를 찾아 연결을 넘기고, 원래 Wi-Fi 가 회복되면 되돌립니다.",
-                                 self.dual)
+            self.dual_row = _row("예비 자동 전환", DUAL_DESC, self.dual)
             col.addWidget(self.dual_row)
         col.addStretch(1)
         self.set_adapter(None, None, checking=True)
@@ -160,6 +160,14 @@ class SettingsScreen(QWidget):
         ok = bool(adapter) and not checking
         self.dual.setEnabled(ok)
         self.dual_row.setToolTip("" if ok else "외장 어댑터가 인식될 때만 켤 수 있습니다.")
+
+    def set_dual_status(self, text, tone="muted"):
+        """예비 자동 전환 줄 설명 자리에 지금 상태 (켜짐 · 지켜보는 중 / 예비 사용 중 · SSID / 오류). 빈 글이면 기본 설명."""
+        if not self.wifi:
+            return
+        d = self.dual_row.desc
+        d.setText(text or DUAL_DESC)
+        d.setStyleSheet(f"color: {dict(ok=theme.BLUE, warn=theme.ORANGE).get(tone, theme.MUTED)};")
 
     def set_helper_busy(self, busy):
         if self.wifi:

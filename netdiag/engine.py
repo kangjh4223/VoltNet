@@ -64,6 +64,7 @@ class Engine:
         # 판정과 무관 (측정은 실험 기능이 따로 하고, 진단 판정은 원인에 맞는 후보를 고르는 데만 읽음)
         self.wifi = wifi
         self.wifi_busy = None              # 'scan' | 'measure' | 'switch' (한 번에 하나)
+        self._dual_thread, self._dual_stop = None, None   # 예비 자동 전환 (설정 스위치, 외장 어댑터 필요)
         self.events = queue.Queue()
         self.state = IDLE
         self._lock = threading.RLock()
@@ -300,14 +301,58 @@ class Engine:
             return self._wifi_job("helper", lambda _p: self.wifi.helper_install(guid), "wifi_helper")
         return self._wifi_job("helper", lambda _p: self.wifi.helper_remove(), "wifi_helper")
 
+    # ---- 예비 자동 전환 (설정, 11-22): 실험 기능 wifi-dual 의 '문제 때만' 방식을 백그라운드에서 끌 때까지
+    def dual_running(self):
+        return self._dual_thread is not None and self._dual_thread.is_alive()
+
+    def start_dual(self):
+        """켜기. 진단 판정은 같은 DB 에서 읽고(진단이 없으면 직접 측정 + 일반 기준값), 문제가 확정되면 외장으로 나은 곳을 찾아
+        새 연결을 넘기고 회복되면 되돌린다. 이벤트: dual_state(running, error) / dual_event(kind, data) / dual_progress(text)."""
+        if self.wifi is None or self.dual_running():
+            return False
+        stop = threading.Event()
+        self._dual_stop = stop
+        db = getattr(self.storage, "path", None)
+
+        def run():
+            self._emit("dual_state", running=True, error=None)
+            err = None
+            try:
+                self.wifi.run_dual(stop, on_event=lambda k, d: self._emit("dual_event", kind=k, data=d),
+                                   progress=lambda line: self._emit("dual_progress", text=line),
+                                   db=None if db in (None, ":memory:") else db)
+            except Exception as e:
+                err = str(e) or repr(e)
+            finally:
+                self._emit("dual_state", running=False, error=err)
+
+        self._dual_thread = threading.Thread(target=run, daemon=True, name="wifi-dual")
+        self._dual_thread.start()
+        return True
+
+    def stop_dual(self, wait=0.0):
+        """끄기 (전환돼 있으면 원래대로 되돌리고 끝남). wait 초까지 기다림 (프로그램 종료 때)."""
+        if self._dual_stop is not None:
+            self._dual_stop.set()
+        t = self._dual_thread
+        if t is not None and wait:
+            t.join(wait)
+        return not (t is not None and t.is_alive())
+
     def request_wifi_scan(self):
         return self._wifi_job("scan", lambda _p: self.wifi.scan(), "wifi_scan")
 
     def request_wifi_measure(self, use_external=True):
+        if self.dual_running():                    # 외장 어댑터를 예비 자동 전환이 쓰는 중
+            self._emit("wifi_measured", data=None, error="예비 자동 전환이 켜져 있어 측정할 수 없습니다. 설정에서 끈 뒤 측정하십시오.")
+            return False
         act, verdict = self.main_activity(), self.current_verdict if self.state == DIAGNOSIS else None
         return self._wifi_job("measure", lambda p: self.wifi.measure(verdict, act, use_external, p), "wifi_measured")
 
     def request_wifi_switch(self, best):
+        if self.dual_running():
+            self._emit("wifi_switched", data=None, error="예비 자동 전환이 켜져 있어 갈아탈 수 없습니다. 설정에서 끈 뒤 하십시오.")
+            return False
         act = self.main_activity()
         return self._wifi_job("switch", lambda p: self.wifi.switch(best, act, p), "wifi_switched")
 

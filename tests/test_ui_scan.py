@@ -160,3 +160,32 @@ def test_one_click_measures_then_switches():
     assert _pump(app, 8, lambda: svc.current == "SIM_WiFi_5G" and eng.wifi_busy is None)
     win._closing = True
     win.close()
+
+
+def test_dual_toggle_runs_and_reports():
+    """예비 자동 전환 (설정 스위치): 켜면 백그라운드에서 돌고, 전환·복귀를 알림 + 판정 기록, 도는 동안 탐색 측정은 막음, 끄면 멈춤."""
+    svc = SimWifiService(delay=0.05, external="Wi-Fi 2")
+    svc.dual_script = [("search", {}), ("switch", {"backup_ssid": "SIM_Hotspot"}), ("return", {})]
+    app, eng, win = _scan_window(svc)
+    win.rail.settings.click()
+    s = win.settings_scr
+    assert _pump(app, 3, lambda: s.dual.isEnabled())
+    s.dual.click()
+    assert win.prefs.get("switch/dual") and _pump(app, 3, eng.dual_running)
+    titles = lambda: [e[1] for e in win.diag.timeline.entries]
+    assert _pump(app, 5, lambda: "예비 Wi-Fi 로 전환" in titles() and "원래 Wi-Fi 로 복귀" in titles())
+    assert "지켜보는 중" in s.dual_row.desc.text()
+    assert not eng.request_wifi_measure()                            # 외장을 쓰는 중이라 측정 막음
+    s.dual.click()                                                   # 끄기
+    assert _pump(app, 3, lambda: not eng.dual_running())
+    win._closing = True
+    win.close()
+
+
+def test_dual_refuses_without_external():
+    svc = SimWifiService(delay=0.01, external=None)
+    app, eng, win = _scan_window(svc)
+    win._dual(True)
+    assert not eng.dual_running() and "인식되지 않아" in win.settings_scr.dual_row.desc.text()
+    win._closing = True
+    win.close()

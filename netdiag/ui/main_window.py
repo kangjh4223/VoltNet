@@ -113,6 +113,9 @@ class MainWindow(QMainWindow):
         self.diag.baselineChangeRequested.connect(self._change_baseline)
         self.diag.simScenario.connect(self.ctl.set_sim_scenario)
         self.diag.oneClickRequested.connect(self._one_click)
+        if self.scan and self.prefs.get("switch/dual"):     # 지난번에 켜 둔 예비 자동 전환
+            from PySide6.QtCore import QTimer
+            QTimer.singleShot(1500, lambda: self._dual(True))
         if self.scan:
             self.scan.refreshRequested.connect(self._wifi_scan)
             self.scan.measureRequested.connect(self._wifi_measure)
@@ -307,6 +310,8 @@ class MainWindow(QMainWindow):
             self._set_subtitle(f"Wi-Fi · {d['new']}")       # 진단 중 Wi-Fi 가 바뀌면 머리글도 (판정은 다시 시작)
         elif t in ("window", "verdict_change", "explanation"):
             self.diag.on_event(ev)
+        elif t.startswith("dual_") and self.scan:
+            self._on_dual(t, d)
         elif t.startswith("wifi_") and self.scan:
             self._on_wifi(t, d)
         elif t == "stopped":
@@ -327,9 +332,60 @@ class MainWindow(QMainWindow):
     def _pref_changed(self, key, value):
         if key == "ui/theme":
             self.toast.show_text("다시 시작하면 적용됩니다.")
+        elif key == "switch/dual":
+            self._dual(bool(value))
         elif key == "switch/one_click":
             self.diag.one_click = bool(value) and self.scan is not None
             self.diag._render(self.diag.result)
+
+    def _dual(self, on):
+        """예비 자동 전환 켜기/끄기 (설정 스위치, 시작할 때 저장값)."""
+        if not self.scan:
+            return
+        if on:
+            if self.engine.wifi_external() is None:
+                self.settings_scr.set_dual_status("외장 어댑터가 인식되지 않아 켜지 않았습니다.", "warn")
+                return
+            if self.engine.start_dual():
+                self.settings_scr.set_dual_status("켜는 중…")
+        else:
+            self.engine.stop_dual()
+            self.settings_scr.set_dual_status("끄는 중… (전환돼 있으면 원래 Wi-Fi 로 되돌립니다)")
+
+    def _on_dual(self, t, d):
+        s = self.settings_scr
+        if t == "dual_state":
+            if d.get("running"):
+                s.set_dual_status("켜짐 · 준비 중")
+            elif d.get("error"):
+                s.set_dual_status(f"멈춤 · {d['error']}", "warn")
+                self.toast.show_text(f"예비 자동 전환을 멈췄습니다: {d['error']}", "warn")
+            else:
+                s.set_dual_status("")
+            return
+        if t != "dual_event":
+            return
+        kind, data = d.get("kind"), d.get("data") or {}
+        if kind == "watching":
+            s.set_dual_status("켜짐 · 지켜보는 중", "ok")
+        elif kind == "search":
+            s.set_dual_status("문제 확인 · 더 나은 Wi-Fi 를 찾는 중", "ok")
+        elif kind == "switch":
+            ssid = data.get("backup_ssid") or "예비 Wi-Fi"
+            s.set_dual_status(f"예비 사용 중 · {ssid}", "ok")
+            self._dual_notice("예비 Wi-Fi 로 전환", f"{ssid} (으)로 새 연결을 보냅니다. 원래 Wi-Fi 가 회복되면 되돌립니다.")
+        elif kind == "return":
+            s.set_dual_status("켜짐 · 지켜보는 중", "ok")
+            self._dual_notice("원래 Wi-Fi 로 복귀", "원래 Wi-Fi 가 회복되어 되돌렸습니다.")
+        elif kind == "hold":
+            s.set_dual_status("기준점 측정 중이라 멈춤")
+
+    def _dual_notice(self, title, text):
+        """전환·복귀: 알림 + 판정 기록 한 줄 (창이 숨어 있으면 Windows 알림)."""
+        self.toast.show_text(f"{title}: {text}")
+        self.diag.timeline.add(title, text)
+        if self.tray and not self.isVisible():
+            self.tray.notify(title, text)
 
     def _helper_action(self, action):
         guid = (self.settings_scr.adapter or {}).get("guid")
@@ -568,7 +624,8 @@ class MainWindow(QMainWindow):
     def closeEvent(self, event):
         """측정 중이면 확인 → engine.stop() → stopped 이벤트까지 기다린 뒤 닫는다 (세션이 running 으로 남지 않게).
         알림 영역 아이콘이 있으면 측정 중 X 는 묻지 않고 창만 숨긴다 (측정 계속). 끝내기는 아이콘 메뉴 '완전히 종료'."""
-        if self.tray and self.prefs.get("run/background") and self.ctl.measuring and not self.quit_requested \
+        busy = self.ctl.measuring or self.engine.dual_running()
+        if self.tray and self.prefs.get("run/background") and busy and not self.quit_requested \
                 and not self._closing:
             event.ignore()
             self.tray.hide_window()
@@ -587,6 +644,10 @@ class MainWindow(QMainWindow):
         if self.ctl.measuring:          # 마무리 중
             event.ignore()
             return
+        if self.engine.dual_running():           # 예비 자동 전환: 전환돼 있으면 되돌리고 우선순위를 원래대로 한 뒤 끝냄
+            self.toast.show_text("예비 자동 전환을 끄는 중…")
+            QApplication.processEvents()
+            self.engine.stop_dual(wait=20)
         event.accept()
         if self.tray:
             self.tray.remove()

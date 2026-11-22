@@ -16,33 +16,64 @@ import threading
 import time
 import types
 
-_lock = threading.Lock()          # stdout 가로채기는 프로세스 전체라 한 번에 하나만
-
-
 class _Lines(io.TextIOBase):
     """print 를 줄 단위로 progress 에 넘긴다 (end='' 로 이어 찍는 '연결 중… 6.2초' 도 한 줄로 모아서)."""
 
     def __init__(self, progress):
-        self.progress, self.buf = progress, ""
+        self.progress, self.buf, self.busy = progress, "", False
 
     def write(self, s):
         self.buf += s
         while "\n" in self.buf:
             line, self.buf = self.buf.split("\n", 1)
             if line.strip():
-                self.progress(line.strip())
+                self.busy = True                 # progress 안에서 print 하면 원래 stdout 으로 (되돌아와 끝없이 돌지 않게)
+                try:
+                    self.progress(line.strip())
+                finally:
+                    self.busy = False
         return len(s)
 
     def flush(self):
         pass
 
 
+class _Router(io.TextIOBase):
+    """sys.stdout 자리에 하나만: 가로채는 중인 스레드의 print 는 그 스레드의 _Lines 로, 나머지는 원래 stdout 으로.
+    (예비 자동 전환은 몇 시간씩 돌아서, 전역 잠금으로 가로채면 그동안 탐색 측정이 막혔음, 11-22)"""
+
+    def __init__(self, orig):
+        self.orig, self.sinks = orig, {}
+
+    def write(self, s):
+        sink = self.sinks.get(threading.get_ident())
+        if sink is not None and not sink.busy:
+            return sink.write(s)
+        return self.orig.write(s) if self.orig else len(s)
+
+    def flush(self):
+        if self.orig:
+            try:
+                self.orig.flush()
+            except Exception:
+                pass
+
+
+_router_lock = threading.Lock()
+
+
 @contextlib.contextmanager
 def _captured(progress):
-    with _lock:
-        out = _Lines(progress or (lambda _l: None))
-        with contextlib.redirect_stdout(out):
-            yield
+    out = _Lines(progress or (lambda _l: None))
+    with _router_lock:
+        if not isinstance(sys.stdout, _Router):
+            sys.stdout = _Router(sys.stdout)
+        router = sys.stdout
+        router.sinks[threading.get_ident()] = out
+    try:
+        yield
+    finally:
+        router.sinks.pop(threading.get_ident(), None)
         if out.buf.strip():
             out.progress(out.buf.strip())
 
@@ -163,6 +194,23 @@ class WifiService:
         return {"results": results, "decision": choose_switch(results, cfg["switch"]), "mode": mode,
                 "external": args.probe_iface, "time": time.time()}
 
+    # ------------------------------------------------------------------ 예비 자동 전환 (이중 연결)
+    def run_dual(self, stop_event, on_event=None, progress=None, db=None):
+        """wifi-dual (문제 때만 방식)을 stop_event 가 켜질 때까지 돌린다 (끝나면 우선순위·외장을 원래대로).
+        on_event(kind, data): watching / search / switch / return / hold. 다운로드 측정은 뺌 (예비가 핫스팟이면 데이터).
+        못 하면 RuntimeError."""
+        from netdiag.experimental.cli import cmd_wifi_dual
+        iface, ext = self.adapters()
+        if not ext:
+            raise RuntimeError("외장 어댑터가 인식되지 않았습니다")
+        args = _args(iface, ext, backup=None, minutes=None, standby=False, no_download=True, db=db,
+                     stop_event=stop_event, on_event=on_event)
+        with _captured(progress):
+            try:
+                cmd_wifi_dual(args)
+            except SystemExit as e:
+                raise RuntimeError(str(e.code) if e.code else "예비 자동 전환을 시작하지 못했습니다")
+
     # ------------------------------------------------------------------ 갈아타기
     def switch(self, best, act=None, progress=None):
         """best(측정 결과 행)로 갈아탄다. 외장이 있으면 끊김 없이 (cli._seamless_switch), 없으면 보통 방식.
@@ -260,6 +308,19 @@ class SimWifiService:
         from netdiag.experimental.probe import choose_switch
         return {"results": results, "decision": choose_switch(results, {"min_gain_pct": 0, "min_gain_abs": 10}),
                 "mode": "other_radio", "external": self.external, "time": time.time()}
+
+    def run_dual(self, stop_event, on_event=None, progress=None, db=None):
+        """시뮬레이션: 지켜보다가 (dual_script 가 있으면) 정해진 사건을 차례로 알림."""
+        if not self.external:
+            raise RuntimeError("외장 어댑터가 인식되지 않았습니다")
+        if on_event:
+            on_event("watching", {"backup": None})
+        for kind, data in getattr(self, "dual_script", []):
+            if stop_event.wait(self.delay):
+                return
+            if on_event:
+                on_event(kind, data)
+        stop_event.wait()
 
     def switch(self, best, act=None, progress=None):
         time.sleep(self.delay)

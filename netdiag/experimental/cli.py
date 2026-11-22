@@ -1075,6 +1075,12 @@ def cmd_wifi_dual(args):
 
     def ev(kind, **kw):
         log["events"].append(dict(kind=kind, t=time.time(), **kw))
+        hook = getattr(args, "on_event", None)        # 화면에서 돌릴 때 (service.run_dual): 전환·복귀 등을 바로 알림
+        if hook:
+            try:
+                hook(kind, dict(kw))
+            except Exception:
+                pass
 
     def then(results, ctx):
         st["results"] = results
@@ -1232,13 +1238,19 @@ def cmd_wifi_dual(args):
         print(f"\n지켜보는 중 (5초마다{', 끝내려면 Ctrl+C' if not end else f', {args.minutes:g}분 뒤 끝남'})"
               f"{' — 시험 모드: 판단만 하고 우선순위는 안 바꿔요' if not can_switch else ''}")
         try:
-            while end is None or time.time() < end:
+            stop = getattr(args, "stop_event", None)         # 화면에서 끌 때 (설정 스위치·프로그램 종료)
+            ev("watching", backup=bk["rec"]["ssid"] if bk["rec"] else None)
+            while (end is None or time.time() < end) and not (stop and stop.is_set()):
                 for _ in range(5):                                # 1초마다 트래픽, 5초마다 판단
+                    if stop and stop.is_set():
+                        break
                     time.sleep(1)
                     b, t = nic_bytes(), time.time()
                     if b is not None and last_b is not None and t > last_t:
                         traffic.append((t, (b - last_b) * 8 / 1e6 / (t - last_t)))
                     last_b, last_t = b, t
+                if stop and stop.is_set():                        # 끄는 중엔 판단하지 않음 (끄는 순간 전환하지 않게)
+                    break
                 now = time.time()
                 traffic = [x for x in traffic if now - x[0] <= dcfg["window_sec"]]
                 for p in pingers.values():                        # 오래된 측정은 버림 (계속 돌아서)

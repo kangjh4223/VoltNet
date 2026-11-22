@@ -30,6 +30,7 @@ def _b(v):
 
 class Storage:
     def __init__(self, path):
+        self.path = path                     # 실험 기능(예비 자동 전환)이 진단 판정을 읽기 전용으로 열 때 (11-22)
         if path != ":memory:":
             os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
         self.conn = sqlite3.connect(path, check_same_thread=False)
