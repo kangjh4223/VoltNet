@@ -119,6 +119,7 @@ def stylesheet(font, mono):
     #chaincard {{ background: {CARD}; border: 1px solid {LINE}; border-radius: 8px; }}   /* 11-22 구간 그림 카드 (테두리 한 단계 진하게) */
     #plainpanel {{ background: {CARD}; border: none; border-radius: 0; }}   /* 11-22 진단 화면 패널 (카드 테두리 없음) */
     #appbar {{ background: {CARD}; border: none; border-bottom: 3px solid {ACCENT}; }}   /* 11-21: 남색 줄을 위 → 아래로 */
+    #navrail {{ background: {CARD}; border: none; border-right: 1px solid {BORDER}; }}   /* 11-22 왼쪽 바 */
     #cardStrong {{ background: {CARD}; border: 1px solid {BORDER}; border-radius: 10px; }}   /* 11-21: 청록 테두리 없앰 (버튼 색으로만 강조) */
     #muted {{ color: {MUTED}; }}
     #faint {{ color: {FAINT}; }}

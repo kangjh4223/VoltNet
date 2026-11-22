@@ -11,7 +11,7 @@ from netdiag.models import PingResult
 from netdiag.ui import text as T
 from netdiag.ui import theme
 from netdiag.ui import viewmodel as VM
-from netdiag.ui.widgets.common import Header, button, hline, label, vline
+from netdiag.ui.widgets.common import button, hline, label, vline
 from netdiag.ui.widgets.explanation import ExplanationPanel
 from netdiag.ui.widgets.metric_card import MetricCard
 from netdiag.ui.widgets.metric_graph import MetricGraph
@@ -39,13 +39,11 @@ class DiagnosisScreen(QWidget):
         self.series = VM.LiveSeries(cfg.get("rssi_source", "signal_pct"))
         self.info, self.result, self.before, self.start_ts = None, None, None, None
         self.current_name = None
-        # 11-22 패널 기반: 머리글(로고·Wi-Fi·창 버튼) / 판정 띠(조작 포함) / 안내 | 판정 기록 (흰 면, 구분선)
+        # 11-22 패널 기반: 판정 띠(조작 포함) / 안내 | 판정 기록 (흰 면, 구분선)
         # / 아래 지표는 회색 바탕 위 카드 그대로
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(0)
-        self.header = Header("")
-        lay.addWidget(self.header)               # 머리글 띠: 스크롤 영역 위에 고정, 창 가로 끝까지
         self.area = area = QScrollArea()
         area.setWidgetResizable(True)
         area.setFrameShape(QFrame.NoFrame)
@@ -151,8 +149,6 @@ class DiagnosisScreen(QWidget):
         self.info, self.result, self.before = info, None, before
         self.start_ts = info["start"] if info else time.time()
         self.series.clear()
-        net = info["net"] if info else None
-        self.header.subtitle.setText(f"Wi-Fi · {T.network_line(net)}" if net and net.ssid else T.network_line(net))
         self.current_name = info.get("baseline_name") if info else None
         self.combo.blockSignals(True)
         self.combo.clear()

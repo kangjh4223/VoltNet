@@ -7,7 +7,7 @@ from PySide6.QtWidgets import QGridLayout, QHBoxLayout, QProgressBar, QVBoxLayou
 from netdiag.ui import text as T
 from netdiag.ui import theme
 from netdiag.ui.viewmodel import LiveSeries
-from netdiag.ui.widgets.common import Card, Header, button, label, scroll_page
+from netdiag.ui.widgets.common import Card, button, label, scroll_page
 from netdiag.ui.widgets.metric_graph import MetricGraph
 
 
@@ -27,9 +27,6 @@ class BaselineRunScreen(QWidget):
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(0)
         lay.addWidget(area)
-        self.header = Header("기준 측정 중")
-        self.status = self.header.add_right(label("", "mono"))
-        lay.insertWidget(0, self.header)          # 머리글 띠: 스크롤 영역 위에 고정, 창 가로 끝까지
 
         card = Card(margins=(30, 26, 30, 26), spacing=10)
         self.title = label("평소 상태 측정 중", "h1")
@@ -58,7 +55,7 @@ class BaselineRunScreen(QWidget):
         self.diag_btn.clicked.connect(self.goDiagnosis)
         self.retry_btn = button("다시 측정", "primary")
         self.retry_btn.clicked.connect(self.retry)
-        self.home_btn = button("처음 화면으로", "secondary")
+        self.home_btn = button("홈으로", "secondary")
         self.home_btn.clicked.connect(self.goHome)
         for b in (self.stop_btn, self.diag_btn, self.retry_btn, self.home_btn):
             brow.addWidget(b)
@@ -81,8 +78,8 @@ class BaselineRunScreen(QWidget):
         self.duration = duration
         self.series.clear()
         self.title.setText("평소 상태 측정 중")
-        self.name.setText(f"저장될 이름: <b style='color:{theme.TEXT}'>{name}</b>")
-        self.header.subtitle.setText(f"기준 측정 중 · {net_line}" if net_line else "기준 측정 중")
+        self.name.setText(f"저장될 이름: <b style='color:{theme.TEXT}'>{name}</b>"
+                          + (f"&nbsp;&nbsp;·&nbsp;&nbsp;{net_line}" if net_line else ""))   # 11-22: 머리글 대신 여기에
         self.bar.setRange(0, int(duration))
         self.on_progress(0, duration)
         self.result.hide()
@@ -96,8 +93,6 @@ class BaselineRunScreen(QWidget):
     def on_progress(self, elapsed, duration):
         self.bar.setValue(int(min(elapsed, duration)))
         self.clock.setText(f"{T.clock(elapsed)} / {T.clock(duration)}")
-        self.status.setText(f"● 측정 중 {T.clock(elapsed)}")
-        self.status.setStyleSheet(f"color: {theme.BLUE}; font-weight: 700;")
 
     def on_tick(self, items):
         self.series.feed(items)
@@ -115,8 +110,6 @@ class BaselineRunScreen(QWidget):
     def on_done(self, ok, message):
         self.note.hide()
         self.stop_btn.hide()
-        self.status.setText("측정 끝" if ok else "측정 실패")
-        self.status.setStyleSheet(f"color: {theme.BLUE if ok else theme.ORANGE}; font-weight: 700;")
         self.title.setText("기준점 측정 완료" if ok else "기준점 저장 실패")
         self.result.setText(message)
         self.result.setStyleSheet(f"color: {theme.BLUE if ok else theme.ORANGE}; font-size: 16px; font-weight: 600;")

@@ -1,6 +1,6 @@
 """화면 흐름 자동 확인 + 캡처 (python -m netdiag ui --sim --capture docs/screenshots).
 
-첫 실행 → 기준 측정 → 시작 화면 → 진단(판정 중 → 정상 → 혼잡 → 내 사용량 많음) → 조치 후 다시 확인 →
+첫 실행 → 기준 측정 → 홈 → 진단 대기 → 진단(판정 중 → 정상 → 혼잡 → 내 사용량 많음) → 조치 후 다시 확인 →
 닫기 확인까지 실제 Engine 으로 돌리면서 화면을 PNG 로 저장한다.
 '정상 + 신호 경고'는 시뮬레이션 상황에 없어서, 실제 판정 함수로 만든 결과를 화면에 넣어 그린 미리보기다 (파일 이름에 preview).
 """
@@ -63,14 +63,24 @@ class CaptureFlow(QObject):
         path = os.path.join(self.out, f"{name}.png")
         if screen is None:
             self.win.grab().save(path)
-        else:                                    # 머리글 띠는 스크롤 영역 밖이라 위에 이어 붙임
-            from PySide6.QtGui import QPainter, QPixmap
-            head, body = screen.header.grab(), screen.area.widget().grab()
-            pm = QPixmap(max(head.width(), body.width()), head.height() + body.height())
-            pm.fill()
+        else:                                    # 머리글 띠·왼쪽 바는 스크롤 영역 밖이라 이어 붙임 (스크롤 내용 전체)
+            from PySide6.QtGui import QColor, QPainter, QPixmap
+            from netdiag.ui import theme
+            area = getattr(screen, "area", None)
+            head, rail = self.win.header.grab(), self.win.rail.grab()   # rail: 너비·높이만 씀
+            body = area.widget().grab() if area is not None else screen.grab()
+            h = max(body.height(), rail.height())
+            pm = QPixmap(max(head.width(), rail.width() + body.width()), head.height() + h)
+            pm.fill(QColor(theme.CARD))
             p = QPainter(pm)
             p.drawPixmap(0, 0, head)
-            p.drawPixmap(0, head.height(), body)
+            from PySide6.QtCore import QRect
+            bh = 84                              # 바 아래쪽(구분선 + 설정)은 이어 붙인 그림의 맨 아래로 (실제 창처럼)
+            rw, rh = self.win.rail.width(), self.win.rail.height()
+            p.drawPixmap(0, head.height(), self.win.rail.grab(QRect(0, 0, rw, rh - bh)))
+            p.drawPixmap(0, pm.height() - bh, self.win.rail.grab(QRect(0, rh - bh, rw, bh)))
+            p.fillRect(rail.width() - 1, head.height(), 1, h, QColor(theme.BORDER))   # 바 오른쪽 선을 끝까지
+            p.drawPixmap(rail.width(), head.height(), body)
             p.end()
             pm.save(path)
         self.saved.append(path)
@@ -98,6 +108,11 @@ class CaptureFlow(QObject):
         w.base_run.home_btn.click()
         yield self.sleep(1.5)
         self.shot("05_home", w.home)
+        w.rail.btns["diag"].click()                  # 왼쪽 바 '진단': 진단 중이 아니면 대기 화면 (11-22)
+        yield self.sleep(0.5)
+        self.shot("05b_diagnosis_idle", w.idle)
+        w.rail.btns["home"].click()
+        yield self.sleep(0.5)
         w.home.diag_btn.click()
         yield "진단 화면", (lambda: w.stack.currentWidget() is w.diag), 30
         yield self.sleep(8)

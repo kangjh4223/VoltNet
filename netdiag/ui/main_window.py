@@ -1,14 +1,25 @@
-"""메인 창: 상태에 따라 화면 전환, 확인 대화상자, 잠깐 뜨는 알림, 측정 중 닫기 처리."""
+"""메인 창: 머리글 + 왼쪽 바(홈 / 진단 / 기준점 + 설정) + 화면, 확인 대화상자, 잠깐 뜨는 알림, 측정 중 닫기 처리.
+11-22 왼쪽 바 (사용자 결정): 탭마다 화면 — 홈 = 시작 화면, 진단 = 진단 중이면 진단 화면 아니면 대기 화면,
+기준점 = 이름 입력(①) / 측정 중·결과. 측정은 한 번에 하나라(Engine 하나) 진단 중에는 기준점 측정을, 기준점 측정 중에는
+진단을 막고 이유를 보여 준다. 다른 탭을 봐도 측정값은 진행 중인 화면으로 계속 넘긴다 (돌아왔을 때 그래프가 비지 않게)."""
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QCursor, QGuiApplication
-from PySide6.QtWidgets import QAbstractButton, QComboBox, QLineEdit, QMainWindow, QMessageBox, QStackedWidget
+from PySide6.QtWidgets import (QAbstractButton, QComboBox, QHBoxLayout, QLineEdit, QMainWindow, QMessageBox,
+                               QStackedWidget, QVBoxLayout, QWidget)
 
+from netdiag.engine import BASELINE, DIAGNOSIS
 from netdiag.ui import text as T
 from netdiag.ui.screens.baseline_run import BaselineRunScreen
 from netdiag.ui.screens.diagnosis import DiagnosisScreen
+from netdiag.ui.screens.diagnosis_idle import DiagnosisIdleScreen
 from netdiag.ui.screens.first_run import FirstRunScreen
 from netdiag.ui.screens.home import HomeScreen
-from netdiag.ui.widgets.common import Toast
+from netdiag.ui.widgets.common import Header, Toast
+from netdiag.ui.widgets.nav_rail import NavRail
+
+LOCK_BASELINE = "진단 중에는 기준점을 측정할 수 없습니다. 진단을 먼저 중지하십시오."
+LOCK_DIAGNOSIS = "기준점 측정 중에는 진단할 수 없습니다."
+SETTINGS_SOON = "설정은 준비 중입니다."
 
 
 class MainWindow(QMainWindow):
@@ -32,25 +43,47 @@ class MainWindow(QMainWindow):
         T.configure(controller.cfg)
         self.base_run = BaselineRunScreen(controller.cfg.get("rssi_source", "signal_pct"))
         self.diag = DiagnosisScreen(controller.cfg, sim_scenarios, settings)
+        self.idle = DiagnosisIdleScreen()
+        self.idle.share_model(self.home.combo.model())      # 비교 기준 목록은 홈과 같은 것
         self.stack = QStackedWidget()
-        for w in (self.first, self.home, self.base_run, self.diag):
+        for w in (self.first, self.home, self.base_run, self.diag, self.idle):
             self.stack.addWidget(w)
-        self.setCentralWidget(self.stack)
+        self.tab_of = {self.first: "base", self.base_run: "base", self.home: "home", self.diag: "diag", self.idle: "diag"}
+        self.header = Header("Wi-Fi 확인 중…")   # 창 전체에 하나 (11-22: 화면마다 있던 것을 합침)
+        self.rail = NavRail()
+        shell = QWidget()
+        col = QVBoxLayout(shell)
+        col.setContentsMargins(0, 0, 0, 0)
+        col.setSpacing(0)
+        col.addWidget(self.header)
+        body = QHBoxLayout()
+        body.setContentsMargins(0, 0, 0, 0)
+        body.setSpacing(0)
+        body.addWidget(self.rail)
+        body.addWidget(self.stack, 1)
+        col.addLayout(body, 1)
+        self.shell = shell
+        self.setCentralWidget(shell)
         show_caption = self.custom_frame or QGuiApplication.platformName() == "offscreen"   # 캡처 화면에도 보이게
-        for w in (self.first, self.home, self.base_run, self.diag):
-            w.header.caption.setVisible(show_caption)
+        self.header.caption.setVisible(show_caption)
         self.toast = Toast(self)
+        self._base_result = False                # 기준점 탭: 측정 결과를 아직 보여 주는 중 (다른 탭으로 가면 풂)
+
+        # 왼쪽 바
+        self.rail.selected.connect(self.go)
+        self.rail.settingsClicked.connect(lambda: self.toast.show_text(SETTINGS_SOON))
 
         # 화면 -> 명령
         self.first.startBaseline.connect(lambda name: self.ctl.start_baseline(name))
         self.first.diagnoseWithoutBaseline.connect(lambda: self.ctl.start_diagnosis(None))
-        self.first.back.connect(self.show_start)
-        self.home.startDiagnosis.connect(self.ctl.start_diagnosis)
-        self.home.newBaseline.connect(self.show_new_baseline)
+        self.home.startDiagnosis.connect(self._start_diagnosis)
+        self.home.choiceChanged.connect(self._sync_idle)
+        self.idle.startDiagnosis.connect(self._start_diagnosis)
+        self.idle.picked.connect(self._idle_picked)
         self.home.hideBaseline.connect(self._hide_baseline)
         self.home.favoriteToggled.connect(self._toggle_favorite)
         self.base_run.stopRequested.connect(self._stop_baseline)
-        self.base_run.goDiagnosis.connect(lambda: self.ctl.start_diagnosis(None))
+        self.base_run.goDiagnosis.connect(lambda: self._start_diagnosis(None))
         self.base_run.goHome.connect(self.show_start)
         self.base_run.retry.connect(self.show_new_baseline)
         self.diag.stopRequested.connect(self._stop_diagnosis)
@@ -67,23 +100,78 @@ class MainWindow(QMainWindow):
         self.ctl.startFailed.connect(lambda msg: self.toast.show_text(msg, "warn"))
 
         self.show_start()
+        self._sync_state()
         self.ctl.request_network_info()
 
-    # ------------------------------------------------------------------ 화면 전환
+    # ------------------------------------------------------------------ 화면 전환 (왼쪽 바)
+    def _show(self, w):
+        """화면을 바꾸고 왼쪽 바의 고른 칸도 맞춤. 기준점 탭을 떠나면 끝난 측정 결과는 접음 (다음엔 이름 입력부터)."""
+        if self.tab_of.get(w) != "base" and self.engine.state != BASELINE:
+            self._base_result = False
+        self.stack.setCurrentWidget(w)
+        self.rail.set_current(self.tab_of.get(w))
+
+    def go(self, tab):
+        """왼쪽 바 칸을 누름."""
+        if tab == "home":
+            self._refresh_home()
+            self._show(self.home)
+        elif tab == "diag":
+            if self.engine.state == DIAGNOSIS:
+                self._show(self.diag)
+            else:
+                self._refresh_home()             # 비교 기준 목록 (홈과 같은 것)
+                self._show(self.idle)
+        elif tab == "base":
+            if self.engine.state == BASELINE or self._base_result:
+                self._show(self.base_run)
+            elif self.stack.currentWidget() is not self.first:
+                self.show_new_baseline()
+
     def show_start(self):
+        """처음 화면: 기준점이 있으면 홈, 없으면 기준점 탭의 첫 실행 화면."""
         ov = self.engine.baseline_overview()
         if ov:
             self._refresh_home(ov)
-            self.stack.setCurrentWidget(self.home)
+            self._show(self.home)
         else:
             self.first.set_mode(first=True, count=0)
             self._prepare_name()
-            self.stack.setCurrentWidget(self.first)
+            self._show(self.first)
 
     def show_new_baseline(self):
-        self.first.set_mode(first=False, count=len(self.engine.baseline_overview()))
+        """기준점 탭의 이름 입력 화면 (결과 화면의 [다시 측정]도)."""
+        self._base_result = False
+        n = len(self.engine.baseline_overview())
+        self.first.set_mode(first=n == 0, count=n)
         self._prepare_name()
-        self.stack.setCurrentWidget(self.first)
+        self._show(self.first)
+
+    def _start_diagnosis(self, name):
+        """홈·대기 화면의 [진단 시작]. 이미 진단 중이면 진단 화면으로만 (홈 버튼이 '진단 화면 보기')."""
+        if self.engine.state == DIAGNOSIS:
+            self._show(self.diag)
+            return
+        self.ctl.start_diagnosis(name)
+
+    def _sync_idle(self):
+        self.idle.sync_from(self.home.combo.currentIndex(), self.home.other_wifi())
+
+    def _idle_picked(self, i):
+        """대기 화면 드롭다운에서 고름 -> 홈에서 고른 것과 같게 (표의 고른 줄·주의 줄도)."""
+        self.home.combo.setCurrentIndex(i)
+        self.home._picked(i)
+
+    def _sync_state(self):
+        """측정 상태 -> 왼쪽 바 점, 화면별 막기 (측정은 한 번에 하나)."""
+        st = self.engine.state
+        self.rail.set_running("diag" if st == DIAGNOSIS else "base" if st == BASELINE else None)
+        self.first.set_lock(LOCK_BASELINE if st == DIAGNOSIS else None)
+        self.home.set_lock("diagnosis" if st == DIAGNOSIS else "baseline" if st == BASELINE else None)
+        self.idle.set_lock(LOCK_DIAGNOSIS if st == BASELINE else None)
+
+    def _set_subtitle(self, text):
+        self.header.subtitle.setText(text)
 
     def _prepare_name(self):
         """기준점 이름 입력칸 준비: 이미 있는 이름(같은 이름 안내용). 추천 이름은 미리 채우지 않음 (설계 결정 2, 11-20)."""
@@ -97,6 +185,7 @@ class MainWindow(QMainWindow):
     def _busy(self, busy):
         self.first.set_busy(busy)
         self.home.set_busy(busy)
+        self.idle.set_busy(busy)
         self.diag.set_busy(busy)
 
     # ------------------------------------------------------------------ 이벤트
@@ -105,8 +194,7 @@ class MainWindow(QMainWindow):
         if t == "network_info":
             info = d.get("info")
             if not d.get("from_session") and not (info and info.ssid) and self.ctl.net_settling:
-                for scr in (self.home, self.first):              # Wi-Fi 전환 중: 잠깐 '없음'이 와도 안내는 바꾸지 않음
-                    scr.header.subtitle.setText("Wi-Fi 확인 중…")
+                self._set_subtitle("Wi-Fi 확인 중…")              # Wi-Fi 전환 중: 잠깐 '없음'이 와도 안내는 바꾸지 않음
                 self.first.set_network("Wi-Fi 확인 중…")
                 self._net_key = None
                 return
@@ -119,36 +207,42 @@ class MainWindow(QMainWindow):
                 return
             self._net_key = key
             self.first.set_network(line)
-            if self.stack.currentWidget() is self.home:
+            self._set_subtitle(f"Wi-Fi · {line}" if info and info.ssid else line)   # 'Wi-Fi · Wi-Fi 연결 없음' 겹침 방지
+            if self.stack.currentWidget() in (self.home, self.idle):
                 self._refresh_home()
         elif t == "baseline_progress":
             self.base_run.on_progress(d["elapsed"], d["duration"])
-        elif t == "tick":
-            if self.stack.currentWidget() is self.base_run:
+        elif t == "tick":                        # 보고 있는 탭과 상관없이 진행 중인 화면으로 (돌아왔을 때 그래프가 비지 않게)
+            if self.engine.state == BASELINE:
                 self.base_run.on_tick(d.get("items", []))
-            elif self.stack.currentWidget() is self.diag:
+            elif self.engine.state == DIAGNOSIS:
                 self.diag.on_event(ev)
         elif t == "baseline_done":
             self._baseline_done = True
             self.base_run.on_done(d["ok"], d["message"])
+            self._sync_state()
         elif t == "diagnosis_started":
             self.diag.begin(self.engine.session_info(), self.engine.baseline_overview(), self.ctl.restart_before)
             self.ctl.restart_before = None
-            self.stack.setCurrentWidget(self.diag)
-        elif t == "network_change" and self.stack.currentWidget() is self.diag and d.get("new"):
-            self.diag.header.subtitle.setText(f"Wi-Fi · {d['new']}")       # 진단 중 Wi-Fi 가 바뀌면 머리글도 (판정은 다시 시작)
+            self._sync_state()
+            self._show(self.diag)
+        elif t == "network_change" and self.engine.state == DIAGNOSIS and d.get("new"):
+            self._set_subtitle(f"Wi-Fi · {d['new']}")       # 진단 중 Wi-Fi 가 바뀌면 머리글도 (판정은 다시 시작)
         elif t in ("window", "verdict_change", "explanation"):
             self.diag.on_event(ev)
         elif t == "stopped":
             self.diag.on_event(ev)
             if d.get("kind") == "baseline" and not self._baseline_done:
                 self.base_run.on_done(False, "기준점 측정이 중단되었습니다. 기존 기준점은 유지됩니다.")
+            self._sync_state()
 
     def _baseline_started(self, r):
         self._baseline_done = False
+        self._base_result = True
         info = self.engine.session_info()
         self.base_run.start(r["name"], self.ctl.baseline_duration(), T.network_line(info["net"]) if info else "")
-        self.stack.setCurrentWidget(self.base_run)
+        self._sync_state()
+        self._show(self.base_run)
 
     # ------------------------------------------------------------------ 확인 대화상자
     def _ask(self, title, text, yes="계속", no="취소"):
@@ -181,8 +275,14 @@ class MainWindow(QMainWindow):
             self.ctl.stop()
 
     def _stop_diagnosis(self):
+        """진단 중지 -> 진단 탭의 대기 화면 (11-22: 예전엔 시작 화면으로 갔음)."""
         self.diag.stopping()
-        self.ctl.stop(then=self.show_start)
+        self.ctl.stop(then=self._after_diagnosis_stop)
+
+    def _after_diagnosis_stop(self):
+        self._sync_state()
+        if self.stack.currentWidget() is self.diag:
+            self.go("diag")
 
     def _recheck(self, before):
         self.diag.stopping()
@@ -229,8 +329,8 @@ class MainWindow(QMainWindow):
                               (left, W.HTLEFT), (right, W.HTRIGHT), (top, W.HTTOP), (bottom, W.HTBOTTOM)):
                 if hit:
                     return code
-        header = getattr(self.stack.currentWidget(), "header", None)
-        if header is None or not header.rect().contains(header.mapFrom(self, pos)):
+        header = self.header
+        if not header.rect().contains(header.mapFrom(self, pos)):
             return W.HTCLIENT
         child = self.childAt(pos)
         while child is not None and child is not header:
@@ -248,10 +348,9 @@ class MainWindow(QMainWindow):
             if self.isMaximized():
                 from netdiag.ui.winframe import frame_thickness
                 m = round(frame_thickness(int(self.winId())) / self.devicePixelRatioF())
-            self.stack.setContentsMargins(m, m, m, m)
-            for w in (self.first, self.home, self.base_run, self.diag):
-                for b in w.header.caption_btns:
-                    b.update()
+            self.shell.layout().setContentsMargins(m, m, m, m)
+            for b in self.header.caption_btns:
+                b.update()
 
     def _fit_screen(self, max_w=1360, max_h=920, frac=0.92):
         """처음 크기: 쓸 수 있는 화면의 92% (최대 1360x920), 가운데. 11-21: 1360x920 고정이라 노트북(125% 배율,

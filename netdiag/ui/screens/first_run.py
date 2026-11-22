@@ -1,7 +1,8 @@
 """① 첫 실행 / 새 기준점 측정: 기준점 이름 입력 → 측정 시작.
 이름은 미리 채우지 않음 (11-20 사용자 결정: 추천 '장소 + 시간대'가 '집1115 새벽'처럼 엇나가거나 이미 있는 이름을 내놓아서.
 측정 시각은 따로 기록되니 '집'처럼 장소만 써도 됨). 이름을 쓰기 전에는 측정 버튼이 눌리지 않음.
-단계 표시(① 기준점 등록 — ② 불편할 때 진단)는 처음 실행에만. 이름이 이미 있으면 입력칸 바로 아래에 한 줄 안내.
+단계 표시(① 기준점 등록 — ② 불편할 때 진단)는 처음 실행에만. 11-22 왼쪽 바 '기준점' 칸의 화면 (머리글은 메인 창,
+'← 처음 화면으로' 는 바가 대신해서 뺌). 진단 중에는 측정 시작을 막고 이유 한 줄 (set_lock). 이름이 이미 있으면 입력칸 바로 아래에 한 줄 안내.
 (11-20: 장소 버튼 집·도서관·카페·강의실은 추천 이름과 겹치고 네 곳뿐이라 뺌)"""
 import time
 
@@ -12,7 +13,7 @@ from netdiag.config import normalize_name, time_slot
 from netdiag.ui import text as T
 from netdiag.ui import theme
 from netdiag.ui import viewmodel as VM
-from netdiag.ui.widgets.common import Card, Header, WifiIcon, button, label, scroll_page
+from netdiag.ui.widgets.common import Card, WifiIcon, button, label, scroll_page
 
 
 FIRST_TITLE = "이 장소의 ‘평소 상태’ 등록"     # 처음 실행 제목 (기준점을 아직 모르니 뜻으로)
@@ -20,7 +21,6 @@ FIRST_TITLE = "이 장소의 ‘평소 상태’ 등록"     # 처음 실행 제
 class FirstRunScreen(QWidget):
     startBaseline = Signal(str)
     diagnoseWithoutBaseline = Signal()
-    back = Signal()
 
     def __init__(self, duration_sec):
         super().__init__()
@@ -31,9 +31,6 @@ class FirstRunScreen(QWidget):
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(0)
         lay.addWidget(area)
-
-        self.header = Header("첫 실행")
-        lay.insertWidget(0, self.header)          # 머리글 띠: 스크롤 영역 위에 고정, 창 가로 끝까지
 
         center = QHBoxLayout()
         center.addStretch(1)
@@ -62,9 +59,6 @@ class FirstRunScreen(QWidget):
             st.addWidget(tl)
             self.steps += [dot, tl]
         st.addStretch(1)
-        self.back_btn = button("← 처음 화면으로", "link")
-        self.back_btn.clicked.connect(self.back)
-        st.addWidget(self.back_btn)
         body.addWidget(self.stepper)
 
         card = Card(margins=(34, 30, 34, 30), spacing=12)
@@ -112,6 +106,11 @@ class FirstRunScreen(QWidget):
         self.start_btn.setMinimumHeight(44)
         self.start_btn.clicked.connect(self._start)
         row.addWidget(self.start_btn)
+        self.lock = None                         # 진단 중이면 측정을 막는 이유 (11-22)
+        self.lock_lb = label("", "muted")
+        self.lock_lb.hide()
+        row.addSpacing(10)
+        row.addWidget(self.lock_lb)
         row.addStretch(1)
         card.lay.addLayout(row)
         self.skip = button("기준점 없이 진단 (일반 기준값 사용, 정확도 낮음)", "link")
@@ -127,18 +126,14 @@ class FirstRunScreen(QWidget):
         self._update_name()
 
     def set_mode(self, first, count=0):
-        """first: 기준점이 하나도 없을 때(처음), 아니면 시작 화면에서 [새로 측정하기]로 들어옴.
+        """first: 기준점이 하나도 없을 때(처음), 아니면 왼쪽 바 '기준점'으로 들어옴.
         들어올 때마다 이름 칸을 비우고 커서를 둔다 (바로 타이핑)."""
         self.name_edit.clear()
         self.name_edit.setFocus()
-        for w in self.steps:                     # 단계 안내는 처음 쓰는 사람에게만 ('← 처음 화면으로' 는 그대로)
+        for w in self.steps:                     # 단계 안내는 처음 쓰는 사람에게만
             w.setVisible(first)
-        self.back_btn.setVisible(not first)
         self.skip.setVisible(first)
-        # 시작 화면에서 들어오면 제목 = 시작 화면 카드 이름 '새 기준점 측정' (11-20). 머리글 작은 글씨는 같은 말이라 숨김.
-        # 처음 실행은 '기준점'을 아직 모르니 뜻으로 풀어 쓴 제목 그대로
-        self.header.subtitle.setText("첫 실행" if first else "")
-        self.header.subtitle.setVisible(first)
+        # 왼쪽 바에서 들어오면 제목 '새 기준점 측정' (11-20). 처음 실행은 '기준점'을 아직 모르니 뜻으로 풀어 쓴 제목
         self.title.setText(FIRST_TITLE if first else "새 기준점 측정")
 
     def set_network(self, line):
@@ -149,10 +144,17 @@ class FirstRunScreen(QWidget):
         self.known = dict(known or {})
         self._update_name()
 
+    def set_lock(self, text):
+        """진단 중이면 측정 시작·'기준점 없이 진단'을 막고 이유 한 줄 (None = 풂, 11-22 왼쪽 바)."""
+        self.lock = text
+        self.lock_lb.setText(text or "")
+        self.lock_lb.setVisible(bool(text))
+        self.set_busy(self.busy)
+
     def set_busy(self, busy):
         self.busy = busy
         self.start_btn.setEnabled(self._can_start())
-        self.skip.setEnabled(not busy)
+        self.skip.setEnabled(not busy and not self.lock)
         self.start_btn.setText("준비 중…" if busy else f"측정 시작 · {T.span(self.duration_sec)}")
 
     def _update_name(self):
@@ -170,7 +172,7 @@ class FirstRunScreen(QWidget):
 
     def _can_start(self):
         """이름이 있고, 실험에 쓰인 이름이 아니고, 준비 중이 아닐 때만 측정 시작."""
-        return bool(normalize_name(self.name_edit.text())) and not self.blocked and not self.busy
+        return bool(normalize_name(self.name_edit.text())) and not self.blocked and not self.busy and not self.lock
 
     def _start(self):
         name = normalize_name(self.name_edit.text())
@@ -178,6 +180,6 @@ class FirstRunScreen(QWidget):
             self.name_edit.setFocus()
             self.name_lb.setText(f"<span style='color:{theme.ORANGE}'>기준점 이름을 입력하십시오.</span>")
             return
-        if self.blocked:
+        if self.blocked or self.lock:
             return
         self.startBaseline.emit(name)

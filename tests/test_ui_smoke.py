@@ -263,9 +263,9 @@ def test_new_baseline_screen_hints_and_steps(app):
     f = FirstRunScreen(600)
     f.show()
     assert f.start_btn.text() == "측정 시작 · 10분"
-    assert all(w.isVisibleTo(f) for w in f.steps) and not f.back_btn.isVisibleTo(f)      # 처음 실행: 단계 표시
+    assert all(w.isVisibleTo(f) for w in f.steps) and not hasattr(f, "back_btn")      # 처음 실행: 단계 표시 (뒤로 = 왼쪽 바)
     f.set_mode(first=False, count=3)
-    assert not any(w.isVisibleTo(f) for w in f.steps) and f.back_btn.isVisibleTo(f)    # 새 기준점 측정: 숨김
+    assert not any(w.isVisibleTo(f) for w in f.steps)                                  # 새 기준점 측정: 숨김
     f.set_known({"집 오후": False, "집-오후-주말": True})
     f.name_edit.setText("집 오후")
     assert f.hint.isVisibleTo(f) and "기존 기록이 교체됩니다" in f.hint.text() and f.start_btn.isEnabled()
@@ -358,13 +358,13 @@ def test_recheck_button_only_on_problem_verdict(app):
 
 
 def test_new_baseline_title_matches_home_card(app):
-    """시작 화면에서 들어오면 제목 '새 기준점 측정' (머리글 작은 글씨 숨김), 처음 실행은 풀어 쓴 제목 (11-20)."""
+    """왼쪽 바 '기준점'으로 들어오면 제목 '새 기준점 측정', 처음 실행은 풀어 쓴 제목 (11-20). 머리글은 메인 창에 하나 (11-22)."""
     eng, ctl, win = _window(app)
     f = win.first
     f.set_mode(False, 2)
-    assert f.title.text() == "새 기준점 측정" and f.header.subtitle.isHidden()
+    assert f.title.text() == "새 기준점 측정" and not hasattr(f, "header")
     f.set_mode(True, 0)
-    assert f.title.text().startswith("이 장소의") and not f.header.subtitle.isHidden()
+    assert f.title.text().startswith("이 장소의")
     win.close()
 
 
@@ -415,11 +415,12 @@ def test_home_row_click_picks_comparison_baseline(app):
 
 
 def test_header_caption_buttons(app):
-    """머리글 오른쪽 위 창 버튼 3개 (Windows 에서는 제목 표시줄 대신, offscreen 캡처에도 보임, 11-21)."""
+    """머리글 오른쪽 위 창 버튼 3개 (Windows 에서는 제목 표시줄 대신, offscreen 캡처에도 보임, 11-21).
+    11-22: 머리글은 창 전체에 하나 (왼쪽 바 위, 화면마다 있던 것을 합침)."""
     eng, ctl, win = _window(app)
-    for scr in (win.first, win.home, win.base_run, win.diag):
-        assert [b.kind for b in scr.header.caption_btns] == ["min", "max", "close"]
-        assert not scr.header.caption.isHidden()
+    assert [b.kind for b in win.header.caption_btns] == ["min", "max", "close"]
+    assert not win.header.caption.isHidden()
+    assert not any(hasattr(scr, "header") for scr in (win.first, win.home, win.base_run, win.diag, win.idle))
     assert win.custom_frame is False                     # offscreen: 실제 창 테두리는 안 바꿈
     win.close()
 
@@ -485,4 +486,77 @@ def test_network_recheck_on_notice_and_period(app):
     assert ctl._check_network(now=2000.0) and ctl._settle_until == 2012.0
     assert not ctl._check_network(now=2001.0) and ctl._check_network(now=2002.1)
     assert ctl._check_network(now=2004.2) and not ctl._check_network(now=2013.0)    # 12초 뒤엔 다시 30초 주기
+    win.close()
+
+
+
+def _with_baselines(names):
+    from netdiag.baseline.service import compute_baseline
+    from netdiag.config import time_slot
+    from netdiag.probes.sim import generate
+    st = Storage(":memory:")
+    for name in names:
+        sid = st.create_session("baseline", CFG, place=name)
+        items, _ = generate([("normal", 600)], time.time() - 3000, seed=1)
+        st.insert_items(sid, items)
+        res = compute_baseline(st.load_items(sid), CFG)
+        st.finish_session(sid, "completed", availability=res.availability)
+        st.save_baseline(name, name, time_slot(time.time()), "주말", "SIM_WiFi", sid, res.stats, res.availability)
+    return st
+
+
+def test_nav_rail_tabs_and_settings_icon(app):
+    """왼쪽 바 (11-22): 홈 / 진단(대기 화면) / 기준점(이름 입력) + 맨 아래 설정 아이콘(아직 '준비 중' 알림만)."""
+    from netdiag.ui.main_window import SETTINGS_SOON
+    eng, ctl, win = _window(app, _with_baselines(["집", "카페"]))
+    assert win.stack.currentWidget() is win.home and win.rail.current() == "home"
+    win.rail.btns["diag"].click()
+    assert win.stack.currentWidget() is win.idle and win.rail.current() == "diag"
+    assert win.idle.combo.count() == win.home.combo.count() > 0          # 홈과 같은 비교 기준 목록
+    win.rail.btns["base"].click()
+    assert win.stack.currentWidget() is win.first and win.rail.current() == "base"
+    assert win.first.title.text() == "새 기준점 측정"
+    win.rail.btns["home"].click()
+    assert win.stack.currentWidget() is win.home
+    win.rail.settings.click()
+    assert win.toast.text() == SETTINGS_SOON and not win.rail.settings.isCheckable()
+    assert win.rail.current() == "home"                                   # 설정은 탭이 아님
+    win.close()
+
+
+def test_idle_and_home_share_comparison_choice(app):
+    """진단 대기 화면 드롭다운과 홈 드롭다운은 같은 목록·같은 선택 (어느 쪽에서 골라도)."""
+    eng, ctl, win = _window(app, _with_baselines(["집", "카페", "도서관"]))
+    h, idle = win.home, win.idle
+    assert h.pick_baseline("카페")
+    assert idle.combo.currentData() == "카페"
+    i = next(i for i in range(idle.combo.count()) if idle.combo.itemData(i) == "도서관")
+    idle.combo.setCurrentIndex(i)
+    idle.combo.activated.emit(i)
+    assert h.combo.currentData() == "도서관" and h.picked == "도서관"
+    win._refresh_home()                                                   # 다시 그려도 고른 것 유지 (대기 화면도)
+    assert idle.combo.currentData() == "도서관"
+    win.close()
+
+
+def test_rail_locks_and_ticks_while_diagnosing(app):
+    """진단 중: 바 '진단' 칸에 점, 기준점 측정은 막힘(이유 한 줄), 홈 버튼 = '진단 화면 보기',
+    다른 탭을 봐도 측정값은 진단 화면으로 계속 (11-22). 진단 중지 -> 진단 탭 대기 화면."""
+    from netdiag.ui.main_window import LOCK_BASELINE
+    eng, ctl, win = _window(app, _with_baselines(["집"]))
+    ctl.start_diagnosis(None)
+    assert _pump(app, 5, lambda: eng.state == DIAGNOSIS and win.stack.currentWidget() is win.diag)
+    assert win.rail.btns["diag"].running and not win.rail.btns["base"].running
+    win.rail.btns["base"].click()
+    win.first.name_edit.setText("새 이름")
+    assert not win.first.start_btn.isEnabled() and win.first.lock_lb.text() == LOCK_BASELINE
+    win.rail.btns["home"].click()
+    assert win.home.diag_btn.text().strip() == "진단 화면 보기" and win.home.diag_btn.isEnabled()
+    n0 = len(win.diag.series.s["gw_rtt_p90"].points)
+    assert _pump(app, 4, lambda: len(win.diag.series.s["gw_rtt_p90"].points) > n0)   # 홈을 보는 동안에도 쌓임
+    win.home.diag_btn.click()
+    assert win.stack.currentWidget() is win.diag and eng.state == DIAGNOSIS     # 새 진단 없이 화면만
+    win._stop_diagnosis()
+    assert _pump(app, 8, lambda: eng.state == IDLE and win.stack.currentWidget() is win.idle)
+    assert not win.rail.btns["diag"].running and win.first.lock is None
     win.close()

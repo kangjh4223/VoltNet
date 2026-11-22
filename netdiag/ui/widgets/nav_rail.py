@@ -1,0 +1,168 @@
+"""왼쪽 바 (11-22, 사용자 결정): 홈 / 진단 / 기준점 + 맨 아래 설정.
+아이콘 아래에 글자 (일반 사용자 대상이라 아이콘만으로는 뜻이 안 보임). 고른 칸 = 옅은 남색 바탕 + 남색.
+진행 중인 측정(진단·기준점 측정)이 있는 칸은 아이콘 오른쪽 위에 작은 점.
+아이콘은 그림 파일 없이 직접 그림. 설정은 아직 아이콘만 (누르면 '준비 중' 알림, 메인 창)."""
+from PySide6.QtCore import QPointF, QRectF, QSize, Qt, Signal
+from PySide6.QtGui import QColor, QFont, QPainter, QPainterPath, QPen
+from PySide6.QtWidgets import QAbstractButton, QButtonGroup, QFrame, QVBoxLayout
+
+from netdiag.ui import theme
+
+RAIL_W = 76
+ITEMS = (("home", "홈"), ("diag", "진단"), ("base", "기준점"))
+
+
+def paint_glyph(p, kind, x, y, s, color):
+    """(x, y) 에서 한 변 s 인 칸에 선 아이콘. home(집) / diag(파형) / base(위치 핀) / gear(톱니바퀴)."""
+    p.save()
+    p.translate(x, y)
+    p.setPen(QPen(QColor(color), max(1.6, s * 0.085), Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+    p.setBrush(Qt.NoBrush)
+
+    def pt(a, b):
+        return QPointF(s * a, s * b)
+
+    if kind == "home":                           # 지붕 + 몸통 + 문
+        roof = QPainterPath(pt(0.12, 0.50))
+        roof.lineTo(pt(0.50, 0.16))
+        roof.lineTo(pt(0.88, 0.50))
+        p.drawPath(roof)
+        body = QPainterPath(pt(0.24, 0.40))
+        body.lineTo(pt(0.24, 0.86))
+        body.lineTo(pt(0.76, 0.86))
+        body.lineTo(pt(0.76, 0.40))
+        p.drawPath(body)
+        door = QPainterPath(pt(0.42, 0.86))
+        door.lineTo(pt(0.42, 0.64))
+        door.lineTo(pt(0.58, 0.64))
+        door.lineTo(pt(0.58, 0.86))
+        p.drawPath(door)
+    elif kind == "diag":                         # 평소 선에서 튀었다 돌아오는 파형 (앱 아이콘과 같은 뜻)
+        wave = QPainterPath(pt(0.08, 0.56))
+        for a, b in ((0.30, 0.56), (0.40, 0.30), (0.54, 0.80), (0.64, 0.46), (0.72, 0.56), (0.92, 0.56)):
+            wave.lineTo(pt(a, b))
+        p.drawPath(wave)
+    elif kind == "base":                         # 위치 핀 (장소마다 재는 기준점)
+        pin = QPainterPath(pt(0.50, 0.90))
+        pin.cubicTo(pt(0.30, 0.66), pt(0.18, 0.52), pt(0.18, 0.40))
+        pin.arcTo(QRectF(s * 0.18, s * 0.08, s * 0.64, s * 0.64), 180, -180)
+        pin.cubicTo(pt(0.82, 0.52), pt(0.70, 0.66), pt(0.50, 0.90))
+        p.drawPath(pin)
+        p.drawEllipse(QRectF(s * 0.39, s * 0.29, s * 0.22, s * 0.22))
+    elif kind == "gear":                         # 톱니 8개 + 가운데 구멍
+        import math
+        c, r_out, r_in, n = s * 0.5, s * 0.42, s * 0.31, 8
+        path = QPainterPath()
+        for i in range(n * 4):
+            ang = (i / (n * 4)) * 2 * math.pi - math.pi / 2
+            r = r_out if i % 4 in (1, 2) else r_in
+            q = QPointF(c + r * math.cos(ang), c + r * math.sin(ang))
+            path.moveTo(q) if i == 0 else path.lineTo(q)
+        path.closeSubpath()
+        p.drawPath(path)
+        p.drawEllipse(QPointF(c, c), s * 0.13, s * 0.13)
+    p.restore()
+
+
+class NavButton(QAbstractButton):
+    """왼쪽 바 한 칸: 아이콘 + 아래 글자 (글자 없으면 아이콘만, 설정 칸)."""
+
+    def __init__(self, kind, text="", checkable=True):
+        super().__init__()
+        self.kind, self.caption = kind, text
+        self.running = False
+        self.setCheckable(checkable)
+        self.setCursor(Qt.PointingHandCursor)
+        self.setFixedSize(60, 58 if text else 46)
+        self.setToolTip(text or "")
+        self._hover = False
+
+    def sizeHint(self):
+        return QSize(self.width(), self.height())
+
+    def set_running(self, on):
+        if self.running != on:
+            self.running = on
+            self.update()
+
+    def enterEvent(self, e):
+        self._hover = True
+        self.update()
+        super().enterEvent(e)
+
+    def leaveEvent(self, e):
+        self._hover = False
+        self.update()
+        super().leaveEvent(e)
+
+    def paintEvent(self, e):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        on = self.isChecked()
+        bg = theme.SELECT_SOFT if on else theme.GREY_SOFT if self._hover else None
+        if bg:
+            p.setPen(Qt.NoPen)
+            p.setBrush(QColor(bg))
+            p.drawRoundedRect(QRectF(self.rect()), 8, 8)
+        fg = theme.ACCENT if on else theme.MUTED
+        s = 22
+        x = (self.width() - s) / 2
+        y = 8 if self.caption else (self.height() - s) / 2
+        paint_glyph(p, self.kind, x, y, s, fg)
+        if self.running:                         # 진행 중인 측정 표시 (파란 점)
+            p.setPen(QPen(QColor(bg or theme.CARD), 2))
+            p.setBrush(QColor(theme.BLUE))
+            p.drawEllipse(QPointF(x + s + 1, y + 2), 4.5, 4.5)
+        if self.caption:
+            f = QFont(self.font())
+            f.setPixelSize(12)
+            f.setBold(on)
+            p.setFont(f)
+            p.setPen(QColor(fg))
+            p.drawText(QRectF(0, y + s + 4, self.width(), 18), Qt.AlignHCenter | Qt.AlignTop, self.caption)
+        p.end()
+
+
+class NavRail(QFrame):
+    selected = Signal(str)          # 'home' / 'diag' / 'base' (사용자가 누를 때만)
+    settingsClicked = Signal()
+
+    def __init__(self):
+        super().__init__()
+        self.setObjectName("navrail")
+        self.setFixedWidth(RAIL_W)
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(8, 14, 8, 14)
+        lay.setSpacing(6)
+        self.group = QButtonGroup(self)
+        self.group.setExclusive(True)
+        self.btns = {}
+        for key, text in ITEMS:
+            b = NavButton(key, text)
+            b.clicked.connect(lambda _=False, k=key: self.selected.emit(k))
+            self.group.addButton(b)
+            self.btns[key] = b
+            lay.addWidget(b, 0, Qt.AlignHCenter)
+        lay.addStretch(1)
+        sep = QFrame()
+        sep.setFixedSize(44, 1)
+        sep.setStyleSheet(f"background: {theme.BORDER}; border: none;")
+        lay.addWidget(sep, 0, Qt.AlignHCenter)
+        lay.addSpacing(6)
+        self.settings = NavButton("gear", checkable=False)
+        self.settings.setToolTip("설정")
+        self.settings.clicked.connect(self.settingsClicked)
+        lay.addWidget(self.settings, 0, Qt.AlignHCenter)
+
+    def current(self):
+        return next((k for k, b in self.btns.items() if b.isChecked()), None)
+
+    def set_current(self, key):
+        """화면이 바뀔 때 고른 칸 표시만 (selected 신호는 안 냄)."""
+        if key in self.btns:
+            self.btns[key].setChecked(True)
+
+    def set_running(self, key):
+        """진행 중인 측정이 있는 칸에 점 (None = 없음)."""
+        for k, b in self.btns.items():
+            b.set_running(k == key)
