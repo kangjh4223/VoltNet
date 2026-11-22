@@ -3,7 +3,7 @@
 (비교 기준·진단 시간·진단 중지, 시뮬레이션 상황) — 예전엔 머리글 오른쪽에 있어서 위가 복잡했음. 진단 화면이 controls 에 넣음."""
 from PySide6.QtCore import QPointF, QRectF, Qt, QTimer
 from PySide6.QtGui import QColor, QPainter, QPainterPath, QPen
-from PySide6.QtWidgets import QFrame, QHBoxLayout, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QBoxLayout, QFrame, QHBoxLayout, QVBoxLayout, QWidget
 
 from netdiag.ui import theme
 from netdiag.ui.widgets.common import StatusIcon, hline, label
@@ -82,12 +82,12 @@ class VerdictBanner(QFrame):
     def __init__(self):
         super().__init__()
         self.setObjectName("banner")
-        outer = QVBoxLayout(self)
+        outer = self.outer = QVBoxLayout(self)
         outer.setContentsMargins(32, 14, 32, 18)
         outer.setSpacing(6)
         self.caption = label("현재 판정")
         outer.addWidget(self.caption)
-        row = QHBoxLayout()
+        row = self.row = QHBoxLayout()
         row.setSpacing(20)
         outer.addLayout(row)
         col = QVBoxLayout()
@@ -137,6 +137,12 @@ class VerdictBanner(QFrame):
         cl.addWidget(self.chain)
         row.addWidget(card, 6)
         self.set_banner(None, [])
+
+    def set_compact(self, compact):
+        """좁은 창 (11-22 사용자 결정): 판정 | 구간 카드를 위아래로. 조작 줄은 판정 아래 그대로, 구간 카드가 맨 아래."""
+        self.row.setDirection(QBoxLayout.TopToBottom if compact else QBoxLayout.LeftToRight)
+        self.row.setSpacing(14 if compact else 20)
+        self.outer.setContentsMargins(*((16, 12, 16, 14) if compact else (32, 14, 32, 18)))
 
     def add_control(self, w, stretch=0, sim=False):
         """왼쪽 아래 조작 줄에 붙임. stretch=1 이면 남는 너비를 차지 (비교 기준 드롭다운). sim=True 면 그 위 시뮬레이션 줄."""

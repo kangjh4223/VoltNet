@@ -184,6 +184,27 @@ def badge(status, m):
     return (lv or "unknown"), T.LEVEL_KO.get(lv or "unknown")
 
 
+SUMMARY_ORDER = ("gw_rtt_p90", "ext_rtt_p90", "rssi_med", "dns_med", "gw_jitter", "gw_loss_pct", "ext_loss_pct",
+                 "tcp_med", "bg_mbps")
+
+
+def metrics_summary(status, warm=False):
+    """좁은 창에서 접혀 있는 '측정 지표'의 한 줄 요약 (11-22 사용자 결정: 결과 위주로 보여 주고 근거는 펴서 봄).
+    접혀 있어도 이상이 있으면 알 수 있게 평소보다 나쁜 지표 이름을 적는다. 반환: (글, 나쁜 지표가 있는지).
+    판정 단계(나쁨/매우 나쁨)는 Engine 이 준 것 그대로 쓴다 (다시 계산하지 않음)."""
+    if warm or not status:
+        return "판정 중", False
+    bad = [m for m in SUMMARY_ORDER if (status.get(m) or {}).get("level") in ("bad", "very_bad")]
+    names = [T.METRIC_VIEW[m]["title"] for m in bad if m not in T.USAGE_METRICS and m in T.METRIC_VIEW]
+    usage = [m for m in bad if m in T.USAGE_METRICS]
+    parts = []
+    if names:
+        parts.append(f"평소보다 나쁨 {len(names)}개: " + ", ".join(names))
+    if usage:
+        parts.append("내 기기 트래픽 많음")
+    return (" · ".join(parts) if parts else "모든 지표 평소 범위 내"), bool(names)
+
+
 def value_color(badge_):
     """지표 카드의 상태 배지 대신 큰 숫자 색 (11-22): 정상 검정, 나쁨·많음 주황, 매우 나쁨·매우 많음 빨강, 모름 회색."""
     level, text = badge_

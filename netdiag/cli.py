@@ -452,6 +452,11 @@ def cmd_ui(args):
         from netdiag.ui.app import run
     except ImportError as e:
         sys.exit(f"화면을 띄우려면 PySide6 와 pyqtgraph 가 필요합니다: pip install PySide6 pyqtgraph ({e})")
+    if args.capture and args.db == DEFAULT_DB_PATH:
+        # 캡처는 정해진 흐름(시뮬레이션 기준점 측정·진단)을 실제로 돌리므로 실제 DB 에 쓰면 안 됨 (11-22: 캡처가 실제 DB 에
+        # 시뮬레이션 기준점 '도서관 오후'와 세션을 남겼고, 두 번째 캡처는 같은 이름 교체 확인 창에서 멈췄음) -> 빈 임시 DB
+        import os
+        args.db = os.path.join(tempfile.mkdtemp(prefix="netdiag_capture_"), "capture.db")
     engine, cfg = _make_engine(args)
     code = run(engine, cfg, sim=args.sim is not None, baseline_sec=args.baseline_sec, capture=args.capture)
     sys.exit(code)

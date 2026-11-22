@@ -653,10 +653,11 @@ def test_window_min_width_keeps_graphs_uncut(app):
     win.close()
 
 
-def test_window_opens_at_min_width(app):
-    """처음 켤 때 창 가로 = 최소 폭 (11-22)."""
+def test_window_opens_narrow_but_not_at_min_width(app):
+    """처음 켤 때 창 가로 = 780px (11-22 저녁: 최소 폭은 너무 길쭉해 보임), 좁은 배치."""
+    from netdiag.ui.main_window import COMPACT_OPEN_W
     eng, ctl, win = _window(app)
-    assert win.width() == win.min_width
+    assert win.width() == max(win.min_width, min(COMPACT_OPEN_W, win.wide_width - 1)) and win.compact
     win.close()
 
 
@@ -712,3 +713,24 @@ def test_tray_quit_cancel_keeps_measuring(app, tmp_path):
     ctl.stop()
     assert _pump(app, 8, lambda: eng.state == IDLE)
     tray.remove()
+
+
+def test_narrow_window_stacks_and_folds_metrics(app):
+    """좁은 창 (11-22 사용자 결정): 처음엔 좁은 배치(세로, 측정 지표 접힘 + 요약), 넓히면 예전 배치(지표 늘 펼침)."""
+    eng, ctl, win = _window(app)
+    d = win.diag
+    assert win.compact and win.min_width <= win.width() < win.wide_width
+    assert not d.metrics.body.isVisibleTo(d) and d.metrics.toggle.isVisibleTo(d) and d.metrics.summary.isVisibleTo(d)
+    d.metrics.toggle.click()                                       # 펼치기
+    assert d.metrics.body.isVisibleTo(d) and d.metrics.toggle.toolTip() == "접기"
+    d.metrics.toggle.click()
+    win.resize(win.wide_width + 10, 800)
+    _pump(app, 0.3)
+    assert not win.compact
+    assert d.metrics.body.isVisibleTo(d) and not d.metrics.toggle.isVisibleTo(d)   # 넓으면 늘 펼침
+    assert len([c for c in range(win.home.grid.columnCount()) if win.home.grid.itemAtPosition(0, c)]) == 5
+    win.resize(win.min_width, 800)
+    _pump(app, 0.3)
+    assert win.compact and not d.metrics.body.isVisibleTo(d)
+    assert len([c for c in range(win.home.grid.columnCount()) if win.home.grid.itemAtPosition(0, c)]) == 3   # 표 칸 줄임
+    win.close()
