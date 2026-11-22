@@ -44,9 +44,9 @@ def test_hide_keeps_data_and_links_but_leaves_lists():
     assert st.baseline_session(cafe) is not None
     assert st.get_session(diag)["baseline_id"] == cafe
 
-    with pytest.raises(ValueError, match="기준이 없어요"):
+    with pytest.raises(ValueError, match="기준점이 없습니다"):
         eng.hide_baseline("카페 오후")                                  # 이미 지움
-    with pytest.raises(ValueError, match="기준이 없어요"):
+    with pytest.raises(ValueError, match="기준점이 없습니다"):
         eng.hide_baseline("없는 기준")
 
 
@@ -56,7 +56,7 @@ def test_hide_refuses_experiment_baseline():
     d = st.create_session("diagnosis", CFG, baseline_id=bid)
     st.add_label(d, 0, 1, "normal", "정상")
     eng = Engine(st, CFG, None)
-    with pytest.raises(ValueError, match=f"실험\\(세션 {d}\\)에 쓰여서 지울 수 없어요"):
+    with pytest.raises(ValueError, match=f"실험\\(세션 {d}\\)에 사용되어 삭제할 수 없습니다"):
         eng.hide_baseline("집-오후-주말")
     assert not st.get_baseline("집-오후-주말")["hidden"]
 
@@ -116,7 +116,7 @@ def test_favorite_kept_and_not_used_for_auto_match():
     eng.set_favorite("집 오후", False)
     assert st.get_baseline("집 오후")["favorite"] == 0
     eng.hide_baseline("집 저녁")
-    with pytest.raises(ValueError, match="기준이 없어요"):
+    with pytest.raises(ValueError, match="기준점이 없습니다"):
         eng.set_favorite("집 저녁", True)                               # 숨긴 기준은 즐겨찾기 안 됨
     eng.start_diagnosis("집 오후")                                      # 측정 중에도 즐겨찾기는 됨
     try:

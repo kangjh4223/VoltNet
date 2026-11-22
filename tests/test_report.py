@@ -38,7 +38,7 @@ def _fake_git(head_rc=0, tag_rc=0, changed="", tag="config-v1"):
 
 
 def test_freeze_status():
-    assert freeze_status("config-v1", run=_fake_git()) == (True, "96d1bfc", "동결 대상 파일이 config-v1 와 같아요.")
+    assert freeze_status("config-v1", run=_fake_git()) == (True, "96d1bfc", "동결 대상 파일이 config-v1 와 같습니다.")
     assert freeze_status(run=_fake_git(tag="config-v4"))[0] is True              # 기본 = 지금 차수의 태그 (config-v4)
     same, commit, msg = freeze_status("config-v1", run=_fake_git(changed="config/thresholds.json\n"))
     assert same is False and "config/thresholds.json" in msg
@@ -56,7 +56,7 @@ def test_phase2_refuses_when_frozen_files_changed(monkeypatch, tmp_path, capsys)
     monkeypatch.setattr("builtins.input", lambda p: "n")
     plan = tmp_path / "p.json"
     plan.write_text('{"steps": [{"scenario": "n", "expected": "정상", "sec": 1}]}', encoding="utf-8")
-    with pytest.raises(SystemExit, match="시작하지 않았어요"):
+    with pytest.raises(SystemExit, match="시작하지 않았습니다"):
         cli.main(["--db", str(tmp_path / "t.db"), "experiment", "--plan", str(plan), "--sim", "--phase", "2",
                   "--baseline", "집"])
     assert "동결된 버전(config-v1)으로만" in capsys.readouterr().out
@@ -155,7 +155,7 @@ def test_phase2_condition():
     b = {"name": "집-오후-주말", "ssid": "Home"}
     assert phase2_condition(b, "Home") is None
     assert "다른 Wi-Fi(Home)" in phase2_condition(b, "Phone")
-    assert "기준이 없어요" in phase2_condition(None, "Phone")
+    assert "기준이 없습니다" in phase2_condition(None, "Phone")
     assert "연결되어 있지 않아요" in phase2_condition(b, None)
     assert phase2_condition({"name": "x", "ssid": None}, "Home") is None   # 기준의 Wi-Fi 를 모르면 막지 않음
 
@@ -167,9 +167,9 @@ def test_phase2_requires_baseline_name_and_same_wifi(monkeypatch, tmp_path):
     plan.write_text('{"steps": [{"scenario": "n", "expected": "정상", "sec": 1}]}', encoding="utf-8")
     db = str(tmp_path / "t.db")
     run = ["--db", db, "experiment", "--plan", str(plan), "--sim", "--phase", "2"]
-    with pytest.raises(SystemExit, match="비교 기준을 직접 정해야 해요: --baseline"):
+    with pytest.raises(SystemExit, match="비교 기준을 직접 정해야 합니다: --baseline"):
         cli.main(run)                                                   # 2차는 자동 선택 안 함
-    with pytest.raises(SystemExit, match="‘없는기준’ 이라는 기준이 없어요"):
+    with pytest.raises(SystemExit, match="‘없는기준’ 이라는 기준이 없습니다"):
         cli.main(run + ["--baseline", "없는기준"])
     st = Storage(db)
     st.save_baseline("핫스팟-오후-주말", "핫스팟", "오후", "주말", "iPhone", None, {}, {"gw": True, "ext": True})
@@ -201,7 +201,7 @@ def test_personal_vs_fixed_summary_at_top():
     assert top < md.index("## 2차 (동결 config-v1)")
     assert "| 2차 | 19 | hotspot | normal | 정상 | 100% (9/9) | 0% (0/9) | 회선(통신사) 문제 9 |" in md
     assert "- 세션 19: 외부 RTT(p90) 평소 136.8ms(나쁨 경계 205.2ms) ↔ 일반 70ms(경계 105.0ms)" in md
-    assert "두 방식의 재생 결과가 다른 단계가 없어요." in to_markdown(summarize([_row(2, 16, "normal", 9, 9)]), 75)
+    assert "두 방식의 재생 결과가 다른 단계가 없습니다." in to_markdown(summarize([_row(2, 16, "normal", 9, 9)]), 75)
 
 
 def test_baseline_gaps_uses_ratio_metrics_and_status_formula(two_phase_db):

@@ -118,7 +118,7 @@ class FirstRunScreen(QWidget):
         self.lock_lb.setAlignment(Qt.AlignHCenter)
         self.lock_lb.hide()
         col.addWidget(self.lock_lb)
-        caution = label("측정 중에는 다운로드와 영상 시청을 중지하고,\n노트북을 평소 사용하는 위치에 두십시오.", "faint", wrap=True)
+        caution = label("측정 중에는 다운로드와 영상 시청을 중지하고,\n노트북을 평소 사용하는 위치에 두세요.", "faint", wrap=True)
         caution.setAlignment(Qt.AlignHCenter)
         col.addWidget(caution)
         self.skip = button("기준점 없이 진단 (일반 기준값 사용, 정확도 낮음)", "link")
@@ -188,7 +188,7 @@ class FirstRunScreen(QWidget):
         name = normalize_name(self.name_edit.text())
         if not name:
             self.name_edit.setFocus()
-            self.name_lb.setText(f"<span style='color:{theme.ORANGE}'>기준점 이름을 입력하십시오.</span>")
+            self.name_lb.setText(f"<span style='color:{theme.ORANGE}'>기준점 이름을 입력하세요.</span>")
             return
         if self.blocked or self.lock:
             return

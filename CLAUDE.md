@@ -262,10 +262,11 @@ python -m netdiag experiment --plan plans/home_basic.json --sim --step-sec 60   
 LLM: 쓰지 않음 (설계 결정 1, 2026-11-18). 코드에서 기본 꺼짐 (키가 있어도 `NETDIAG_USE_LLM=1` 일 때만, 2026-11-20). 키를 코드나 깃에 넣지 말 것.
 
 ## 코딩 규칙
-- 사용자에게 보이는 문자열은 한국어. **화면(ui/)과 안내 문구(explain/fallback.py)는 간결한 데스크톱 유틸리티 문체** (2026-11-21, 사용자 결정,
-  예전 '~해요' 체를 대신함): 설명은 '~합니다' 한 문장, 상태 줄은 명사형('모든 구간 평소 범위 내'), 조치는 '~하십시오' 또는 '~하면 개선됩니다',
-  확인 대화상자는 '~하시겠습니까?'. 대화체('~해 주세요', '~알려드려요', '~있어요')와 UI 에서 보이는 내용의 반복 설명은 쓰지 않음.
-  콘솔(cli)·Engine·baseline 메시지는 아직 '~해요' 체 (baseline/ 는 동결, Engine 메시지는 콘솔과 같이 씀)
+- 사용자에게 보이는 문자열은 한국어. **문체 (2026-11-22, 사용자 결정, 화면·안내 문구·Engine 메시지·콘솔·실험 계획 모두)**:
+  상태·측정 결과·진단 결과 설명은 '~합니다/~입니다', 사용자에게 할 일을 요청·안내할 때는 **'~하세요'** (11-21 의 '~하십시오' 를 대신함),
+  버튼·메뉴는 명사형 또는 짧은 동작('측정 시작', '진단 중지'), 상태 줄은 명사형('모든 구간 평소 범위 내'), 확인 대화상자는 '~하시겠습니까?'.
+  대화체('~해요', '~해 주세요', '~있어요')와 과하게 친절한 문장은 쓰지 않음. 동결 모듈(baseline/, probes/, analysis/reproduction.py)의
+  '~해요' 문구는 직접 못 고쳐서 `netdiag/messages.py` `polish()` 가 화면·콘솔로 보내기 전에 바꿈 (DB 기록은 원래 문구 그대로)
 - `analysis/` 는 순수 함수만. 새 판정 로직은 여기에 넣고 `tests/test_analysis.py` 에 케이스 추가.
 - 실시간 진단, 기준 계산, 재생 실험은 같은 `WindowBuilder` + `window_stats` + `Analyzer` 를 써야 한다. 한쪽만 고치지 말 것.
 - 새 지표를 추가할 때 함께 고칠 곳: `stats.METRICS`, `window_stats`, `thresholds.json`, `rules.py`(+`METRIC_KO`, `METRIC_UNIT`, 맥락 지표면 `CONTEXT_METRICS`/`CONTEXT_FLAGS`). 설명에만 쓰면 `stats.INFO_METRICS`, `sim.PROFILES`, 테스트.

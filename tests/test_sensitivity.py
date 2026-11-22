@@ -102,6 +102,6 @@ def test_cli_writes_files(db, tmp_path, capsys):
     out = tmp_path / "sens"
     cli.main(["--db", path, "sensitivity", "--out", str(out), "--session", str(s2)])
     assert sorted(p.name for p in out.iterdir()) == ["sensitivity.csv", "sensitivity.md"]
-    assert "동결 설정은 바꾸지 않았어요" in capsys.readouterr().out
+    assert "동결 설정은 바꾸지 않았습니다" in capsys.readouterr().out
     head = (out / "sensitivity.csv").read_text(encoding="utf-8-sig").splitlines()[0]
     assert head.startswith("group,variant,phase,personal_c")

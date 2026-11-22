@@ -57,7 +57,7 @@ def load_plan(path):
         try:
             data = json.load(f)
         except json.JSONDecodeError as e:
-            raise ValueError(f"JSON 형식이 잘못됐어요 ({e.lineno}번째 줄).") from None
+            raise ValueError(f"JSON 형식이 잘못되었습니다 ({e.lineno}번째 줄).") from None
     if isinstance(data, list):
         data = {"steps": data}
     name = data.get("name") or os.path.splitext(os.path.basename(path))[0]
@@ -66,12 +66,12 @@ def load_plan(path):
         try:
             step = Step(str(s["scenario"]), str(s["expected"]), float(s["sec"]), str(s.get("instruction", "")))
         except (KeyError, TypeError, ValueError):
-            raise ValueError(f"{i}번째 단계에 scenario, expected, sec 가 모두 있어야 해요.") from None
+            raise ValueError(f"{i}번째 단계에 scenario, expected, sec 가 모두 있어야 합니다.") from None
         if step.expected not in LABELS:
-            raise ValueError(f"{i}번째 단계의 기대 판정 '{step.expected}' 는 다음 중 하나여야 해요: {', '.join(LABELS)}")
+            raise ValueError(f"{i}번째 단계의 기대 판정 '{step.expected}' 는 다음 중 하나여야 합니다: {', '.join(LABELS)}")
         if s.get("accept") is not None:
             if not isinstance(s["accept"], list) or not s["accept"]:
-                raise ValueError(f"{i}번째 단계의 accept 는 판정 목록이어야 해요.")
+                raise ValueError(f"{i}번째 단계의 accept 는 판정 목록이어야 합니다.")
             try:
                 step.accept = [validate_accept(str(t)) for t in s["accept"]]
             except ValueError as e:
@@ -82,10 +82,10 @@ def load_plan(path):
             except ValueError as e:
                 raise ValueError(f"{i}번째 단계: {e}") from None
         if step.sec <= 0:
-            raise ValueError(f"{i}번째 단계의 sec 는 0보다 커야 해요.")
+            raise ValueError(f"{i}번째 단계의 sec 는 0보다 커야 합니다.")
         steps.append(step)
     if not steps:
-        raise ValueError("계획에 단계(steps)가 없어요.")
+        raise ValueError("계획에 단계(steps)가 없습니다.")
     return name, data.get("description", ""), steps
 
 
@@ -120,17 +120,17 @@ def freeze_status(tag=FREEZE_TAG, run=subprocess.run):
     try:
         head = git("rev-parse", "--short", "HEAD")
         if head.returncode != 0:
-            return None, None, "git 저장소가 아니어서 동결 여부를 확인할 수 없어요."
+            return None, None, "git 저장소가 아니어서 동결 여부를 확인할 수 없습니다."
         commit = head.stdout.strip()
         if git("rev-parse", "--verify", "--quiet", f"{tag}^{{commit}}").returncode != 0:
-            return None, commit, f"동결 태그 {tag} 가 없어요."
+            return None, commit, f"동결 태그 {tag} 가 없습니다."
         diff = git("diff", "--name-only", tag, "--", *FROZEN_PATHS)
         changed = [x for x in diff.stdout.splitlines() if x.strip()]
         if changed:
-            return False, commit, f"{tag} 이후 동결 대상 파일이 바뀌었어요: {', '.join(changed)}"
-        return True, commit, f"동결 대상 파일이 {tag} 와 같아요."
+            return False, commit, f"{tag} 이후 동결 대상 파일이 바뀌었습니다: {', '.join(changed)}"
+        return True, commit, f"동결 대상 파일이 {tag} 와 같습니다."
     except (OSError, subprocess.SubprocessError):
-        return None, None, "git 을 실행할 수 없어서 동결 여부를 확인할 수 없어요."
+        return None, None, "git 을 실행할 수 없어서 동결 여부를 확인할 수 없습니다."
 
 
 def phase2_condition(baseline, ssid):
@@ -140,13 +140,13 @@ def phase2_condition(baseline, ssid):
     일반 기준값으로 돌린 세션은 실험 조건 위반이라 보고서에서 빠지므로, 시작 전에 막는다 (세션 26·27 같은 경우).
     """
     if not ssid:
-        return "Wi-Fi 에 연결되어 있지 않아요. Wi-Fi 에 연결한 뒤 다시 시작해 주세요."
+        return "Wi-Fi 에 연결되어 있지 않아요. Wi-Fi 에 연결한 뒤 다시 시작하세요."
     if baseline is None:
-        return (f"지금 Wi-Fi({ssid})에서 잰 기준이 없어요. 동결 실험은 기준과 비교해야 해서, "
-                "먼저 baseline --name <이름> 으로 10분 기준을 재 주세요.")
+        return (f"지금 Wi-Fi({ssid})에서 잰 기준이 없습니다. 동결 실험은 기준과 비교해야 해서, "
+                "먼저 baseline --name <이름> 으로 10분 기준을 측정하세요.")
     if baseline.get("ssid") and baseline["ssid"] != ssid:
-        return (f"기준 '{baseline['name']}' 은 다른 Wi-Fi({baseline['ssid']})에서 잰 기준이에요. 지금 Wi-Fi 는 {ssid} 예요. "
-                "같은 Wi-Fi 의 기준으로만 동결 실험을 할 수 있어요 (기준 목록: python -m netdiag list).")
+        return (f"기준 '{baseline['name']}' 은 다른 Wi-Fi({baseline['ssid']})에서 잰 기준입니다. 지금 Wi-Fi 는 {ssid} 입니다. "
+                "같은 Wi-Fi 의 기준으로만 동결 실험을 할 수 있습니다 (기준 목록: python -m netdiag list).")
     return None
 
 
@@ -202,7 +202,7 @@ def banner(i, n, step):
     expect = " 또는 ".join(a.replace("+weak_signal", " (신호 약함 경고)").replace("+busy", " (사용 중)")
                           for a in step.accept) if step.accept else step.expected
     out = ["", line, f"  ▶ {i}/{n}단계  ·  {fmt_duration(step.sec)}  ·  기대 판정: {expect}", ""]
-    for para in (step.instruction or "안내 문구가 없어요.").split("\n"):
+    for para in (step.instruction or "안내 문구가 없습니다.").split("\n"):
         out.append(f"    {para}")
     out += ["", line]
     return "\n".join(out)
@@ -232,7 +232,7 @@ class ExperimentRunner:
             for i, step in enumerate(self.steps, 1):
                 self.say(banner(i, n, step))
                 try:
-                    ans = self.ask("  안내대로 준비됐으면 Enter 를 눌러 주세요 (그만하려면 q): ")
+                    ans = self.ask("  안내대로 준비됐으면 Enter 를 누르세요 (그만하려면 q): ")
                 except EOFError:
                     ans = "q"
                 if ans.strip().lower() == "q" or self.engine.state != DIAGNOSING:
@@ -247,7 +247,7 @@ class ExperimentRunner:
                 self.active = (i, step)
                 self.say(f"  ● {i}/{n}단계 시작 · 정답 라벨 기록 중 ({step.expected})")
                 if not self._wait(i, n, step):
-                    self.say("  진단이 멈춰서 실험을 끝낼게요.")
+                    self.say("  진단이 멈춰서 실험을 끝냅니다.")
                     return False
                 self.completed = i
                 self.say(f"  ✔ {i}/{n}단계 끝")

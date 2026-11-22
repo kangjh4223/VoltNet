@@ -17,7 +17,7 @@ from netdiag.ui.screens.home import HomeScreen
 from netdiag.ui.widgets.common import Header, Toast
 from netdiag.ui.widgets.nav_rail import NavRail
 
-LOCK_BASELINE = "진단 중에는 기준점을 측정할 수 없습니다. 진단을 먼저 중지하십시오."
+LOCK_BASELINE = "진단 중에는 기준점을 측정할 수 없습니다. 진단을 먼저 중지하세요."
 LOCK_DIAGNOSIS = "기준점 측정 중에는 진단할 수 없습니다."
 SETTINGS_SOON = "설정은 준비 중입니다."
 
@@ -371,7 +371,7 @@ class MainWindow(QMainWindow):
     def closeEvent(self, event):
         """측정 중이면 확인 → engine.stop() → stopped 이벤트까지 기다린 뒤 닫는다 (세션이 running 으로 남지 않게)."""
         if self.ctl.starting:
-            self.toast.show_text("시작 중입니다. 잠시 후 다시 시도하십시오.", "warn")
+            self.toast.show_text("시작 중입니다. 잠시 후 다시 시도하세요.", "warn")
             event.ignore()
             return
         if self.ctl.measuring and not self._closing:

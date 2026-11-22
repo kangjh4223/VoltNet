@@ -46,7 +46,7 @@ class BaselineRunScreen(QWidget):
         self.clock.setStyleSheet("font-size: 18px; font-weight: 700;")
         prow.addWidget(self.clock)
         card.lay.addLayout(prow)
-        self.note = label("측정 중에는 다운로드와 영상 시청을 중지하고, 노트북을 평소 사용하는 위치에 두십시오.",
+        self.note = label("측정 중에는 다운로드와 영상 시청을 중지하고, 노트북을 평소 사용하는 위치에 두세요.",
                           "muted", wrap=True)
         card.lay.addWidget(self.note)
         self.result = label("", wrap=True)

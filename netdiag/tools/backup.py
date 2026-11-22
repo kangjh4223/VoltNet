@@ -12,7 +12,7 @@ import time
 def backup_db(src_path, dest_dir, now=None):
     """사본 경로와 요약 dict 를 돌려준다. 같은 이름이 있으면 덮어쓰지 않고 _2, _3 을 붙인다."""
     if not os.path.exists(src_path):
-        raise FileNotFoundError(f"DB 파일이 없어요: {src_path}")
+        raise FileNotFoundError(f"DB 파일이 없습니다: {src_path}")
     os.makedirs(dest_dir, exist_ok=True)
     stamp = time.strftime("%Y%m%d_%H%M%S", time.localtime(time.time() if now is None else now))
     dest = os.path.join(dest_dir, f"netdiag_{stamp}.db")
