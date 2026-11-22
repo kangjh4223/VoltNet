@@ -104,15 +104,15 @@ def test_home_remove_button_hides_baseline_after_confirm(app, monkeypatch):
     eng, ctl, win = _window(app, st)
     assert win.stack.currentWidget() is win.home
     btns = {b.toolTip(): b for b, _ in win.home.remove_btns}
-    assert set(btns) == {"목록에서 지우기", "실험에 쓰인 기준이라 지울 수 없어요"}
-    assert not btns["실험에 쓰인 기준이라 지울 수 없어요"].isEnabled()
+    assert set(btns) == {"목록에서 삭제", "실험에 사용된 기준점은 삭제할 수 없습니다"}
+    assert not btns["실험에 사용된 기준점은 삭제할 수 없습니다"].isEnabled()
 
     asked = []
     monkeypatch.setattr(win, "_ask", lambda *a, **k: asked.append(a) or False)    # 취소
-    btns["목록에서 지우기"].click()
+    btns["목록에서 삭제"].click()
     assert asked and "카페 오후" in asked[0][1] and not st.get_baseline("카페 오후")["hidden"]
     monkeypatch.setattr(win, "_ask", lambda *a, **k: True)                       # 지우기
-    btns["목록에서 지우기"].click()
+    btns["목록에서 삭제"].click()
     assert st.get_baseline("카페 오후")["hidden"] == 1
     assert [b["name"] for b in eng.baseline_overview()] == ["집 오후"] and len(win.home.remove_btns) == 1
     win.home.set_busy(True)
@@ -121,38 +121,18 @@ def test_home_remove_button_hides_baseline_after_confirm(app, monkeypatch):
     win.close()
 
 
-def test_graph_fold_each_and_all_and_remembered(app, tmp_path):
+def test_graphs_always_visible_without_toggle(app, tmp_path):
+    """11-22: 그래프 숨기기 버튼 삭제 -> 그래프는 늘 보임. 예전에 '숨김'으로 저장해 둔 값이 있어도 안 읽음."""
     from PySide6.QtCore import QSettings
-    from netdiag.ui.screens.diagnosis import FOLD_KEY, SMALL, DiagnosisScreen
+    from netdiag.ui.screens.diagnosis import DiagnosisScreen
     settings = QSettings(str(tmp_path / "ui.ini"), QSettings.IniFormat)
+    settings.setValue("diagnosis/graphs_hidden", True)
     d = DiagnosisScreen(CFG, None, settings)
     d.show()
-    g = d.graphs["gw_rtt_p90"]
-    assert not g.collapsed and d.fold_all.text() == "그래프 모두 접기"
-    g.fold.click()                                                    # 하나만 접기
-    assert g.collapsed and g.plot.isHidden() and d.folded == {"gw_rtt_p90"}
-    assert settings.value(FOLD_KEY) == "gw_rtt_p90"
-    card = d.cards["bg_mbps"]
-    card.fold.click()                                                 # 숫자 카드 하나만 접기
-    assert card.collapsed and card.graph.isHidden() and d.folded == {"gw_rtt_p90", "bg_mbps"}
-    assert not d.cards["tcp_med"].graph.isHidden() and card.fold.toolTip() == "그래프 펴기"
-    card.fold.click()
-    assert not card.collapsed and d.folded == {"gw_rtt_p90"}
-    d.fold_all.click()                                                # 모두 접기 (작은 그래프 포함)
-    assert all(x.collapsed for x in d.graphs.values()) and all(c.collapsed for c in d.cards.values())
-    assert all(c.graph.isHidden() for c in d.cards.values()) and d.fold_all.text() == "그래프 모두 펴기"
-    d2 = DiagnosisScreen(CFG, None, settings)                         # 다음 실행: 접힌 상태 기억
-    assert all(x.collapsed for x in d2.graphs.values()) and d2.fold_all.text() == "그래프 모두 펴기"
-    d.fold_all.click()                                                # 모두 펴기
-    assert not d.folded and not any(x.collapsed for x in d.graphs.values())
-    assert not any(c.graph.isHidden() for c in d.cards.values())
-    d3 = DiagnosisScreen(CFG, None, None)                             # 기억 안 함 (테스트·캡처): 늘 펼침
-    assert not d3.folded
-    settings.setValue(FOLD_KEY, SMALL)                                # 예전 저장값 '작은 그래프 전체'
-    d4 = DiagnosisScreen(CFG, None, settings)
-    assert d4.folded == set(d4.cards) and all(c.collapsed for c in d4.cards.values())
-    for w in (d, d2, d3, d4):
-        w.close()
+    assert not hasattr(d, "graph_btn")
+    assert not any(g.plot.isHidden() for g in d.graphs.values())
+    assert not any(c.graph.isHidden() for c in d.cards.values()) and not d.legend.isHidden()
+    d.close()
 
 
 def test_every_metric_has_info_tooltip(app):
@@ -165,7 +145,7 @@ def test_every_metric_has_info_tooltip(app):
     for m, w in widgets.items():
         assert w.info is not None and T.METRIC_HELP[m] in w.info.toolTip()
         assert "재는 방법: " + T.metric_how(m) in w.info.toolTip()
-        assert T.METRIC_HELP[m].endswith("요.")                       # '~해요' 체
+        assert T.METRIC_HELP[m].endswith("다.")                       # 11-21: 간결한 '~합니다' 체 (한 문장)
     d.close()
 
 
@@ -288,11 +268,11 @@ def test_new_baseline_screen_hints_and_steps(app):
     assert not any(w.isVisibleTo(f) for w in f.steps) and f.back_btn.isVisibleTo(f)    # 새 기준점 측정: 숨김
     f.set_known({"집 오후": False, "집-오후-주말": True})
     f.name_edit.setText("집 오후")
-    assert f.hint.isVisibleTo(f) and "예전 기록이 바뀌어요" in f.hint.text() and f.start_btn.isEnabled()
+    assert f.hint.isVisibleTo(f) and "기존 기록이 교체됩니다" in f.hint.text() and f.start_btn.isEnabled()
     got = []
     f.startBaseline.connect(got.append)
     f.name_edit.setText("집-오후-주말")
-    assert "실험에 쓰인 기준점" in f.hint.text() and not f.start_btn.isEnabled()
+    assert "실험에 사용된 기준점" in f.hint.text() and not f.start_btn.isEnabled()
     f._start()
     assert got == []                                                     # 실험에 쓰인 이름은 시작 안 함
     f.name_edit.setText("도서관 저녁")
@@ -384,5 +364,179 @@ def test_new_baseline_title_matches_home_card(app):
     f.set_mode(False, 2)
     assert f.title.text() == "새 기준점 측정" and f.header.subtitle.isHidden()
     f.set_mode(True, 0)
-    assert f.title.text().startswith("먼저 이 장소의") and not f.header.subtitle.isHidden()
+    assert f.title.text().startswith("이 장소의") and not f.header.subtitle.isHidden()
     win.close()
+
+
+def test_winframe_colorref_and_safe_call():
+    """제목 표시줄 색 (Windows 11 DWM): '#RRGGBB' -> 0x00BBGGRR, 창 핸들이 없으면 아무것도 안 함 (11-21)."""
+    from netdiag.ui.winframe import colorref, style_window
+    assert colorref("#1F3A68") == 0x683A1F and colorref("#FFFFFF") == 0xFFFFFF
+    assert style_window(0, "#FFFFFF", "#000000", "#CCCCCC") == 0
+    from netdiag.ui.winframe import hide_caption
+    assert hide_caption(0) is False
+
+
+def test_home_total_count_on_table_title(app):
+    """저장된 기준점 표 제목 줄 오른쪽 'N개' + 이름 검색 ('M / N개'), 0개면 숨김 (11-21 패널 시작 화면)."""
+    eng, ctl, win = _window(app)
+    h = win.home
+    h.refresh([], None, None, None, None)
+    assert h.total.isHidden()
+    rows = [{"name": f"기준{i}", "measured_at": 1_700_000_000, "time_slot": "오후", "ssid": "X", "favorite": False,
+             "experiment_sessions": [], "stats": {}} for i in range(7)]
+    h.refresh(rows, None, None, None, None)
+    assert not h.total.isHidden() and h.total.text() == "7개"
+    h.search.setText("기준1")                                           # 이름 검색: 보이는 줄만 거름
+    assert h.total.text() == "1 / 7개" and len(h.star_btns) == 1
+    h.search.setText("없는이름")
+    assert len(h.star_btns) == 0
+    h.search.clear()
+    assert h.total.text() == "7개" and len(h.star_btns) == 5 and h.pages == 2
+    win.close()
+
+
+def test_home_row_click_picks_comparison_baseline(app):
+    """저장된 기준점 표에서 줄을 누르면 진단 시작 패널의 비교 기준이 그 기준점으로 (별·× 는 각자 동작, 11-21)."""
+    from PySide6.QtCore import QPoint, Qt
+    from PySide6.QtTest import QTest
+    eng, ctl, win = _window(app)
+    h = win.home
+    rows = [{"name": n, "measured_at": 1_700_000_000, "time_slot": "오후", "ssid": "X", "favorite": False,
+             "experiment_sessions": [], "stats": {}} for n in ("집", "카페", "도서관")]
+    h.refresh(rows, None, None, None, None)
+    cell = next(h.grid.itemAtPosition(r, 2).widget() for r in range(1, 4)
+                if h.grid.itemAtPosition(r, 2).widget().property("baseline") == "카페")
+    QTest.mouseClick(cell, Qt.LeftButton, pos=QPoint(5, 5))
+    assert h.combo.currentData() == "카페" and h.picked == "카페"
+    assert h.pick_baseline("도서관") and h.combo.currentData() == "도서관"
+    assert not h.pick_baseline("없는이름")
+    win.close()
+
+
+def test_header_caption_buttons(app):
+    """머리글 오른쪽 위 창 버튼 3개 (Windows 에서는 제목 표시줄 대신, offscreen 캡처에도 보임, 11-21)."""
+    eng, ctl, win = _window(app)
+    for scr in (win.first, win.home, win.base_run, win.diag):
+        assert [b.kind for b in scr.header.caption_btns] == ["min", "max", "close"]
+        assert not scr.header.caption.isHidden()
+    assert win.custom_frame is False                     # offscreen: 실제 창 테두리는 안 바꿈
+    win.close()
+
+
+
+def test_home_arrow_keys_move_selection(app):
+    """저장된 기준점 표: 줄을 누른 뒤 ↑/↓ 로 고른 줄 이동, 페이지를 넘어가면 그 페이지로 (11-22)."""
+    from PySide6.QtCore import Qt
+    from PySide6.QtTest import QTest
+    eng, ctl, win = _window(app)
+    h = win.home
+    rows = [{"name": f"기준{i}", "measured_at": 1_700_000_000, "time_slot": "오후", "ssid": "X", "favorite": False,
+             "experiment_sessions": [], "stats": {}} for i in range(7)]
+    h.refresh(rows, None, None, None, None)
+    order = [r["name"] for r in h.rows]
+    h.pick_baseline(order[3])
+    QTest.keyClick(h.grid_box, Qt.Key_Down)
+    assert h.combo.currentData() == order[4] and h.page == 1
+    QTest.keyClick(h.grid_box, Qt.Key_Down)
+    assert h.combo.currentData() == order[5] and h.page == 2      # 6번째 줄 = 2페이지
+    QTest.keyClick(h.grid_box, Qt.Key_Up)
+    QTest.keyClick(h.grid_box, Qt.Key_Up)
+    assert h.combo.currentData() == order[3] and h.page == 1
+    h.search.setText("기준6")
+    QTest.keyClick(h.search, Qt.Key_Down)                        # 검색창에서도 바로
+    assert h.combo.currentData() == "기준6"
+    win.close()
+
+
+
+def test_home_warns_when_other_wifi_baseline_picked(app):
+    """다른 Wi-Fi 에서 잰 기준점을 비교 기준으로 고르면 드롭다운 아래 주의 한 줄 (11-22)."""
+    from netdiag.models import NetworkInfo
+    eng, ctl, win = _window(app)
+    h = win.home
+    rows = [{"name": n, "measured_at": 1_700_000_000, "time_slot": "오후", "ssid": w, "favorite": False,
+             "experiment_sessions": [], "stats": {}} for n, w in (("집", "HOME"), ("핫스팟", "PHONE"))]
+    h.refresh(rows, {"baseline": rows[0], "exact": True}, NetworkInfo(ssid="HOME"), None, None)
+    assert h.combo.currentData() == "집" and h.warn.isHidden()
+    h.pick_baseline("핫스팟")
+    assert not h.warn.isHidden() and "주의" in h.warn_text.text()
+    h.pick_baseline("집")
+    assert h.warn.isHidden()
+    win.close()
+
+
+
+def test_network_recheck_on_notice_and_period(app):
+    """Wi-Fi 다시 읽기: 알림 깃발이면 바로, 아니면 주기마다, 측정 중이면 미룸. 같은 내용이면 다시 안 그림 (11-22)."""
+    from netdiag.netwatch import is_trigger
+    eng, ctl, win = _window(app)
+    calls = []
+    eng.request_network_info = lambda: calls.append(1)
+    assert not ctl._check_network()                      # 켜지 않으면 아무것도 안 함 (테스트·캡처)
+    ctl.net_poll_sec = 30
+    ctl._net_last = 1000.0
+    assert not ctl._check_network(now=1010.0)            # 주기 전
+    ctl._mark_net_dirty()
+    assert ctl._check_network(now=1011.0) and calls == [1] and not ctl._net_dirty   # 알림 -> 바로
+    assert ctl._check_network(now=1041.5) and calls == [1, 1]                       # 30초 지나면
+    assert is_trigger(0x08, 10) and is_trigger(0x10, 6) and not is_trigger(0x10, 8)  # 신호 변화(8)는 무시
+    ctl._mark_net_dirty()                                # 알림 뒤 12초는 2초마다 (새 연결이 자리 잡을 때까지)
+    assert ctl._check_network(now=2000.0) and ctl._settle_until == 2012.0
+    assert not ctl._check_network(now=2001.0) and ctl._check_network(now=2002.1)
+    assert ctl._check_network(now=2004.2) and not ctl._check_network(now=2013.0)    # 12초 뒤엔 다시 30초 주기
+    win.close()
+
+
+def test_tray_hides_window_while_measuring_and_quits_from_menu(app, tmp_path):
+    """알림 영역 아이콘: 측정 중 X 는 창만 숨기고 측정은 계속, 숨은 동안 판정이 바뀌면 알림, '완전히 종료'는 마무리 후 끝."""
+    from netdiag.ui.tray import Tray
+    st = Storage(str(tmp_path / "t.db"))
+    eng, ctl, win = _window(app, st)
+    tray = Tray(win, app.windowIcon())
+    win.attach_tray(tray)
+    notes, quits = [], []
+    tray.notify = lambda title, msg, kind=None: notes.append((title, msg))
+    win._quit_app = lambda: quits.append(1)
+    assert "대기 중" in tray.icon.toolTip() and not tray.act_stop.isEnabled()
+
+    ctl.start_diagnosis(None)
+    assert _pump(app, 5, lambda: eng.state == DIAGNOSIS and win.stack.currentWidget() is win.diag)
+    assert "진단 중" in tray.icon.toolTip() and tray.act_stop.isEnabled()
+    win.close()                                        # X: 묻지 않고 숨김
+    assert win.isHidden() and eng.state == DIAGNOSIS
+    assert notes and notes[0][0] == "백그라운드에서 계속 측정해요"
+    win.close()
+    assert sum(t == "백그라운드에서 계속 측정해요" for t, _ in notes) == 1   # 안내는 처음 한 번만
+
+    ctl.set_sim_scenario("dns")                        # 숨은 동안 판정이 바뀌면 알림
+    assert _pump(app, 120, lambda: any(t == "판정이 바뀌었어요" and "DNS" in m for t, m in notes))
+    assert "DNS" in tray.icon.toolTip()
+
+    tray.show_window()                                 # 더블클릭·'창 열기'
+    assert win.isVisible()
+    win._ask = lambda *a, **k: True                    # '측정 중이에요. 종료할까요?' -> 종료
+    tray.quit()
+    assert _pump(app, 8, lambda: quits)
+    assert eng.state == IDLE and not win.isVisible()
+    sessions = st.list_sessions("diagnosis")
+    assert sessions and all(s["status"] == "completed" for s in sessions)
+
+
+def test_tray_quit_cancel_keeps_measuring(app, tmp_path):
+    from netdiag.ui.tray import Tray
+    eng, ctl, win = _window(app, Storage(str(tmp_path / "t.db")))
+    tray = Tray(win, app.windowIcon())
+    win.attach_tray(tray)
+    tray.notify = lambda *a, **k: None
+    win._quit_app = lambda: None
+    ctl.start_diagnosis(None)
+    assert _pump(app, 5, lambda: eng.state == DIAGNOSIS)
+    win._ask = lambda *a, **k: False                   # '계속 측정'
+    tray.quit()
+    assert eng.state == DIAGNOSIS and win.isVisible() and not win.quit_requested
+    win.close()                                        # 취소 뒤에도 X 는 다시 숨기기
+    assert win.isHidden() and eng.state == DIAGNOSIS
+    ctl.stop()
+    assert _pump(app, 8, lambda: eng.state == IDLE)
+    tray.remove()

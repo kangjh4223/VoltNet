@@ -12,6 +12,7 @@ from netdiag.analysis.stats import rssi_value
 from netdiag.config import measured_label, normalize_name
 from netdiag.models import PingResult, SlowSample, TrafficSample
 from netdiag.ui import text as T
+from netdiag.ui import theme
 
 # ---------------------------------------------------------------- 구간 4칸
 SEGMENTS = (
@@ -50,7 +51,7 @@ def _seg_state(status, key, metrics):
     return "bad" if any(lv in ("bad", "very_bad") for lv in levels) else "ok"
 
 
-WEAK_PENDING = "신호가 약해지고 있어요 (확인 중)"
+WEAK_PENDING = "신호 약해지는 중 (확인 중)"
 
 
 def segments(verdict, status, detail=None, evidence=None, pending=None):
@@ -122,17 +123,17 @@ def confirmed_detail(result):
 def weak_signal_line(detail):
     cur, base = detail.get("rx_rate"), detail.get("rx_rate_base")
     link = f" (수신 링크 {T.num(base)} → {T.num(cur)}Mbps)" if cur is not None and base is not None else ""
-    return f"신호가 평소보다 약해요{link}. 지금은 응답 속도에 영향이 없지만 큰 파일 전송은 느릴 수 있어요."
+    return f"신호가 평소보다 약합니다{link}. 현재 응답 속도에는 영향이 없으나 대용량 전송은 느릴 수 있습니다."
 
 
 def reason_sentence(verdict, evidence, detail=None):
     detail = detail or {}
     if verdict == OWN_TRAFFIC:
-        return "이 노트북의 사용량이 많아서 응답이 느려졌어요"
+        return "이 노트북의 사용량 증가로 응답 지연"
     if verdict == ISP and detail.get("internet_down"):
-        return "인터넷 쪽 응답이 거의 오지 않아요"
+        return "인터넷 구간 응답 없음"
     if verdict == DISCONNECTED:
-        return "공유기와의 연결이 거의 끊겼어요"
+        return "공유기 연결 거의 끊김"
     segs = []
     for m in evidence or []:
         s = SEG_OF_METRIC.get(m)
@@ -140,30 +141,30 @@ def reason_sentence(verdict, evidence, detail=None):
             segs.append(s)
     n = len(evidence or [])
     if not segs:
-        return "평소와 다른 지표가 있어요"
+        return "평소와 다른 지표 있음"
     where = "·".join(SEG_PHRASE[s] for s in segs)
-    head = "신호는 평소와 같은데 " if verdict == CONGESTION else ""
-    return f"{head}{where} 지표 {n}개가 평소 범위를 벗어났어요"
+    head = "신호 정상, " if verdict == CONGESTION else ""
+    return f"{head}{where} 지표 {n}개 평소 범위 초과"
 
 
 def banner(result, verdict_since=None, now=None, elapsed=None, warmup_sec=60):
     if result is None or result.verdict == WARMUP:
         left = max(0, int(warmup_sec - (elapsed or 0)))
-        return Banner("warmup", "판정 중", f"첫 판정까지 약 {left}초 남았어요 · 평소 상태와 비교할 측정값을 모으는 중이에요")
+        return Banner("warmup", "판정 중", f"첫 판정까지 약 {left}초 · 평소 상태와 비교할 측정값 수집 중")
     v = result.verdict
     dur = f"{T.duration(now - verdict_since)}째" if verdict_since and now else ""
     detail = confirmed_detail(result)
     if v == NORMAL:
         if result.raw.label == WEAK_SIGNAL:       # 원판정은 신호 약함인데 아직 확정 전 (히스테리시스)
-            return Banner("normal_warn", "정상", " · ".join(x for x in (dur and dur + " 유지", "응답 속도는 평소와 같아요") if x),
+            return Banner("normal_warn", "정상", " · ".join(x for x in (dur and dur + " 유지", "응답 속도 평소 수준") if x),
                           warn=WEAK_PENDING)
         if detail.get("weak_signal"):
-            return Banner("normal_warn", "정상", " · ".join(x for x in (dur and dur + " 유지", "응답 속도는 평소와 같아요") if x),
+            return Banner("normal_warn", "정상", " · ".join(x for x in (dur and dur + " 유지", "응답 속도 평소 수준") if x),
                           warn=weak_signal_line(detail))
         if detail.get("busy"):
             return Banner("busy", "정상", " · ".join(x for x in (dur and dur + " 유지",
-                                                                "다운로드·업로드 중이지만 응답 속도는 평소와 같아요") if x))
-        return Banner("normal", "정상", " · ".join(x for x in (dur and dur + " 유지", "모든 구간이 평소 범위 안에 있어요") if x))
+                                                                "데이터 전송 중이나 응답 속도 평소 수준") if x))
+        return Banner("normal", "정상", " · ".join(x for x in (dur and dur + " 유지", "모든 구간 평소 범위 내") if x))
     conf = result.confidence          # 원판정이 확정 판정과 다르면 None (다른 판정의 확신도를 보여 주지 않게)
     evidence = result.raw.evidence if result.raw.label == v else []
     parts = [T.confidence(conf), f"{dur} 지속" if dur else "", reason_sentence(v, evidence, detail)]
@@ -183,20 +184,35 @@ def badge(status, m):
     return (lv or "unknown"), T.LEVEL_KO.get(lv or "unknown")
 
 
+def value_color(badge_):
+    """지표 카드의 상태 배지 대신 큰 숫자 색 (11-22): 정상 검정, 나쁨·많음 주황, 매우 나쁨·매우 많음 빨강, 모름 회색."""
+    level, text = badge_
+    if level == "usage":
+        return theme.RED if text == T.USAGE_KO["very_bad"] else theme.ORANGE
+    return {"bad": theme.ORANGE, "very_bad": theme.RED, "unknown": theme.FAINT}.get(level, theme.TEXT)
+
+
 def graph_header(m, stats, status, baseline, window_sec=60):
-    """-> (큰 값, 단위, 배지(level, 글자), 설명 줄)."""
+    """-> (큰 값, 단위, 배지(level, 글자), 설명 줄).
+    11-21: 설명 줄 앞의 '최근 1분 ·' 은 뺌 (네 그래프 모두 같은 말 반복). 숫자가 무슨 값인지는 ⓘ (graph_detail)."""
     v = (stats or {}).get(m)
     unit = T.METRIC_VIEW[m]["unit"]
     b = _base(baseline, m)
-    recent = T.recent_label(window_sec)
     if m == "rssi_med":
-        sub = f"{recent} · 평소 {T.with_unit(b.get('median'), 'dBm')}"
+        sub = f"평소 {T.with_unit(b.get('median'), 'dBm')}"
     else:
-        usual = f"평소 {T.with_unit(b.get('median'), unit)}"
+        sub = f"평소 {T.with_unit(b.get('median'), unit)}"
         if b.get("p90") is not None:
-            usual += f" (보통 {T.with_unit(b.get('p90'), unit)} 이하)"
-        sub = f"{recent} · {usual}"
+            sub += f" (보통 {T.with_unit(b.get('p90'), unit)} 이하)"
     return T.num(v), unit, badge(status, m), sub
+
+
+def graph_detail(m, window_sec=60):
+    """큰 그래프 ⓘ 의 굵은 줄: 큰 숫자가 무슨 값인지 (선의 마지막 점과 다를 수 있어서)."""
+    recent = T.recent_label(window_sec)
+    if m.endswith("rtt_p90"):
+        return f"현재 값: {recent} 중 느린 편의 응답 시간"
+    return f"현재 값: {recent}의 중앙값"
 
 
 def cards(stats, status, baseline, cfg, availability=None):
@@ -213,22 +229,22 @@ def cards(stats, status, baseline, cfg, availability=None):
 
     j = _base(baseline, "gw_jitter")
     add("gw_jitter", f"평소 보통 {T.with_unit(j.get('p90'), 'ms')} 이하" if availability.get("gw", True)
-        else "이 네트워크는 공유기 ping 이 막혀 있어요")
+        else "공유기 ping 차단됨")
     sent, loss = stats.get("gw_sent"), stats.get("gw_loss_pct")
-    detail = f"지금: {recent} 동안 {sent}개 중 {round(sent * loss / 100)}개 손실" if sent and loss is not None else None
+    detail = f"현재: {recent} {sent}개 중 {round(sent * loss / 100)}개 손실" if sent and loss is not None else None
     if not availability.get("gw", True):
-        sub, detail = "이 네트워크는 공유기 ping 이 막혀 있어요", None
+        sub, detail = "공유기 ping 차단됨", None
     elif sent and loss is not None:
         sub = f"평소 {T.with_unit(_base(baseline, 'gw_loss_pct').get('median'), '%')}"   # 개수는 ⓘ 에 (칸 띠가 보여 줌)
     else:
-        sub = "응답을 모으는 중이에요"
+        sub = "응답 수집 중"
     add("gw_loss_pct", sub, detail)
     abs_ = cfg["metrics"]["ext_loss_pct"]["bad"]["abs"]
     if availability.get("ext", True):
         add("ext_loss_pct", f"평소 {T.with_unit(_base(baseline, 'ext_loss_pct').get('median'), '%')}",
-            f"평소보다 {abs_:g}%p 이상 많아지면 '나쁨'이에요")
+            f"평소보다 {abs_:g}%p 이상 증가 시 '나쁨'")
     else:
-        add("ext_loss_pct", "외부 ping 을 비교할 수 없어서 TCP 연결로 대신 봐요")
+        add("ext_loss_pct", "외부 ping 비교 불가 · TCP 연결로 대신 판정")
     thr = cfg["metrics"]["bg_mbps"]["bad"]["value"]
     add("bg_mbps", f"많음 기준 {thr:g}Mbps")                # 모든 카드가 최근 1분 값이라 '최근 1분' 은 반복이라 뺌
     add("tcp_med", f"평소 {T.with_unit(_base(baseline, 'tcp_med').get('median'), 'ms')}")
@@ -323,6 +339,12 @@ HOME_ROWS = 5      # 시작 화면 '저장된 기준' 표의 한 페이지 줄 �
 PAGE_BUTTONS = 5   # 페이지 번호 버튼은 최대 이만큼 (지금 페이지가 가운데 오게 밀림)
 
 
+def filter_rows(rows, query):
+    """시작 화면 표 검색: 기준점 이름에 검색어가 들어간 줄만 (대소문자·앞뒤 공백 무시). 빈 검색어면 그대로."""
+    q = (query or "").strip().lower()
+    return [r for r in rows if q in r["name"].lower()] if q else list(rows)
+
+
 def page_rows(rows, page=1, size=HOME_ROWS):
     """-> (이 페이지의 줄, 실제 페이지 번호(1부터, 범위 안으로 당김), 전체 페이지 수).
     순서는 baseline_rows 그대로라 즐겨찾기·현재 위치가 앞 페이지에 온다. 줄이 줄면(숨기기) 마지막 페이지로 당긴다."""
@@ -345,8 +367,8 @@ def name_hint(name, known):
     if not name or name not in known:
         return None
     if known[name]:
-        return "blocked", "실험에 쓰인 기준점이라 다른 이름을 써 주세요"
-    return "replace", "같은 이름이 있어요. 측정이 끝나면 예전 기록이 바뀌어요"
+        return "blocked", "실험에 사용된 기준점입니다. 다른 이름을 입력하십시오."
+    return "replace", "같은 이름의 기준점이 있습니다. 측정이 끝나면 기존 기록이 교체됩니다."
 
 
 def baseline_choices(overview, auto_name=None, ssid=None):
@@ -366,16 +388,37 @@ def baseline_choices(overview, auto_name=None, ssid=None):
     return out
 
 
+OTHER_WIFI_WARN = "선택한 기준점은 현재 Wi-Fi 와 다른 네트워크에서 측정되었습니다. 비교 결과 해석에 주의하십시오."
+
+
+def other_wifi(name, ssid_of, current_ssid):
+    """비교 기준으로 고른 기준점이 지금 Wi-Fi 와 다른 곳에서 잰 것인지 (둘 다 알 때만). 시작 화면 주의 줄 (11-22)."""
+    if not name or not current_ssid:
+        return False
+    measured = (ssid_of or {}).get(name)
+    return bool(measured) and measured != current_ssid
+
+
+def diag_desc(name, no_match=False):
+    """시작 화면 '진단 시작' 설명 한 문장 (11-21: 대화체 -> 간결한 합니다체)."""
+    if name:                                     # 고른 기준점 이름은 바로 아래 안내 줄·드롭다운에 보임
+        return "선택한 기준점과 현재 네트워크 상태를 비교하여 성능 저하 구간을 진단합니다."
+    if no_match:
+        return "이 네트워크의 기준점이 없어 <b>일반 기준값</b>과 비교합니다 (정확도 낮음)."
+    return "<b>일반 기준값</b>과 비교하여 진단합니다 (정확도 낮음)."
+
+
 def match_text(match, info):
     b = (match or {}).get("baseline")
-    ssid = info.ssid if info and info.ssid else "지금 네트워크"
+    ssid = info.ssid if info and info.ssid else None
     if b and match.get("exact"):
-        return "ok", f"지금 네트워크({ssid})에 맞는 기준이 있어요: {b['name']}"
+        return "ok", f"현재 네트워크와 일치하는 기준점: {b['name']}"     # Wi-Fi 이름은 머리글에
     if b:
         when = measured_label(b.get("measured_at") / 1000 if b.get("measured_at") else None, b.get("time_slot"))
-        return "warn", (f"같은 Wi-Fi({ssid}) 기준이 있지만 측정한 시간대가 지금과 달라요: {b['name']} ({when}). "
-                        "진단은 이 기준으로 비교해요")
-    return "none", f"지금 네트워크({ssid})에 맞는 기준이 없어요. 새 기준을 측정하거나 일반 기준값으로 진단할 수 있어요."
+        return "warn", f"같은 Wi-Fi({ssid})의 기준점이 있으나 측정 시간대가 다릅니다: {b['name']} ({when})"
+    if not ssid:                                 # 11-22: '현재 네트워크(현재 네트워크)' 처럼 겹쳐 나왔음
+        return "none", "Wi-Fi 에 연결되어 있지 않아 일치하는 기준점을 찾을 수 없습니다 (일반 기준값으로 진단 가능)."
+    return "none", f"현재 네트워크({ssid})와 일치하는 기준점이 없습니다 (일반 기준값으로 진단 가능)."
 
 
 # ---------------------------------------------------------------- 실시간 그래프 버퍼

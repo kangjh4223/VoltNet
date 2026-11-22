@@ -33,7 +33,7 @@ def test_uncertain_single_metric_names_it():
     assert res.raw.label == UNCERTAIN
     r = _fallback(res)
     assert r["fallback"] and not r["ok"]
-    assert "TCP 연결 (평소 46ms → 지금 200ms)만 평소와 달라졌어요" in r["text"]
+    assert "TCP 연결 (평소 46ms → 지금 200ms)만 평소와 다릅니다" in r["text"]
     assert "여러" not in r["text"] and "배경 트래픽" not in r["text"]
 
 
@@ -41,7 +41,7 @@ def test_uncertain_multiple_metrics_lists_them():
     ev = [{"항목": "TCP 연결", "평소": 46, "현재": 200, "단위": "ms"},
           {"항목": "DNS 실패율", "평소": 0, "현재": 40, "단위": "%"}]
     text = fallback_text(UNCERTAIN, ev)
-    assert text.startswith("여러 항목이 함께 나빠졌어요:")
+    assert text.startswith("여러 항목이 함께 나빠졌습니다:")
     assert "TCP 연결 (평소 46ms → 지금 200ms)" in text and "DNS 실패율 (평소 0.0% → 지금 40%)" in text
 
 
@@ -65,8 +65,8 @@ def test_payload_has_evidence_with_units():
 # ---------------------------------------------------------------- 정상 + 신호 약함 경고
 def test_weak_signal_warning_text():
     t = fallback_text("정상", None, {"weak_signal": True, "rx_rate": 324, "rx_rate_base": 1201})
-    assert t.startswith("신호가 평소보다 약해요 (수신 링크 속도 평소 1201Mbps → 지금 324Mbps)")
-    assert "응답 속도에 영향이 없지만" in t and "큰 파일" in t
+    assert t.startswith("신호가 평소보다 약합니다 (수신 링크 속도 평소 1201Mbps → 지금 324Mbps)")
+    assert "응답 속도에는 영향이 없으나" in t and "대용량 파일" in t
     assert "링크" not in fallback_text("정상", None, {"weak_signal": True, "rx_rate": None})
     assert fallback_text("정상", None, {"busy": True}) == FALLBACK["정상"]
 
@@ -119,8 +119,8 @@ def test_isp_text_checks_other_devices_first():
     from netdiag.explain.llm import PROMPT_VERSION, SYSTEM_PROMPT
     t = fallback_text("회선(통신사) 문제")
     assert "같은 Wi-Fi 를 쓰는 다른 기기(TV, 휴대폰, 다른 컴퓨터)" in t
-    assert t.index("다른 기기") < t.index("통신사 회선 문제일 수 있으니")
-    assert "그런 기기가 없는데도 계속되면" in t
+    assert t.index("다른 기기") < t.index("통신사 회선 문제일 수 있으므로")
+    assert "해당 기기가 없는데도 계속되면" in t
     assert "회선(통신사) 문제" in SYSTEM_PROMPT and "다른 기기" in SYSTEM_PROMPT and PROMPT_VERSION == "v1.4"
     assert "이 노트북 자신이 주고받는 양" in SYSTEM_PROMPT and "내 트래픽 포화" in SYSTEM_PROMPT
     res = _result(ext_rtt_p90=200)                       # 공유기 정상 + 외부 나쁨
@@ -212,9 +212,16 @@ def test_llm_off_by_default_even_with_key(monkeypatch):
 
 
 def test_fallback_texts_are_short():
-    """안내 문구는 2~3문장 (11-20: 길어서 줄임). 복합·불확실의 지표 목록 문구도."""
+    """안내 문구는 2~3문장 (11-20: 길어서 줄임), 11-21 부터 '~합니다' 체. 복합·불확실의 지표 목록 문구도."""
     import re
     for label, text in FALLBACK.items():
-        n = len([x for x in re.split(r"(?<=요)\.\s*", text) if x.strip()])
+        n = len([x for x in re.split(r"(?<=다)\.\s*", text) if x.strip()])
         assert 2 <= n <= 3, (label, n)
     assert len(fallback_text(UNCERTAIN, [{"항목": "TCP 연결", "평소": 46, "현재": 200, "단위": "ms"}]).split(". ")) == 2
+
+
+def test_isp_name_fills_contact_line():
+    """통신사를 알면 회선 문제 안내의 문의처를 이름으로 (PR #2). 문구를 바꿔도 치환이 계속 맞는지 확인."""
+    t = fallback_text("회선(통신사) 문제", isp="SK브로드밴드")
+    assert "SK브로드밴드 회선 문제일 수 있으므로 SK브로드밴드 고객센터에 문의하십시오" in t
+    assert fallback_text("회선(통신사) 문제") == FALLBACK["회선(통신사) 문제"]

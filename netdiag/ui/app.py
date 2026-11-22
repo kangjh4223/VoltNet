@@ -21,7 +21,7 @@ def make_app():
         except (AttributeError, OSError):
             pass
     try:                                    # Windows 제목 표시줄·기본 대화상자도 어두운 색으로 (Qt 6.8+)
-        app.styleHints().setColorScheme(Qt.ColorScheme.Dark)
+        app.styleHints().setColorScheme(Qt.ColorScheme.Light)
     except AttributeError:
         pass
     font, mono = theme.pick_font(), theme.pick_font(theme.MONO_CANDIDATES)
@@ -47,6 +47,15 @@ def run(engine, cfg, sim=False, baseline_sec=None, capture=None):
         from PySide6.QtCore import QSettings
         settings = QSettings("netdiag", "netdiag-ui")
     ctl, win = build(engine, cfg, sim, baseline_sec, settings)
+    if capture:                              # 캡처는 화면 크기와 상관없이 같은 크기 (노트북 1536x816 의 92% 와 같음)
+        win.resize(1360, 750)
+    else:                                    # Wi-Fi 를 바꾸면 화면 Wi-Fi 줄·일치 안내도 따라가게 (11-22)
+        ctl.start_net_watch()
+        app.aboutToQuit.connect(ctl.stop_net_watch)
+    if not capture:                          # 알림 영역 아이콘: 측정 중에 창을 닫아도 숨겨 두고 계속 측정
+        from netdiag.ui import tray
+        if tray.available():
+            win.attach_tray(tray.Tray(win, app.windowIcon()))
     win.show()
     flow = None
     if capture:
