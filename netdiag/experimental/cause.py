@@ -12,7 +12,9 @@
   - 진단 없음·판정 중·복합·불확실 → 같은 전파(같은 공유기·같은 대역)만 뺌 ('other_radio'). 같은 전파의 다른 SSID 로
     옮겨 봐야 같은 공기를 쓰고, 측정 오차로 옮기는 '헛갈아타기'만 생긴다 (11/21 집: 같은 공유기 5G 로 +2.1점에 갈아탐)
 """
+import os
 import sqlite3
+import subprocess
 import time
 
 from netdiag.analysis.rules import (CONGESTION, DISCONNECTED, DNS, ISP, NORMAL, OWN_TRAFFIC, UNCERTAIN,
@@ -109,3 +111,33 @@ def usable_diagnosis(diag, ssid, now, max_age_sec=300):
 
 def now():
     return time.time()
+
+
+def main_db_path(explicit=None, default=None, common_dir=None):
+    """판정을 읽을 메인 진단 DB 경로. 순서: --db → 이 폴더의 data/netdiag.db (있으면) → git worktree 면 메인 체크아웃의
+    data/netdiag.db (있으면) → 이 폴더 경로 그대로(없음). 실험 브랜치 작업 폴더(worktree)에는 data/ 가 없고 화면은 메인 폴더에서
+    켜서 DB 가 거기 있다 (2026-11-22). common_dir: 테스트용 (git 을 안 부름)."""
+    if explicit:
+        return explicit
+    from netdiag.config import DEFAULT_DB_PATH, ROOT
+    default = default or DEFAULT_DB_PATH
+    if os.path.exists(default):
+        return default
+    if common_dir is None:
+        common_dir = _git_common_dir(ROOT)
+    if common_dir:
+        cand = os.path.join(os.path.dirname(os.path.normpath(common_dir)), "data", "netdiag.db")
+        if os.path.exists(cand):
+            return cand
+    return default
+
+
+def _git_common_dir(root):
+    """git 저장소들이 같이 쓰는 .git 폴더 (worktree 면 메인 체크아웃의 .git). 못 구하면 None."""
+    try:
+        r = subprocess.run(["git", "-C", root, "rev-parse", "--path-format=absolute", "--git-common-dir"],
+                           capture_output=True, text=True, timeout=5,
+                           creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return r.stdout.strip() or None if r.returncode == 0 else None

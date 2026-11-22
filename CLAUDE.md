@@ -290,7 +290,7 @@ python -m netdiag wifi-bench [--rounds 3] [--gap 0]   # (실험) 짧은 측정 �
 python -m netdiag wifi-setup --probe-iface "Wi-Fi 2"  # (실험) 관리자 작업 설치 (UAC 1번) → 이후 외장 측정에 UAC 없음 (taskhelper.py)
 python -m netdiag wifi-setup --status                 #        설치 상태 (허용 어댑터, 도우미가 최신인지)
 python -m netdiag wifi-setup --remove                 #        작업·도우미 파일 삭제 (UAC 1번). 앱 코드(도우미)를 고친 뒤엔 다시 설치
-python -m netdiag wifi-dual --probe-iface "Wi-Fi 2" [--backup 프로필] [--minutes 10] [--dry-run] [--db <메인 DB>]
+python -m netdiag wifi-dual --probe-iface "Wi-Fi 2" [--backup 프로필] [--minutes 10] [--dry-run] [--db <메인 DB, 기본 자동>]
                                                    # (실험) 이중 연결: 외장을 예비(다른 회선 우선)에 붙여 두고 메인 진단이 문제를
                                                    # 확정하면 우선순위를 바꿔 새 연결을 예비로, 원래가 회복되면 되돌림 (dual.py)
 
@@ -515,6 +515,15 @@ LLM: 쓰지 않음 (설계 결정 1, 2026-11-18). 코드에서 기본 꺼짐 (�
         작업 스케줄러 도우미가 설치돼 있으면 UAC 없음. 끝날 때(Ctrl+C·`--minutes`) 전환돼 있으면 되돌리고 외장도 원래 네트워크로
       - 주의: 이미 열린 연결(TCP)은 원래 어댑터에 남음(새 연결만 예비로). 둘 다 2.4GHz 면 같은 채널끼리 방해(경고 출력).
         `--dry-run` 이면 판단만 ('여기서 바꿨을 거예요'). 기록 `reports/experimental/dual-*.json` (전환·복귀 시각·이유·측정값)
+      - **진단 DB 자동 찾기 + 판정 없을 때 직접 판정** (2026-11-22, 사용자 결정): 작업 폴더(worktree)에는 `data/` 가 없고 화면은
+        메인 폴더에서 켜서 `--db` 를 빠뜨리면 '진단 DB 없음'으로 전환을 못 했음 → `cause.main_db_path`: `--db` → 이 폴더
+        `data/netdiag.db` → git 메인 체크아웃(`git rev-parse --git-common-dir` 의 부모)의 `data/netdiag.db` (wifi-switch `--cause auto` 도).
+        진단 판정을 못 쓰면(DB 없음·진단 안 켬·30초 넘게 오래됨·다른 Wi-Fi) `dual.fallback_verdict`: 원래 네트워크를 내장 IP 로 묶어
+        직접 잰 공유기·외부 ping(최근 60초)을 **일반 기준값**(`thresholds.json` `default_baseline`, 메인의 '고정 기준')과 메인과 같은
+        나쁨 조건(`status.level_for`)으로 비교 → 공유기 손실 ≥ 80% 끊김(인터넷이 되면 공유기만 ping 막음으로 보고 공유기 지표 모름) /
+        나쁜 것 없음 정상 / 내장 트래픽 1초 값 p90 ≥ 3Mbps 면 내 트래픽 포화 / 공유기 지표 나쁨 혼잡·간섭 / 외부만 나쁨 회선 문제.
+        지터·DNS·TCP·신호는 안 봄. 콘솔 줄 '진단 …' 대신 '직접 …', 근거가 바뀔 때 한 줄, 전환 기록에 `source`·`verdict_why`.
+        일반 기준값은 평소 지연이 큰 곳(핫스팟 저녁 등)에서 오판할 수 있어 메인 진단 판정이 있으면 늘 그쪽을 먼저 씀
       - **실기 성공 (11/22 새벽, 집)**: 메인 진단(콘솔, 일반 기준값, 세션 5) + `wifi-dual --probe-iface "Wi-Fi 2" --no-download
         --minutes 15 --db <메인 DB>`, 데스크탑 스팀으로 회선 채움. 예비 자동 = 핫스팟 'LG유플러스 · 다른 회선' (`dual-20261122-004621.json`)
         | 시각 | 일 |

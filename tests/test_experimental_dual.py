@@ -82,3 +82,48 @@ def test_choose_backup_prefers_other_line_then_other_router():
     assert dual.choose_backup(res[:1], pr) is None
     info = dual.backup_info(res[1], pr)
     assert info == {"same_router": True, "same_radio": False, "same_line": True}
+
+
+MAIN_CFG = {   # thresholds.json 의 해당 부분 (일반 기준값 + 나쁨 조건)
+    "metrics": {"gw_rtt_p90": {"dir": "up", "mode": "ratio", "bad": {"ratio": 2.0, "abs": 10}, "very_bad": {"ratio": 3.0, "abs": 30}},
+                "gw_loss_pct": {"dir": "up", "mode": "diff", "bad": {"abs": 3}, "very_bad": {"abs": 10}},
+                "ext_rtt_p90": {"dir": "up", "mode": "ratio", "bad": {"ratio": 1.5, "abs": 20}, "very_bad": {"ratio": 2.0, "abs": 50}},
+                "ext_loss_pct": {"dir": "up", "mode": "diff", "bad": {"abs": 4}, "very_bad": {"abs": 10}},
+                "bg_mbps": {"dir": "up", "mode": "absolute", "bad": {"value": 3.0}, "very_bad": {"value": 10.0}}},
+    "default_baseline": {"gw_rtt_p90": {"median": 5, "p90": 15}, "gw_loss_pct": {"median": 0, "p90": 1},
+                         "ext_rtt_p90": {"median": 40, "p90": 70}, "ext_loss_pct": {"median": 0, "p90": 1}},
+    "rules": {"disconnect_loss_pct": 80},
+}
+GW_OK = {"n": 60, "loss_pct": 0.0, "p90": 4.0}
+
+
+def test_fallback_verdict_uses_default_baseline():
+    assert dual.fallback_verdict(GW_OK, QUIET, 0.1, MAIN_CFG)[0] == NORMAL
+    v, why = dual.fallback_verdict(GW_OK, BAD, 0.2, MAIN_CFG)                 # 집 회선 꽉 참 (외부 손실 10%, p90 120)
+    assert v == ISP and "외부 손실 10%" in why
+    assert dual.fallback_verdict(GW_OK, BAD, 40.0, MAIN_CFG)[0] == OWN_TRAFFIC  # 노트북이 받는 중이면 내 탓
+    assert dual.fallback_verdict(GW_OK, dict(QUIET, p90=100.0), 0, MAIN_CFG)[0] == NORMAL   # 105ms 미만은 정상
+    assert dual.fallback_verdict(dict(GW_OK, p90=45.0), BAD, 0, MAIN_CFG)[0] == CONGESTION  # 공유기 구간부터 나쁨
+    assert dual.fallback_verdict(GW_OK, dict(QUIET, n=5), 0, MAIN_CFG)[0] is None
+
+
+def test_fallback_verdict_gateway_loss():
+    from netdiag.analysis.rules import DISCONNECTED
+    dead = {"n": 60, "loss_pct": 100.0, "p90": None}
+    assert dual.fallback_verdict(dead, {"n": 60, "loss_pct": 100.0, "p90": None}, 0, MAIN_CFG)[0] == DISCONNECTED
+    assert dual.fallback_verdict(dead, QUIET, 0, MAIN_CFG)[0] == NORMAL       # 공유기만 ping 을 막음 → 공유기 지표 모름
+    assert dual.fallback_verdict(None, BAD, 0, MAIN_CFG)[0] == ISP            # 공유기 측정 없음
+
+
+def test_fallback_matches_frozen_thresholds():
+    from netdiag.config import load_config
+    cfg = load_config()
+    for k, v in MAIN_CFG["default_baseline"].items():
+        assert cfg["default_baseline"][k] == v
+    for k, v in MAIN_CFG["metrics"].items():
+        assert {a: b for a, b in cfg["metrics"][k].items() if not a.startswith("_")} == v
+
+
+def test_p90_recent():
+    s = [(100 + i, float(i)) for i in range(11)] + [(0, 999.0)]
+    assert dual.p90_recent(s, 110, 60) == 9.0 and dual.p90_recent([], 0) is None

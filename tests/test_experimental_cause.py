@@ -162,3 +162,17 @@ def test_line_of_compares_public_ip_without_storing_it(monkeypatch):
     assert "203.0.113.7" not in str(a) + str(b)                          # 결과(JSON)에 공인 IP 를 남기지 않음
     assert xcli._line_of(None, "203.0.113.7", cache) == {"isp": None, "same_as_current": None, "line_id": None}
     assert xcli._line_of("10.0.0.2", "203.0.113.7", cache, salt="s")["line_id"] == __import__("netdiag.experimental.netmemo", fromlist=["x"]).line_id("s", "203.0.113.7")
+
+
+def test_main_db_path(tmp_path):
+    here = tmp_path / "wt" / "data" / "netdiag.db"
+    main_db = tmp_path / "main" / "data" / "netdiag.db"
+    main_db.parent.mkdir(parents=True)
+    main_db.write_bytes(b"")
+    common = str(tmp_path / "main" / ".git")
+    assert cause.main_db_path("given.db", str(here), common) == "given.db"
+    assert cause.main_db_path(None, str(here), common) == str(main_db)          # worktree → 메인 체크아웃 DB
+    here.parent.mkdir(parents=True)
+    here.write_bytes(b"")
+    assert cause.main_db_path(None, str(here), common) == str(here)             # 이 폴더에 있으면 그것
+    assert cause.main_db_path(None, str(tmp_path / "x" / "n.db"), str(tmp_path / "none" / ".git")) == str(tmp_path / "x" / "n.db")

@@ -663,8 +663,7 @@ def _cause_setup(args, alias):
         mode, reason = cause.DEFAULT
         return {"verdict": None, "mode": mode, "reason": reason, "source": "--cause none"}
     if args.cause == "auto":
-        from netdiag.config import DEFAULT_DB_PATH
-        db = getattr(args, "db", None) or DEFAULT_DB_PATH
+        db = cause.main_db_path(getattr(args, "db", None))
         if not os.path.exists(db):
             verdict, source = None, f"진단 DB 가 없어요 ({db}). 진단을 다른 폴더에서 켰다면 --db 로 그 DB 를 알려 주세요"
         else:
@@ -988,10 +987,11 @@ def cmd_wifi_dual(args):
         sys.exit("wifi-dual 은 Windows 에서만 돼요.")
     if not args.probe_iface:
         sys.exit("예비용 외장 어댑터를 알려 주세요: --probe-iface \"Wi-Fi 2\"")
-    from netdiag.config import DEFAULT_DB_PATH
+    from netdiag.config import load_config
     from netdiag.experimental import cause, dual, probe_live as pl
     from netdiag.experimental.elevate import bridge_metric, current_metrics
     cfg = load_switch_config(args.switch_config)
+    main_cfg = load_config()
     dcfg = dict(dual.DEFAULT, **cfg.get("dual", {}))
     if args.backup:
         args.profile = [args.backup]
@@ -1003,7 +1003,12 @@ def cmd_wifi_dual(args):
     alias, orig_ssid, orig_profile, targets, route = _prepare(args, cfg)
     w0 = pl.wifi_state(alias)
     primary_radio = (router_key(w0.get("bssid")), _band(w0.get("band")))
-    db = args.db or DEFAULT_DB_PATH
+    db = cause.main_db_path(args.db)
+    if os.path.exists(db):
+        print(f"진단 판정: {db} (진단이 꺼져 있거나 오래되면 직접 재서 일반 기준값으로 판정)")
+    else:
+        print("진단 DB 를 못 찾았어요 → 원래 네트워크를 직접 재서 일반 기준값(thresholds.json default_baseline)으로 판정해요"
+              " (진단 화면 DB 가 다른 곳이면 --db)")
     log = {"time": time.time(), "interface": alias, "probe_interface": args.probe_iface, "dry_run": args.dry_run,
            "config": dcfg, "primary": orig_ssid, "backup": None, "events": []}
     created, st = [], {"results": []}
@@ -1035,8 +1040,19 @@ def cmd_wifi_dual(args):
         pip, pgw, _ = pl.ip_config(alias)
         ext = cfg["probe"]["ext_host"]
         pingers = {"p_ext": pl.Pinger(pip, ext, 1.0), "b_ext": pl.Pinger(bip, ext, 1.0)}
+        if pgw:                                                   # 진단 판정이 없을 때 직접 판정용 (공유기 구간)
+            pingers["p_gw"] = pl.Pinger(pip, pgw, 1.0)
         for p in pingers.values():
             p.start()
+        try:
+            import psutil
+        except ImportError:
+            psutil = None
+
+        def nic_bytes():                                          # 내장(원래 네트워크) 트래픽 (내 트래픽 포화 판정용)
+            c = psutil.net_io_counters(pernic=True).get(alias) if psutil else None
+            return (c.bytes_recv + c.bytes_sent) if c else None
+        traffic, last_b, last_t, last_src = [], nic_bytes(), time.time(), None
         log["backup"] = {"ssid": best["ssid"], **info}
         can_switch = bool(guard and guard.active) and not args.dry_run
         normal = guard.metric if guard else None
@@ -1047,8 +1063,14 @@ def cmd_wifi_dual(args):
               f"{' — 시험 모드: 판단만 하고 우선순위는 안 바꿔요' if not can_switch else ''}")
         try:
             while end is None or time.time() < end:
-                time.sleep(5)
+                for _ in range(5):                                # 1초마다 트래픽, 5초마다 판단
+                    time.sleep(1)
+                    b, t = nic_bytes(), time.time()
+                    if b is not None and last_b is not None and t > last_t:
+                        traffic.append((t, (b - last_b) * 8 / 1e6 / (t - last_t)))
+                    last_b, last_t = b, t
                 now = time.time()
+                traffic = [x for x in traffic if now - x[0] <= dcfg["window_sec"]]
                 for p in pingers.values():                        # 오래된 측정은 버림 (계속 돌아서)
                     p.samples["idle"] = [x for x in p.samples.get("idle", []) if now - x[0] <= dcfg["window_sec"]]
                 ps = dual.light_stats(pingers["p_ext"].samples.get("idle"), now, dcfg["window_sec"])
@@ -1057,14 +1079,24 @@ def cmd_wifi_dual(args):
                 if os.path.exists(db):
                     verdict, vwhy = cause.usable_diagnosis(cause.latest_diagnosis(db), orig_ssid, now,
                                                            dcfg["verdict_max_age_sec"])
+                src = "진단"
+                if not verdict:                                   # 진단 판정을 못 쓰면 직접 잰 값 + 일반 기준값
+                    gs = dual.light_stats((pingers.get("p_gw") and pingers["p_gw"].samples.get("idle")) or [],
+                                          now, dcfg["window_sec"])
+                    verdict, fwhy = dual.fallback_verdict(gs, ps, dual.p90_recent(traffic, now, dcfg["window_sec"]),
+                                                          main_cfg, dcfg["min_samples"])
+                    src, vwhy = "직접", f"{vwhy} → 일반 기준값: {fwhy}"
+                if src != last_src and ctl.state == dual.PRIMARY:
+                    print(f"  판정 근거: {'메인 진단' if src == '진단' else '직접 측정 + 일반 기준값'} ({vwhy})")
+                last_src = src
                 mode = cause.policy_for(verdict)[0]
                 action, reason = ctl.step(now, verdict, mode, dual.backup_fits(mode, info), ps, bs)
                 if action or now - last_print >= 30:
                     last_print = now
                     print(f"[{time.strftime('%H:%M:%S')}] {'예비 사용 중' if ctl.state == dual.BACKUP else '원래 네트워크'}"
-                          f" · 진단 {verdict or '-'} · 원래 {_fmt_light(ps)} · 예비 {_fmt_light(bs)} · {reason}")
+                          f" · {'진단' if src == '진단' else '직접'} {verdict or '-'} · 원래 {_fmt_light(ps)} · 예비 {_fmt_light(bs)} · {reason}")
                 if action == "switch":
-                    ev("switch", verdict=verdict, reason=reason, primary=ps, backup=bs)
+                    ev("switch", verdict=verdict, source=src, verdict_why=vwhy, reason=reason, primary=ps, backup=bs)
                     if can_switch:
                         m = bridge_metric([c["metric"] for c in current_metrics(alias)])
                         done = m is not None and guard.set_metric(m)
@@ -1155,7 +1187,7 @@ def add_parsers(sub):
     s.add_argument("--cause", default="auto",
                    help="느린 원인(진단 판정)에 따라 후보 고르기: auto(기본, 최근 5분 같은 Wi-Fi 진단), none(판정 안 씀), "
                         "회선·dns·끊김(다른 공유기만), 혼잡·신호(같은 대역만 뺌), 내트래픽·정상(갈아타지 않음)")
-    s.add_argument("--db", default=None, help="진단 판정을 읽을 메인 기능 DB (기본 data/netdiag.db)")
+    s.add_argument("--db", default=None, help="진단 판정을 읽을 메인 기능 DB (기본: 이 폴더 data/netdiag.db, 없으면 git 메인 체크아웃의 것)")
     s.set_defaults(func=cmd_wifi_switch)
 
     s = sub.add_parser("wifi-dual", help="(실험) 이중 연결: 외장을 예비 Wi-Fi 에 붙여 두고 진단이 문제를 확정하면 우선순위 전환")
@@ -1163,7 +1195,7 @@ def add_parsers(sub):
     s.add_argument("--backup", default=None, help="예비로 쓸 프로필 (없으면 재서 다른 회선 우선으로 고름)")
     s.add_argument("--minutes", type=float, default=None, help="이 시간(분)만 지켜보고 끝냄 (없으면 Ctrl+C 까지)")
     s.add_argument("--dry-run", action="store_true", help="판단만 하고 우선순위는 안 바꿈")
-    s.add_argument("--db", default=None, help="진단 판정을 읽을 메인 기능 DB (기본 data/netdiag.db)")
+    s.add_argument("--db", default=None, help="진단 판정을 읽을 메인 기능 DB (기본: 이 폴더 data/netdiag.db, 없으면 git 메인 체크아웃의 것)")
     s.set_defaults(func=cmd_wifi_dual)
 
     s = sub.add_parser("wifi-setup", help="(실험) 관리자 작업 설치: 외장으로 잴 때 UAC 창 없이 (설치·제거 때 UAC 1번)")

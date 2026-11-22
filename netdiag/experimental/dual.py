@@ -13,6 +13,8 @@
 """
 import statistics
 
+from netdiag.analysis import status as mstatus
+from netdiag.analysis.rules import CONGESTION, DISCONNECTED, ISP, NORMAL, OWN_TRAFFIC
 from netdiag.experimental import cause
 
 PRIMARY, BACKUP = "primary", "backup"
@@ -41,6 +43,47 @@ def light_stats(samples, now, window_sec=60):
     p90 = ok[min(len(ok) - 1, int(round(0.9 * (len(ok) - 1))))] if ok else None
     return {"n": len(w), "loss_pct": 100.0 * (len(w) - len(ok)) / len(w) if w else None, "p90": p90,
             "p50": statistics.median(ok) if ok else None}
+
+
+def p90_recent(samples, now, window_sec=60):
+    """[(시각, 값)] → 최근 window 값들의 p90 (light_stats 와 같은 방식). 없으면 None (순수 함수)."""
+    v = sorted(x for t, x in samples or [] if now - t <= window_sec and x is not None)
+    return v[min(len(v) - 1, int(round(0.9 * (len(v) - 1))))] if v else None
+
+
+def fallback_verdict(gw, ext, traffic_mbps, main_cfg, min_samples=10):
+    """메인 진단 판정을 못 쓸 때(DB 없음·진단 안 켬·오래됨·다른 Wi-Fi) 대신 쓰는 판정 (순수 함수, 2026-11-22 사용자 결정).
+    원래 네트워크를 직접 잰 공유기·외부 ping(최근 60초)을 **일반 기준값**(thresholds.json default_baseline, 기준점이 없을 때
+    메인 진단이 쓰는 값)과 메인과 같은 '나쁨' 조건(status.level_for)으로 비교해서, 원인 판정 이름으로 돌려준다:
+    공유기 손실 ≥ 끊김 기준 → 공유기 연결 끊김, 나쁜 지표가 없으면 정상, 내 트래픽(1초 값 p90) ≥ 3Mbps 면 내 트래픽 포화,
+    공유기 지표가 나쁘면 Wi-Fi 혼잡·간섭(신호·혼잡 구분은 못 함, 둘 다 '다른 대역도 됨'), 외부만 나쁘면 회선 문제.
+    지터·DNS·TCP·신호는 안 봄 (가벼운 측정). 반환: (판정 또는 None, 이유)."""
+    if (ext.get("n") or 0) < min_samples:
+        return None, "직접 측정이 아직 적어요"
+    metrics, base = main_cfg["metrics"], main_cfg.get("default_baseline") or {}
+    cut = (main_cfg.get("rules") or {}).get("disconnect_loss_pct", 80)
+    use_gw = bool(gw) and (gw.get("n") or 0) >= min_samples and gw.get("loss_pct") is not None
+    if use_gw and gw["loss_pct"] >= cut:
+        if ext.get("loss_pct") is not None and ext["loss_pct"] < cut:
+            use_gw = False                  # 인터넷은 되는데 공유기만 ping 에 답을 안 함 (막아 둔 곳) → 공유기 지표 모름
+        else:
+            return DISCONNECTED, f"공유기 손실 {gw['loss_pct']:.0f}%"
+    bad = []
+    checks = [("외부 응답 p90", "ext_rtt_p90", ext.get("p90")), ("외부 손실", "ext_loss_pct", ext.get("loss_pct"))]
+    if use_gw:
+        checks = [("공유기 응답 p90", "gw_rtt_p90", gw.get("p90")), ("공유기 손실", "gw_loss_pct", gw.get("loss_pct"))] + checks
+    for name, key, value in checks:
+        if key in metrics and mstatus.level_for(value, base.get(key), metrics[key]) in (mstatus.BAD, mstatus.VERY_BAD):
+            bad.append((name, key, value))
+    if not bad:
+        return NORMAL, "일반 기준값 안"
+    txt = ", ".join(f"{n} {v:.0f}{'%' if 'loss' in k else 'ms'}" for n, k, v in bad)
+    bg = ((metrics.get("bg_mbps") or {}).get("bad") or {}).get("value")
+    if traffic_mbps is not None and bg is not None and traffic_mbps >= bg:
+        return OWN_TRAFFIC, f"{txt} · 내 트래픽 {traffic_mbps:.0f}Mbps"
+    if any(k.startswith("gw_") for _, k, _ in bad):
+        return CONGESTION, txt
+    return ISP, txt
 
 
 def backup_fits(mode, info):
