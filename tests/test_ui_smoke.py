@@ -619,3 +619,23 @@ def test_every_window_gets_square_corners_filter(app):
         box.close()
     finally:
         app.removeEventFilter(f)
+
+
+def test_verdict_title_icon_without_box(app):
+    """판정 이름 (11-22): 상자 없이 아이콘 + 큰 글씨. 판정 중 = 도는 원호, 정상 = 초록 체크 + 파랑, 문제 = 주황 삼각형.
+    '현재 판정' 글씨 색은 판정과 상관없이 같음."""
+    from netdiag.ui import theme
+    from netdiag.ui.viewmodel import Banner
+    from netdiag.ui.widgets.verdict_banner import VerdictBanner
+    b = VerdictBanner()
+    b.show()
+    seen = set()
+    for kind, title, icon, color in (("warmup", "판정 중", "spin", theme.TEXT), ("normal", "정상", "ok", theme.BLUE),
+                                     ("problem", "Wi-Fi 혼잡·간섭", "warn", theme.ORANGE)):
+        b.set_banner(Banner(kind, title, "근거"), [])
+        st = b.title.styleSheet()
+        assert b.icon.kind == icon and color in st and "border:" not in st
+        assert b.icon.timer.isActive() is (icon == "spin")                  # 판정 중일 때만 돎
+        seen.add(b.caption.styleSheet())
+    assert len(seen) == 1 and theme.MUTED in seen.pop()
+    b.close()

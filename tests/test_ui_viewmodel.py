@@ -87,7 +87,7 @@ def test_segments_normal_unknown_uncertain_warmup():
 # ---------------------------------------------------------------- 배너
 def test_banner_kinds():
     w = VM.banner(None, elapsed=20, warmup_sec=60)
-    assert w.kind == "warmup" and "40초" in w.sub
+    assert w.kind == "warmup" and w.sub == "평소 상태와 비교할 측정값을 수집하고 있습니다."
     r = _res(gw_rtt_p90=48, gw_loss_pct=7, gw_jitter=14)
     b = VM.banner(r, verdict_since=948, now=1000)
     assert (b.kind, b.title) == ("problem", CONGESTION)
