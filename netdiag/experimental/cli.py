@@ -690,6 +690,8 @@ def cmd_wifi_switch(args):
     cfg = load_switch_config(args.switch_config)
     if args.min_gain is not None:
         cfg["switch"]["min_gain_pct"] = args.min_gain
+    if args.min_gain_abs is not None:
+        cfg["switch"]["min_gain_abs"] = args.min_gain_abs
     from netdiag.experimental import cause
     from netdiag.experimental.scan import router_key
     alias, orig_ssid, orig_profile, targets, route = _prepare(args, cfg)
@@ -1147,7 +1149,9 @@ def add_parsers(sub):
     s.add_argument("--no-seamless", action="store_true",
                    help="--probe-iface 여도 끊김 없이 갈아타기를 쓰지 않음 (내장만 바로 갈아탐)")
     s.add_argument("--min-gain", type=float, default=None,
-                   help="(실험) 지금보다 이 %% 이상 높을 때만 갈아타기 (기본 0 = 점수 최고로)")
+                   help="(실험) 지금보다 이 %% 이상 높을 때만 갈아타기 (기본 0)")
+    s.add_argument("--min-gain-abs", type=float, default=None,
+                   help="지금보다 이 점수 이상 높을 때만 갈아타기 (기본 설정 파일 10점, 0 이면 점수 최고로)")
     s.add_argument("--cause", default="auto",
                    help="느린 원인(진단 판정)에 따라 후보 고르기: auto(기본, 최근 5분 같은 Wi-Fi 진단), none(판정 안 씀), "
                         "회선·dns·끊김(다른 공유기만), 혼잡·신호(같은 대역만 뺌), 내트래픽·정상(갈아타지 않음)")

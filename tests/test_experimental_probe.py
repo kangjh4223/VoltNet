@@ -202,3 +202,11 @@ def test_bench_analyze_drops_download_when_mixed():
     assert res["note"] and "다운로드 빼고" in bench.format_report(res, [(3, 2)], 30, 10)
     res2 = bench.analyze([{"round": 1, "ssid": "a", "raw": a}], cfg, [(3, 2)])
     assert res2["note"] is None
+
+
+def test_default_min_gain_blocks_noise_but_keeps_real_switch():
+    """2026-11-22 min_gain_abs 10: 11/21 브라우저 다운로드 때 +1.8~2.1점 헛갈아타기는 막고, 스팀 때 핫스팟 +16점은 통과."""
+    sw = load_switch_config()["switch"]
+    assert sw["min_gain_abs"] == 10
+    assert choose_switch([_r("home", 70.5, True), _r("hotspot", 72.8)], sw)["switch"] is False
+    assert choose_switch([_r("home", 57.3, True), _r("hotspot", 73.3)], sw)["switch"] is True
