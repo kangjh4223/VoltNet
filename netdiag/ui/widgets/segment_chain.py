@@ -166,14 +166,14 @@ class Link(QWidget):
         p.setRenderHint(QPainter.Antialiasing)
         color, dashed = line_style(self.tone)
         y = ROW_Y
-        pen = QPen(QColor(color), 3 if self.tone in ("issue", "check") else 2,
+        pen = QPen(QColor(color), 2,           # 11-22: 문제 구간도 같은 두께 (굵은 주황 3px -> 2px, 주황 양 줄이기)
                    Qt.DashLine if dashed else Qt.SolidLine, Qt.RoundCap)
         p.setPen(pen)
         p.drawLine(QPointF(3, y), QPointF(self.width() - 3, y))
         f = self.font()
         f.setPixelSize(12)
         p.setFont(f)
-        p.setPen(QColor(theme.MUTED if self.tone not in ("issue", "check") else theme.ORANGE))
+        p.setPen(QColor(theme.MUTED))            # 선 이름(Wi-Fi / 인터넷 회선)은 늘 회색 (11-22)
         p.drawText(QRectF(0, 0, self.width(), y - 4), Qt.AlignHCenter | Qt.AlignBottom, self.caption)
         if self.chain is None:
             return
@@ -209,7 +209,7 @@ class Pill(QFrame):
     def set(self, text, tone):
         self.tone = tone
         fg, bg, border = theme.TONES.get(tone, theme.TONES["pending"])
-        width = 2 if tone in ("issue", "busy") else 1
+        width = 2 if tone == "busy" else 1       # 11-22: 문제 칸도 1px (주황 테두리 없음)
         if bg:
             line = f"{width}px solid {border}" if border else f"{width}px solid transparent"   # 테두리 없는 칸도 자리는 같게
             self.setStyleSheet(f"#pill {{ background: {bg}; border: {line}; border-radius: 6px; }}")

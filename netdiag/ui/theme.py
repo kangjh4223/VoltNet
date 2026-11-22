@@ -51,10 +51,11 @@ def blend(fg, bg, alpha):
 # 배지·구간 색 (tone -> (글자, 배경, 테두리))
 TONES = {
     "ok": (TEXT, CARD, LINE),            # 11-22: 흰 칸 + 테두리 (구간 카드 안, 사용자 결정: 회색 바탕 대신 테두리로만 구분. 한 단계 진하게)
-    "issue": (ORANGE, ORANGE_SOFT, ORANGE),
+    # 11-22 주황 양 줄이기 (사용자 결정): 문제 칸도 흰 칸 + 보통 테두리, 상태 글자만 주황 (예전: 주황 바탕 + 굵은 주황 테두리)
+    "issue": (ORANGE, CARD, LINE),
     "affected": (TEXT, CARD, LINE),
-    "warn": (ORANGE, ORANGE_SOFT, ORANGE_LINE),
-    "check": (ORANGE, CARD, ORANGE_LINE),
+    "warn": (ORANGE, CARD, LINE),
+    "check": (ORANGE, CARD, LINE),
     "unknown": (MUTED, CARD, LINE),
     "busy": (BLUE, BLUE_SOFT, BLUE_LINE),
     "pending": (MUTED, CARD, LINE),
