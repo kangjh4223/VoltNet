@@ -87,7 +87,7 @@ def test_segments_normal_unknown_uncertain_warmup():
 # ---------------------------------------------------------------- 배너
 def test_banner_kinds():
     w = VM.banner(None, elapsed=20, warmup_sec=60)
-    assert w.kind == "warmup" and "40초" in w.sub
+    assert w.kind == "warmup" and w.sub == "평소 상태와 비교할 측정값을 수집하고 있습니다."
     r = _res(gw_rtt_p90=48, gw_loss_pct=7, gw_jitter=14)
     b = VM.banner(r, verdict_since=948, now=1000)
     assert (b.kind, b.title) == ("problem", CONGESTION)
@@ -326,7 +326,7 @@ def test_name_hint_for_existing_names():
     known = {"집 오후": False, "집-오후-주말": True}
     assert VM.name_hint("새 장소 오후", known) is None and VM.name_hint("", known) is None
     assert VM.name_hint("  집 오후 ", known) == ("replace", "같은 이름의 기준점이 있습니다. 측정이 끝나면 기존 기록이 교체됩니다.")
-    assert VM.name_hint("집-오후-주말", known) == ("blocked", "실험에 사용된 기준점입니다. 다른 이름을 입력하십시오.")
+    assert VM.name_hint("집-오후-주말", known) == ("blocked", "실험에 사용된 기준점입니다. 다른 이름을 입력하세요.")
     assert T.span(600) == "10분" and T.span(90) == "1분 30초" and T.span(30) == "30초"
 
 

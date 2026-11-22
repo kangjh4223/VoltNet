@@ -47,7 +47,7 @@ def test_name_helpers():
 def test_start_baseline_free_name_strip_and_replace_confirm():
     st = Storage(":memory:")
     eng = Engine(st, CFG, lambda: SimProbeSet("normal", seed=1))
-    with pytest.raises(ValueError, match="기준 이름을 입력해 주세요"):
+    with pytest.raises(ValueError, match="기준점 이름을 입력하세요"):
         eng.start_baseline("   ")
     r = eng.start_baseline("  도서관 저녁 ", duration_sec=30)
     assert r["name"] == "도서관 저녁" and not r["needs_confirm"]
@@ -68,7 +68,7 @@ def test_baseline_used_in_experiment_is_not_replaced():
     st.append_session_note(d2, "실험: home_basic / 2차(config-v1) @ abc")   # 라벨 없이 멈춘 2차 세션도 실험
     st.create_session("diagnosis", CFG, baseline_id=bid)                # 그냥 진단은 실험 아님
     assert st.experiment_sessions(bid) == [d1, d2]
-    with pytest.raises(ValueError, match=f"실험\\(세션 {d1}, {d2}\\)에 쓰여서 교체할 수 없어요"):
+    with pytest.raises(ValueError, match=f"실험\\(세션 {d1}, {d2}\\)에 사용되어 교체할 수 없습니다"):
         eng.start_baseline("집-오후-주말", confirm_replace=True)
     assert {b["name"]: b["experiment_sessions"] for b in eng.baseline_overview()} == {"집-오후-주말": [d1, d2]}
 
@@ -100,7 +100,7 @@ def test_match_prefers_same_slot_then_nearest_then_recent():
 
 def test_start_diagnosis_unknown_name_is_an_error():
     eng = Engine(Storage(":memory:"), CFG, lambda: SimProbeSet("normal", seed=1))
-    with pytest.raises(ValueError, match="‘오타’ 이라는 기준이 없어요"):
+    with pytest.raises(ValueError, match="‘오타’ 기준점이 없습니다"):
         eng.start_diagnosis("오타")
     assert eng._ctx is None
 

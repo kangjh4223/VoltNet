@@ -1,14 +1,16 @@
-"""기준 측정 중: 진행 바(mm:ss / 10:00), 실시간 그래프, 끝나면 성공·실패 메시지. (목업 없음, 같은 스타일)"""
+"""기준점 측정 중: 진행 바(mm:ss / 10:00), 측정 지표(진단 화면과 같은 그래프 4개 + 숫자 카드 5개, 평소 비교 없음),
+끝나면 성공·실패 메시지. 지표 숫자는 Engine 의 baseline_window(최근 1분 통계, 표시용)로."""
 import time
 
-from PySide6.QtCore import Signal
-from PySide6.QtWidgets import QGridLayout, QHBoxLayout, QProgressBar, QVBoxLayout, QWidget
+from PySide6.QtCore import Qt, Signal
+from PySide6.QtWidgets import QFrame, QHBoxLayout, QProgressBar, QScrollArea, QVBoxLayout, QWidget
 
 from netdiag.ui import text as T
 from netdiag.ui import theme
+from netdiag.ui import viewmodel as VM
 from netdiag.ui.viewmodel import LiveSeries
-from netdiag.ui.widgets.common import Card, Header, button, label, scroll_page
-from netdiag.ui.widgets.metric_graph import MetricGraph
+from netdiag.ui.widgets.common import button, hline, label
+from netdiag.ui.widgets.metrics_panel import GRAPHS, MetricsPanel
 
 
 class BaselineRunScreen(QWidget):
@@ -17,25 +19,37 @@ class BaselineRunScreen(QWidget):
     goHome = Signal()
     retry = Signal()
 
-    def __init__(self, rssi_src="signal_pct"):
+    def __init__(self, cfg):
         super().__init__()
+        self.cfg = cfg
+        rssi_src = cfg.get("rssi_source", "signal_pct")
         self.series = LiveSeries(rssi_src)
         self.duration = 600
-        area, col = scroll_page()
-        self.area = area
+        # 11-22 패널 기반 (진단 화면과 같은 모양): 위 = 흰 면(제목·진행 바·버튼), 가로선, 아래 = 회색 바탕 위 측정 지표 카드
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(0)
+        self.area = area = QScrollArea()
+        area.setWidgetResizable(True)
+        area.setFrameShape(QFrame.NoFrame)
+        page = QWidget()
+        page.setObjectName("page")               # 회색 바탕 (지표 카드 영역)
+        area.setWidget(page)
         lay.addWidget(area)
-        self.header = Header("기준 측정 중")
-        self.status = self.header.add_right(label("", "mono"))
-        lay.insertWidget(0, self.header)          # 머리글 띠: 스크롤 영역 위에 고정, 창 가로 끝까지
+        col = QVBoxLayout(page)
+        col.setContentsMargins(0, 0, 0, 0)
+        col.setSpacing(0)
 
-        card = Card(margins=(30, 26, 30, 26), spacing=10)
-        self.title = label("평소 상태 측정 중", "h1")
-        card.lay.addWidget(self.title)
+        top_w = QWidget()
+        top_w.setObjectName("plainpanel")        # 카드 테두리 없이 흰 면
+        top_w.setAttribute(Qt.WA_StyledBackground, True)
+        top = QVBoxLayout(top_w)
+        top.setContentsMargins(32, 24, 32, 24)
+        top.setSpacing(10)
+        self.title = label("기준점 측정 중", "h1")
+        top.addWidget(self.title)
         self.name = label("", "muted", rich=True)
-        card.lay.addWidget(self.name)
+        top.addWidget(self.name)
         prow = QHBoxLayout()
         self.bar = QProgressBar()
         self.bar.setTextVisible(False)
@@ -44,13 +58,13 @@ class BaselineRunScreen(QWidget):
         self.clock = label("00:00 / 10:00", "mono")
         self.clock.setStyleSheet("font-size: 18px; font-weight: 700;")
         prow.addWidget(self.clock)
-        card.lay.addLayout(prow)
-        self.note = label("측정 중에는 다운로드와 영상 시청을 중지하고, 노트북을 평소 사용하는 위치에 두십시오.",
+        top.addLayout(prow)
+        self.note = label("측정 중에는 다운로드와 영상 시청을 중지하고, 노트북을 평소 사용하는 위치에 두세요.",
                           "muted", wrap=True)
-        card.lay.addWidget(self.note)
+        top.addWidget(self.note)
         self.result = label("", wrap=True)
         self.result.hide()
-        card.lay.addWidget(self.result)
+        top.addWidget(self.result)
         brow = QHBoxLayout()
         self.stop_btn = button("측정 중단", "secondary")
         self.stop_btn.clicked.connect(self.stopRequested)
@@ -58,31 +72,29 @@ class BaselineRunScreen(QWidget):
         self.diag_btn.clicked.connect(self.goDiagnosis)
         self.retry_btn = button("다시 측정", "primary")
         self.retry_btn.clicked.connect(self.retry)
-        self.home_btn = button("처음 화면으로", "secondary")
+        self.home_btn = button("홈으로", "secondary")
         self.home_btn.clicked.connect(self.goHome)
         for b in (self.stop_btn, self.diag_btn, self.retry_btn, self.home_btn):
             brow.addWidget(b)
         brow.addStretch(1)
-        card.lay.addLayout(brow)
-        col.addWidget(card)
+        top.addSpacing(4)
+        top.addLayout(brow)
+        col.addWidget(top_w)
+        col.addWidget(hline())
 
-        grid = QGridLayout()
-        grid.setSpacing(14)
-        self.g_gw = MetricGraph("공유기 RTT", None, "rtt", "ms", compact=True,
-                                help_text=T.METRIC_HELP["gw_rtt_p90"], how=T.metric_how("gw_rtt_p90"))
-        self.g_ext = MetricGraph("외부 RTT", None, "rtt", "ms", compact=True,
-                                 help_text=T.METRIC_HELP["ext_rtt_p90"], how=T.metric_how("ext_rtt_p90"))
-        grid.addWidget(self.g_gw, 0, 0)
-        grid.addWidget(self.g_ext, 0, 1)
-        col.addLayout(grid)
+        # 측정 지표: 진단 화면과 같은 모양 (11-22). 아직 기준이 없어 평소 범위·'평소 …' 줄은 없음
+        self.metrics = MetricsPanel(compare=False)
+        col.addWidget(self.metrics)
         col.addStretch(1)
 
     def start(self, name, duration, net_line=""):
         self.duration = duration
         self.series.clear()
-        self.title.setText("평소 상태 측정 중")
-        self.name.setText(f"저장될 이름: <b style='color:{theme.TEXT}'>{name}</b>")
-        self.header.subtitle.setText(f"기준 측정 중 · {net_line}" if net_line else "기준 측정 중")
+        self.on_window(None)
+        self.metrics.render_series(self.series)
+        self.title.setText("기준점 측정 중")
+        self.name.setText(f"저장될 이름: <b style='color:{theme.TEXT}'>{name}</b>"
+                          + (f"&nbsp;&nbsp;·&nbsp;&nbsp;{net_line}" if net_line else ""))   # 11-22: 머리글 대신 여기에
         self.bar.setRange(0, int(duration))
         self.on_progress(0, duration)
         self.result.hide()
@@ -96,17 +108,24 @@ class BaselineRunScreen(QWidget):
     def on_progress(self, elapsed, duration):
         self.bar.setValue(int(min(elapsed, duration)))
         self.clock.setText(f"{T.clock(elapsed)} / {T.clock(duration)}")
-        self.status.setText(f"● 측정 중 {T.clock(elapsed)}")
-        self.status.setStyleSheet(f"color: {theme.BLUE}; font-weight: 700;")
 
     def on_tick(self, items):
         self.series.feed(items)
-        now = time.time()
-        for g, m in ((self.g_gw, "gw_rtt_p90"), (self.g_ext, "ext_rtt_p90")):
-            s = self.series.s[m]
-            xs, ys = s.xy(now)
-            g.update_data(xs, ys, s.loss_x(now), [], now)
-            g.set_header(T.num(ys[-1]) if ys else "-", ("unknown", ""), "현재 값 · 1초 간격")
+        self.metrics.render_series(self.series)  # 작은 그래프 점선(평소·많음 기준)도 없음
+
+    def on_window(self, d):
+        """최근 1분 통계 (Engine baseline_window, 5초마다) -> 큰 숫자. 평소·보통 줄 없음, 숫자는 검정 (판정 안 함).
+        d 가 None 이면 '-' (측정 시작 직후)."""
+        stats = (d or {}).get("stats") or {}
+        if d:
+            self.series.feed_window(d.get("ts") or time.time(), stats)   # 공유기 지터 작은 그래프
+        for m, _ in GRAPHS:
+            v = stats.get(m)
+            self.metrics.graphs[m].set_header(T.num(v), ("ok" if v is not None else "unknown", ""), "")
+        for c in VM.cards(stats, {}, {}, self.cfg):
+            c["badge"] = ("ok" if stats.get(c["key"]) is not None else "unknown", "")
+            c["sub"], c["detail"] = "", None
+            self.metrics.cards[c["key"]].set(c)
 
     def stopping(self):
         self.stop_btn.setEnabled(False)
@@ -115,8 +134,6 @@ class BaselineRunScreen(QWidget):
     def on_done(self, ok, message):
         self.note.hide()
         self.stop_btn.hide()
-        self.status.setText("측정 끝" if ok else "측정 실패")
-        self.status.setStyleSheet(f"color: {theme.BLUE if ok else theme.ORANGE}; font-weight: 700;")
         self.title.setText("기준점 측정 완료" if ok else "기준점 저장 실패")
         self.result.setText(message)
         self.result.setStyleSheet(f"color: {theme.BLUE if ok else theme.ORANGE}; font-size: 16px; font-weight: 600;")

@@ -40,7 +40,7 @@ def test_plan_list_form_and_name_from_file(tmp_path):
     ([{"scenario": "a", "expected": "느림", "sec": 5}], "기대 판정 '느림'"),
     ([{"scenario": "a", "expected": "정상"}], "sec 가 모두"),
     ([{"scenario": "a", "expected": "정상", "sec": 0}], "0보다 커야"),
-    ([], r"단계\(steps\)가 없어요"),
+    ([], r"단계\(steps\)가 없습니다"),
 ])
 def test_plan_errors(tmp_path, steps, msg):
     with pytest.raises(ValueError, match=msg):
@@ -48,7 +48,7 @@ def test_plan_errors(tmp_path, steps, msg):
 
 
 def test_bad_plan_exits_with_message(tmp_path):
-    with pytest.raises(SystemExit, match="계획 파일을 읽을 수 없어요"):
+    with pytest.raises(SystemExit, match="계획 파일을 읽을 수 없습니다"):
         cli.main(["--db", str(tmp_path / "t.db"), "experiment", "--plan", str(tmp_path / "없음.json")])
 
 

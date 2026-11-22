@@ -149,8 +149,8 @@ def reason_sentence(verdict, evidence, detail=None):
 
 def banner(result, verdict_since=None, now=None, elapsed=None, warmup_sec=60):
     if result is None or result.verdict == WARMUP:
-        left = max(0, int(warmup_sec - (elapsed or 0)))
-        return Banner("warmup", "판정 중", f"첫 판정까지 약 {left}초 · 평소 상태와 비교할 측정값 수집 중")
+        # 11-22 (사용자 결정): 남은 초 없이 한 문장 (warmup_sec·elapsed 는 호출 쪽 호환으로 받기만)
+        return Banner("warmup", "판정 중", "평소 상태와 비교할 측정값을 수집하고 있습니다.")
     v = result.verdict
     dur = f"{T.duration(now - verdict_since)}째" if verdict_since and now else ""
     detail = confirmed_detail(result)
@@ -367,7 +367,7 @@ def name_hint(name, known):
     if not name or name not in known:
         return None
     if known[name]:
-        return "blocked", "실험에 사용된 기준점입니다. 다른 이름을 입력하십시오."
+        return "blocked", "실험에 사용된 기준점입니다. 다른 이름을 입력하세요."
     return "replace", "같은 이름의 기준점이 있습니다. 측정이 끝나면 기존 기록이 교체됩니다."
 
 
@@ -388,7 +388,7 @@ def baseline_choices(overview, auto_name=None, ssid=None):
     return out
 
 
-OTHER_WIFI_WARN = "선택한 기준점은 현재 Wi-Fi 와 다른 네트워크에서 측정되었습니다. 비교 결과 해석에 주의하십시오."
+OTHER_WIFI_WARN = "선택한 기준점은 현재 Wi-Fi 와 다른 네트워크에서 측정되었습니다. 비교 결과 해석에 주의하세요."
 
 
 def other_wifi(name, ssid_of, current_ssid):

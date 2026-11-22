@@ -229,7 +229,7 @@ def _diff_section(summary):
     diffs = personal_vs_fixed(summary)
     lines = ["## 개인 기준 vs 고정 기준: 결과가 갈린 곳", ""]
     if not diffs:
-        return lines + ["두 방식의 재생 결과가 다른 단계가 없어요.", ""]
+        return lines + ["두 방식의 재생 결과가 다른 단계가 없습니다.", ""]
     for phase in sorted({r["phase"] for r in diffs}):
         t = summary[phase]["total"]
         lines.append(f"- **{PHASE_KO[phase]}** 전체: 개인 {_acc(*t['personal'])} ({t['personal'][0]}/{t['personal'][1]}) "

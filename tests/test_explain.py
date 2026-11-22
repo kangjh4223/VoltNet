@@ -223,5 +223,17 @@ def test_fallback_texts_are_short():
 def test_isp_name_fills_contact_line():
     """통신사를 알면 회선 문제 안내의 문의처를 이름으로 (PR #2). 문구를 바꿔도 치환이 계속 맞는지 확인."""
     t = fallback_text("회선(통신사) 문제", isp="SK브로드밴드")
-    assert "SK브로드밴드 회선 문제일 수 있으므로 SK브로드밴드 고객센터에 문의하십시오" in t
+    assert "SK브로드밴드 회선 문제일 수 있으므로 SK브로드밴드 고객센터에 문의하세요" in t
     assert fallback_text("회선(통신사) 문제") == FALLBACK["회선(통신사) 문제"]
+
+
+def test_polish_frozen_module_messages():
+    """동결 모듈(baseline/, probes/, reproduction) 문구를 화면·콘솔 문체로 (11-22). 모르는 문구는 그대로."""
+    from netdiag.messages import polish
+    assert polish("기준을 저장했어요.") == "기준점을 저장했습니다."
+    assert polish("유효한 윈도우가 부족해요 (12개). 측정 중 인터넷 사용을 줄이고 다시 측정해 주세요.") == \
+        "유효한 측정 구간이 부족합니다 (12개). 측정 중 인터넷 사용을 줄이고 다시 측정하세요."
+    assert polish("외부 ping 8.8.8.8 이 처음 15개 연속 실패했지만 TCP 연결은 돼서 외부 ping 대상을 1.1.1.1 로 바꿨어요.") == \
+        "외부 ping 8.8.8.8 이 처음 15개 연속 실패했지만 TCP 연결은 되어 외부 ping 대상을 1.1.1.1 (으)로 변경했습니다."
+    assert polish("신호 측정값이 없어요.") == "신호 측정값이 없습니다."
+    assert polish("그대로인 문장") == "그대로인 문장" and polish(None) is None

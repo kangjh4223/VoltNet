@@ -26,7 +26,7 @@ class Tray(QObject):
         super().__init__(win)
         self.win, self.ctl = win, win.ctl
         self.verdict = None
-        self.hint_shown = False                  # '백그라운드에서 계속 측정해요' 는 처음 한 번만
+        self.hint_shown = False                  # '백그라운드에서 측정을 계속합니다' 는 처음 한 번만
         self.icon = QSystemTrayIcon(icon, self)
 
         menu = QMenu()
@@ -55,7 +55,7 @@ class Tray(QObject):
             v = T.verdict_name(self.verdict) if self.verdict else WARMUP
             return f"진단 중 · {v}"
         if st == BASELINE:
-            return "기준 측정 중"
+            return "기준점 측정 중"
         return "대기 중"
 
     def refresh(self):
@@ -75,9 +75,9 @@ class Tray(QObject):
                 else:
                     msg = f"{T.verdict_name(before)} → {T.verdict_name(r.verdict)}"
                 kind = QSystemTrayIcon.Information if r.verdict == "정상" else QSystemTrayIcon.Warning
-                self.notify("판정이 바뀌었어요", msg + "\n눌러서 자세히 보기", kind)
+                self.notify("판정이 변경되었습니다", msg + "\n눌러서 자세히 보기", kind)
         elif t == "baseline_done" and self.win.isHidden():
-            self.notify("기준 측정이 끝났어요" if d.get("ok") else "기준 측정이 끝나지 못했어요",
+            self.notify("기준점 측정이 완료되었습니다" if d.get("ok") else "기준점 측정이 완료되지 않았습니다",
                         d.get("message", ""), QSystemTrayIcon.Information if d.get("ok") else QSystemTrayIcon.Warning)
         elif t == "stopped":
             self.verdict = None
@@ -92,9 +92,9 @@ class Tray(QObject):
         self.win.hide()
         if not self.hint_shown:
             self.hint_shown = True
-            self.notify("백그라운드에서 계속 측정해요",
-                        "날짜 옆 ^ 안의 아이콘을 더블클릭하면 창이 다시 열려요. "
-                        "끄려면 아이콘을 오른쪽 클릭 → 완전히 종료.")
+            self.notify("백그라운드에서 측정을 계속합니다",
+                        "날짜 옆 ^ 안의 아이콘을 더블클릭하면 창이 다시 열립니다. "
+                        "종료하려면 아이콘을 오른쪽 클릭한 뒤 '완전히 종료'를 선택하세요.")
         self.refresh()
 
     def show_window(self):
@@ -111,7 +111,7 @@ class Tray(QObject):
         if not self.ctl.measuring:
             return
         self.show_window()
-        if self.win._ask("측정 멈추기", "측정을 멈출까요?", "멈추기", "계속 측정"):
+        if self.win._ask("측정 멈추기", "측정을 멈추시겠습니까?", "멈추기", "계속 측정"):
             if self.ctl.engine.state == DIAGNOSIS:
                 self.win._stop_diagnosis()
             else:
@@ -119,7 +119,7 @@ class Tray(QObject):
                 self.ctl.stop()
 
     def quit(self):
-        """완전히 종료: 측정 중이면 창을 보이고 기존 확인('측정 중이에요. 종료할까요?')을 거친다."""
+        """완전히 종료: 측정 중이면 창을 보이고 기존 확인('측정 중입니다. 종료하시겠습니까?')을 거친다."""
         self.show_window()
         self.win.quit_requested = True
         if not self.win.close():                 # 취소했거나 마무리 중

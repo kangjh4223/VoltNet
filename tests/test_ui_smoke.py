@@ -138,7 +138,8 @@ def test_graphs_always_visible_without_toggle(app, tmp_path):
 def test_every_metric_has_info_tooltip(app):
     """판정 지표마다 제목 옆 ⓘ + 쉬운 설명 (마우스를 올리거나 누르면)."""
     from netdiag.ui import text as T
-    from netdiag.ui.screens.diagnosis import CARDS, GRAPHS, DiagnosisScreen
+    from netdiag.ui.screens.diagnosis import DiagnosisScreen
+    from netdiag.ui.widgets.metrics_panel import CARDS, GRAPHS
     d = DiagnosisScreen(CFG, None, None)
     widgets = {**{m: d.graphs[m] for m, _ in GRAPHS}, **{m: d.cards[m] for m in CARDS}}
     assert set(widgets) == set(T.METRIC_HELP)
@@ -263,9 +264,9 @@ def test_new_baseline_screen_hints_and_steps(app):
     f = FirstRunScreen(600)
     f.show()
     assert f.start_btn.text() == "측정 시작 · 10분"
-    assert all(w.isVisibleTo(f) for w in f.steps) and not f.back_btn.isVisibleTo(f)      # 처음 실행: 단계 표시
+    assert all(w.isVisibleTo(f) for w in f.steps) and not hasattr(f, "back_btn")      # 처음 실행: 단계 표시 (뒤로 = 왼쪽 바)
     f.set_mode(first=False, count=3)
-    assert not any(w.isVisibleTo(f) for w in f.steps) and f.back_btn.isVisibleTo(f)    # 새 기준점 측정: 숨김
+    assert not any(w.isVisibleTo(f) for w in f.steps)                                  # 새 기준점 측정: 숨김
     f.set_known({"집 오후": False, "집-오후-주말": True})
     f.name_edit.setText("집 오후")
     assert f.hint.isVisibleTo(f) and "기존 기록이 교체됩니다" in f.hint.text() and f.start_btn.isEnabled()
@@ -358,13 +359,13 @@ def test_recheck_button_only_on_problem_verdict(app):
 
 
 def test_new_baseline_title_matches_home_card(app):
-    """시작 화면에서 들어오면 제목 '새 기준점 측정' (머리글 작은 글씨 숨김), 처음 실행은 풀어 쓴 제목 (11-20)."""
+    """왼쪽 바 '기준점'으로 들어오면 제목 '새 기준점 측정', 처음 실행은 풀어 쓴 제목 (11-20). 머리글은 메인 창에 하나 (11-22)."""
     eng, ctl, win = _window(app)
     f = win.first
     f.set_mode(False, 2)
-    assert f.title.text() == "새 기준점 측정" and f.header.subtitle.isHidden()
+    assert f.title.text() == "새 기준점 측정" and not hasattr(f, "header")
     f.set_mode(True, 0)
-    assert f.title.text().startswith("이 장소의") and not f.header.subtitle.isHidden()
+    assert f.title.text().startswith("이 장소의")
     win.close()
 
 
@@ -415,11 +416,12 @@ def test_home_row_click_picks_comparison_baseline(app):
 
 
 def test_header_caption_buttons(app):
-    """머리글 오른쪽 위 창 버튼 3개 (Windows 에서는 제목 표시줄 대신, offscreen 캡처에도 보임, 11-21)."""
+    """머리글 오른쪽 위 창 버튼 3개 (Windows 에서는 제목 표시줄 대신, offscreen 캡처에도 보임, 11-21).
+    11-22: 머리글은 창 전체에 하나 (왼쪽 바 위, 화면마다 있던 것을 합침)."""
     eng, ctl, win = _window(app)
-    for scr in (win.first, win.home, win.base_run, win.diag):
-        assert [b.kind for b in scr.header.caption_btns] == ["min", "max", "close"]
-        assert not scr.header.caption.isHidden()
+    assert [b.kind for b in win.header.caption_btns] == ["min", "max", "close"]
+    assert not win.header.caption.isHidden()
+    assert not any(hasattr(scr, "header") for scr in (win.first, win.home, win.base_run, win.diag, win.idle))
     assert win.custom_frame is False                     # offscreen: 실제 창 테두리는 안 바꿈
     win.close()
 
@@ -488,6 +490,176 @@ def test_network_recheck_on_notice_and_period(app):
     win.close()
 
 
+
+def _with_baselines(names):
+    from netdiag.baseline.service import compute_baseline
+    from netdiag.config import time_slot
+    from netdiag.probes.sim import generate
+    st = Storage(":memory:")
+    for name in names:
+        sid = st.create_session("baseline", CFG, place=name)
+        items, _ = generate([("normal", 600)], time.time() - 3000, seed=1)
+        st.insert_items(sid, items)
+        res = compute_baseline(st.load_items(sid), CFG)
+        st.finish_session(sid, "completed", availability=res.availability)
+        st.save_baseline(name, name, time_slot(time.time()), "주말", "SIM_WiFi", sid, res.stats, res.availability)
+    return st
+
+
+def test_nav_rail_tabs_and_settings_icon(app):
+    """왼쪽 바 (11-22): 홈 / 진단(대기 화면) / 기준점(이름 입력) + 맨 아래 설정 아이콘(아직 '준비 중' 알림만)."""
+    from netdiag.ui.main_window import SETTINGS_SOON
+    eng, ctl, win = _window(app, _with_baselines(["집", "카페"]))
+    assert win.stack.currentWidget() is win.home and win.rail.current() == "home"
+    win.rail.btns["diag"].click()
+    assert win.stack.currentWidget() is win.idle and win.rail.current() == "diag"
+    assert win.idle.combo.count() == win.home.combo.count() > 0          # 홈과 같은 비교 기준 목록
+    win.rail.btns["base"].click()
+    assert win.stack.currentWidget() is win.first and win.rail.current() == "base"
+    assert win.first.title.text() == "새 기준점 측정"
+    win.rail.btns["home"].click()
+    assert win.stack.currentWidget() is win.home
+    win.rail.settings.click()
+    assert win.toast.text() == SETTINGS_SOON and not win.rail.settings.isCheckable()
+    assert win.rail.current() == "home"                                   # 설정은 탭이 아님
+    win.close()
+
+
+def test_idle_and_home_share_comparison_choice(app):
+    """진단 대기 화면 드롭다운과 홈 드롭다운은 같은 목록·같은 선택 (어느 쪽에서 골라도)."""
+    eng, ctl, win = _window(app, _with_baselines(["집", "카페", "도서관"]))
+    h, idle = win.home, win.idle
+    assert h.pick_baseline("카페")
+    assert idle.combo.currentData() == "카페"
+    i = next(i for i in range(idle.combo.count()) if idle.combo.itemData(i) == "도서관")
+    idle.combo.setCurrentIndex(i)
+    idle.combo.activated.emit(i)
+    assert h.combo.currentData() == "도서관" and h.picked == "도서관"
+    win._refresh_home()                                                   # 다시 그려도 고른 것 유지 (대기 화면도)
+    assert idle.combo.currentData() == "도서관"
+    win.close()
+
+
+def test_rail_locks_and_ticks_while_diagnosing(app):
+    """진단 중: 바 '진단' 칸에 점, 기준점 측정은 막힘(이유 한 줄), 홈 버튼 = '진단 화면 보기',
+    다른 탭을 봐도 측정값은 진단 화면으로 계속 (11-22). 진단 중지 -> 진단 탭 대기 화면."""
+    from netdiag.ui.main_window import LOCK_BASELINE
+    eng, ctl, win = _window(app, _with_baselines(["집"]))
+    ctl.start_diagnosis(None)
+    assert _pump(app, 5, lambda: eng.state == DIAGNOSIS and win.stack.currentWidget() is win.diag)
+    assert win.rail.btns["diag"].running and not win.rail.btns["base"].running
+    win.rail.btns["base"].click()
+    win.first.name_edit.setText("새 이름")
+    assert not win.first.start_btn.isEnabled() and win.first.lock_lb.text() == LOCK_BASELINE
+    win.rail.btns["home"].click()
+    assert win.home.diag_btn.text().strip() == "진단 화면 보기" and win.home.diag_btn.isEnabled()
+    n0 = len(win.diag.series.s["gw_rtt_p90"].points)
+    assert _pump(app, 4, lambda: len(win.diag.series.s["gw_rtt_p90"].points) > n0)   # 홈을 보는 동안에도 쌓임
+    win.home.diag_btn.click()
+    assert win.stack.currentWidget() is win.diag and eng.state == DIAGNOSIS     # 새 진단 없이 화면만
+    win._stop_diagnosis()
+    assert _pump(app, 8, lambda: eng.state == IDLE and win.stack.currentWidget() is win.idle)
+    assert not win.rail.btns["diag"].running and win.first.lock is None
+    win.close()
+
+
+def test_baseline_run_metrics_like_diagnosis_without_usual(app):
+    """기준점 측정 화면 (11-22): 제목 '기준점 측정 중', 진단 화면과 같은 지표 영역(그래프 4 + 카드 5),
+    '평소 …'·'보통 …' 줄과 평소 범위 범례는 없음. 숫자는 Engine 의 baseline_window(최근 1분 통계)로, 검정."""
+    from netdiag.ui import theme
+    from netdiag.ui.screens.baseline_run import BaselineRunScreen
+    b = BaselineRunScreen(CFG)
+    b.show()
+    b.start("집", 600, "SIM_WiFi")
+    assert b.title.text() == "기준점 측정 중"
+    assert set(b.metrics.graphs) == {"gw_rtt_p90", "ext_rtt_p90", "rssi_med", "dns_med"} and len(b.metrics.cards) == 5
+    assert "평소" not in b.metrics.legend.text() and "판정" not in b.metrics.legend.text()
+    assert b.metrics.graphs["gw_rtt_p90"].value.text() == "-"
+    b.on_window({"ts": time.time(), "stats": {"gw_rtt_p90": 12.0, "ext_rtt_p90": 45.0, "rssi_med": -55.0, "dns_med": 9.0,
+                                              "gw_jitter": 1.2, "gw_loss_pct": 0.0, "gw_sent": 60, "ext_loss_pct": 0.0,
+                                              "bg_mbps": 0.3, "tcp_med": 40.0}})
+    g = b.metrics.graphs["gw_rtt_p90"]
+    assert g.value.text() == "12" and g.sub.text() == "" and theme.TEXT in g.value.styleSheet()
+    assert all(c.sub.text() == "" for c in b.metrics.cards.values())
+    assert b.metrics.cards["tcp_med"].value.text() == "40 ms"
+    b.close()
+
+
+def test_engine_emits_baseline_window_during_baseline(app):
+    """기준 측정 중에도 5초마다 최근 1분 통계 (표시용 baseline_window, 저장 안 함)."""
+    eng, ctl, win = _window(app)
+    eng.start_baseline("집", duration_sec=30)
+    assert _pump(app, 9, lambda: win.base_run.metrics.graphs["gw_rtt_p90"].value.text() not in ("", "-"))
+    eng.stop()
+    _pump(app, 5, lambda: eng.state == IDLE)
+    win.close()
+
+
+def test_nav_rail_base_icon_is_clipboard(app):
+    """'기준점' 칸 아이콘 = 클립보드 (11-22 사용자 그림). 고른 칸 바탕색으로 집게를 채워도 그려짐."""
+    from netdiag.ui.widgets.nav_rail import NavButton
+    b = NavButton("base", "기준점")
+    b.setChecked(True)
+    assert not b.grab().isNull()
+
+
+def test_every_window_gets_square_corners_filter(app):
+    """확인 대화상자 등 앱이 띄우는 모든 창: 처음 보일 때 모서리 각지게 (11-22, Windows 11 DWM). 창 핸들이 없으면 아무것도 안 함."""
+    from PySide6.QtWidgets import QMessageBox
+    from netdiag.ui.winframe import SquareWindows, square_corners
+    assert square_corners(0) is False
+    f = SquareWindows.make(app)
+    app.installEventFilter(f)
+    try:
+        box = QMessageBox()
+        box.setText("측정 중입니다. 종료하시겠습니까?")
+        box.show()
+        _pump(app, 0.3)
+        assert box.property("_square") is True
+        box.close()
+    finally:
+        app.removeEventFilter(f)
+
+
+def test_verdict_title_icon_without_box(app):
+    """판정 이름 (11-22): 상자 없이 아이콘 + 큰 글씨. 판정 중 = 도는 원호, 정상 = 초록 체크 + 파랑, 문제 = 주황 삼각형.
+    '현재 판정' 글씨 색은 판정과 상관없이 같음."""
+    from netdiag.ui import theme
+    from netdiag.ui.viewmodel import Banner
+    from netdiag.ui.widgets.verdict_banner import VerdictBanner
+    b = VerdictBanner()
+    b.show()
+    seen = set()
+    for kind, title, icon, color in (("warmup", "판정 중", "spin", theme.TEXT), ("normal", "정상", "ok", theme.BLUE),
+                                     ("problem", "Wi-Fi 혼잡·간섭", "warn", theme.ORANGE)):
+        b.set_banner(Banner(kind, title, "근거"), [])
+        st = b.title.styleSheet()
+        assert b.icon.kind == icon and color in st and "border:" not in st
+        assert b.icon.timer.isActive() is (icon == "spin")                  # 판정 중일 때만 돎
+        seen.add(b.caption.styleSheet())
+    assert len(seen) == 1 and theme.MUTED in seen.pop()
+    b.close()
+
+
+def test_window_min_width_keeps_graphs_uncut(app):
+    """창 최소 가로 = 화면 내용이 잘리지 않는 폭 (11-22). 최소 폭으로 줄여도 진단 화면에 가로 스크롤이 없음."""
+    eng, ctl, win = _window(app)
+    d = win.diag
+    need = win.rail.width() + d.area.widget().minimumSizeHint().width() + d.area.verticalScrollBar().sizeHint().width()
+    assert win.minimumWidth() == win.min_width >= need
+    d.status.setText("● 진단 중 59:59")                          # 시간이 흘러도 최소 폭이 안 늘어남
+    d.combo.addItem("아주아주 긴 기준점 이름 (11/22 저녁 측정 · 자동)")
+    assert win.rail.width() + d.area.widget().minimumSizeHint().width() + d.area.verticalScrollBar().sizeHint().width() <= win.min_width
+    win.close()
+
+
+def test_window_opens_at_min_width(app):
+    """처음 켤 때 창 가로 = 최소 폭 (11-22)."""
+    eng, ctl, win = _window(app)
+    assert win.width() == win.min_width
+    win.close()
+
+
 def test_tray_hides_window_while_measuring_and_quits_from_menu(app, tmp_path):
     """알림 영역 아이콘: 측정 중 X 는 창만 숨기고 측정은 계속, 숨은 동안 판정이 바뀌면 알림, '완전히 종료'는 마무리 후 끝."""
     from netdiag.ui.tray import Tray
@@ -505,12 +677,12 @@ def test_tray_hides_window_while_measuring_and_quits_from_menu(app, tmp_path):
     assert "진단 중" in tray.icon.toolTip() and tray.act_stop.isEnabled()
     win.close()                                        # X: 묻지 않고 숨김
     assert win.isHidden() and eng.state == DIAGNOSIS
-    assert notes and notes[0][0] == "백그라운드에서 계속 측정해요"
+    assert notes and notes[0][0] == "백그라운드에서 측정을 계속합니다"
     win.close()
-    assert sum(t == "백그라운드에서 계속 측정해요" for t, _ in notes) == 1   # 안내는 처음 한 번만
+    assert sum(t == "백그라운드에서 측정을 계속합니다" for t, _ in notes) == 1   # 안내는 처음 한 번만
 
     ctl.set_sim_scenario("dns")                        # 숨은 동안 판정이 바뀌면 알림
-    assert _pump(app, 120, lambda: any(t == "판정이 바뀌었어요" and "DNS" in m for t, m in notes))
+    assert _pump(app, 120, lambda: any(t == "판정이 변경되었습니다" and "DNS" in m for t, m in notes))
     assert "DNS" in tray.icon.toolTip()
 
     tray.show_window()                                 # 더블클릭·'창 열기'

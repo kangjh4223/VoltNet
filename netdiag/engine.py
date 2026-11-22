@@ -32,9 +32,11 @@ from collections import namedtuple
 
 from netdiag.analysis.analyzer import Analyzer
 from netdiag.analysis.rules import WARMUP
+from netdiag.analysis.stats import stats_options, window_stats
 from netdiag.baseline.service import compute_baseline
 from netdiag.config import day_type, normalize_name, place_from_name, slot_distance, time_slot
 from netdiag.explain.llm import Explainer, build_payload
+from netdiag.messages import polish
 from netdiag.models import ProbeNote, SlowSample
 from netdiag.pipeline.window import WindowBuilder
 from netdiag.storage.db import sec
@@ -72,7 +74,7 @@ class Engine:
         self.recovered = storage.abort_stale_sessions()
         if self.recovered:
             ids = ", ".join(str(r[0]) for r in self.recovered)
-            self._emit("notice", message=f"지난번에 측정 중 프로그램이 꺼진 기록을 '중단'으로 정리했어요 (세션 {ids}).")
+            self._emit("notice", message=f"지난번 측정 중 프로그램이 종료된 기록을 '중단'으로 정리했습니다 (세션 {ids}).")
 
     # ------------------------------------------------------------------ 명령
     def start_baseline(self, name, confirm_replace=False, duration_sec=None):
@@ -84,15 +86,15 @@ class Engine:
             self._require_idle()
             name = normalize_name(name)
             if not name:
-                raise ValueError("기준 이름을 입력해 주세요.")
+                raise ValueError("기준점 이름을 입력하세요.")
             place = place_from_name(name)
             now = time.time()
             existing = self.storage.get_baseline(name)
             if existing:
                 used = self.storage.experiment_sessions(existing["id"])
                 if used:
-                    raise ValueError(f"‘{name}’ 기준은 실험(세션 {', '.join(map(str, used))})에 쓰여서 교체할 수 없어요. "
-                                     "다른 이름으로 측정해 주세요.")
+                    raise ValueError(f"‘{name}’ 기준점은 실험(세션 {', '.join(map(str, used))})에 사용되어 교체할 수 없습니다. "
+                                     "다른 이름으로 측정하세요.")
                 if not confirm_replace:
                     return {"needs_confirm": True, "name": name, "hidden": bool(existing.get("hidden"))}
             probes = self.probe_factory()
@@ -113,7 +115,7 @@ class Engine:
             net = probes.network_info()
             b = self.storage.get_baseline(baseline_name_) if baseline_name_ else self._auto_baseline(net)
             if baseline_name_ and b is None:
-                raise ValueError(f"‘{baseline_name_}’ 이라는 기준이 없어요. 저장된 기준 이름을 확인해 주세요.")
+                raise ValueError(f"‘{baseline_name_}’ 기준점이 없습니다. 저장된 기준점 이름을 확인하세요.")
             stats = self.storage.get_baseline_stats(b["id"]) if b else None
             availability = {"gw": bool(b["gw_ping_ok"]), "ext": bool(b["ext_ping_ok"])} if b else None
             if b and hasattr(probes, "set_ext_target"):
@@ -179,7 +181,7 @@ class Engine:
         측정 중에도 된다."""
         b = self.storage.get_baseline(name)
         if b is None or b.get("hidden"):
-            raise ValueError(f"‘{name}’ 이라는 기준이 없어요.")
+            raise ValueError(f"‘{name}’ 기준점이 없습니다.")
         self.storage.set_baseline_favorite(b["id"], favorite)
         return b["id"]
 
@@ -189,15 +191,15 @@ class Engine:
         실험에 쓰인 기준은 지우지 않는다 (교체 보호와 같은 이유). 측정 중·시작 준비 중에는 안 된다.
         DB 한 줄만 바꾸므로 화면 스레드에서 바로 불러도 된다 (시작 명령이 잠금을 잡고 있으면 기다리지 않고 거절)."""
         if not self._lock.acquire(blocking=False):
-            raise RuntimeError("지금은 측정을 준비하고 있어요. 잠시 후 다시 해 주세요.")
+            raise RuntimeError("측정을 준비하고 있습니다. 잠시 후 다시 시도하세요.")
         try:
             self._require_idle()
             b = self.storage.get_baseline(name)
             if b is None or b.get("hidden"):
-                raise ValueError(f"‘{name}’ 이라는 기준이 없어요.")
+                raise ValueError(f"‘{name}’ 기준점이 없습니다.")
             used = self.storage.experiment_sessions(b["id"])
             if used:
-                raise ValueError(f"‘{name}’ 기준은 실험(세션 {', '.join(map(str, used))})에 쓰여서 지울 수 없어요.")
+                raise ValueError(f"‘{name}’ 기준점은 실험(세션 {', '.join(map(str, used))})에 사용되어 삭제할 수 없습니다.")
             self.storage.set_baseline_hidden(b["id"], True)
             return b["id"]
         finally:
@@ -313,7 +315,7 @@ class Engine:
     # ------------------------------------------------------------------ 내부
     def _require_idle(self):
         if self.state != IDLE:
-            raise RuntimeError(f"지금은 {self.state}이에요. 먼저 중지해 주세요.")
+            raise RuntimeError(f"현재 {self.state}입니다. 먼저 중지하세요.")
 
     def _emit(self, type_, **data):
         self.events.put(Event(type_, data))
@@ -350,7 +352,7 @@ class Engine:
                         self.storage.insert_event(ctx["session_id"], now, "clock_jump")
                     else:
                         result_status = "aborted"
-                        self._emit("error", message="측정 중 절전 모드가 감지되어 기준 측정을 중단했어요.")
+                        self._emit("error", message="측정 중 절전 모드가 감지되어 기준점 측정을 중단했습니다.")
                         break
                     self._emit("clock_jump")
                 last_wall, last_mono = now, mono
@@ -374,6 +376,9 @@ class Engine:
                         break
                     elapsed = now - ctx["start"]
                     self._emit("baseline_progress", elapsed=elapsed, duration=ctx["duration"])
+                    if now - last_step >= self.cfg["step_sec"] - 1e-6:
+                        last_step = now
+                        self._baseline_window(builder, now)
                     if elapsed >= ctx["duration"]:
                         break
                 elif now - last_step >= self.cfg["step_sec"] - 1e-6:
@@ -388,6 +393,15 @@ class Engine:
             probes.stop()
             self.storage.insert_items(ctx["session_id"], pending + self._take_notes(ctx, _drain(q)))
             self._finish(ctx, result_status)
+
+    def _baseline_window(self, builder, now):
+        """기준점 측정 화면의 지표 숫자: 진단과 같은 60초 윈도우 통계 (11-22, 표시용).
+        저장하지 않고 기준 계산(baseline/, 저장된 측정값으로 따로)과도 무관. 실패해도 측정은 계속."""
+        try:
+            stats = window_stats(builder.snapshot(now), **stats_options(self.cfg))
+        except Exception:
+            return
+        self._emit("baseline_window", ts=now, stats=stats)
 
     def _take_notes(self, ctx, items):
         """ProbeNote 는 측정값이 아니므로 골라내서 sessions.note 에 남기고, 나머지만 돌려준다.
@@ -404,11 +418,11 @@ class Engine:
                     b = ctx.get("baseline")
                     if ctx.get("kind") == "diagnosis" and b and b["ext_target"] != x.ext_target:
                         ctx["analyzer"].mark_unavailable("ext")
-                        msg += (f" 기준은 {b['ext_target']} 로 측정해서 외부 ping 지표는 '모름'으로 두고 "
-                                f"TCP 연결 시간으로 대신 판정해요.")
+                        msg += (f" 기준점은 {b['ext_target']}(으)로 측정되어 외부 ping 지표는 '모름'으로 두고 "
+                                f"TCP 연결 시간으로 대신 판정합니다.")
                 stamp = time.strftime("%H:%M:%S", time.localtime(x.ts))
                 self.storage.append_session_note(ctx["session_id"], f"[{stamp}] {msg}")
-                self._emit("probe_note", message=msg)
+                self._emit("probe_note", message=polish(msg))   # 화면·콘솔 문체로 (DB 기록은 그대로)
             else:
                 rest.append(x)
         return rest
@@ -450,7 +464,7 @@ class Engine:
             self.storage.insert_event(ctx["session_id"], now, "network_change", note=f"{old} -> {new}")
         else:
             ctx["abort"] = True
-            self._emit("error", message="기준 측정 중 Wi-Fi 가 바뀌어서 측정을 중단했어요.")
+            self._emit("error", message="기준점 측정 중 Wi-Fi 가 바뀌어 측정을 중단했습니다.")
 
     def _finish(self, ctx, status):
         sid = ctx["session_id"]
@@ -460,7 +474,7 @@ class Engine:
                     self._finish_baseline(ctx)
                 else:
                     self.storage.finish_session(sid, "aborted")
-                    self._emit("baseline_done", ok=False, message="기준 측정이 중단됐어요. 기존 기준은 그대로예요.",
+                    self._emit("baseline_done", ok=False, message="기준점 측정이 중단되었습니다. 기존 기준점은 유지됩니다.",
                                name=ctx["name"], baseline_id=None)
             else:
                 self.label_end()
@@ -480,7 +494,7 @@ class Engine:
         res = compute_baseline(self.storage.load_items(sid), self.cfg)
         if not res.ok:
             self.storage.finish_session(sid, "rejected", note=res.message, availability=res.availability)
-            self._emit("baseline_done", ok=False, message=res.message + " 기존 기준은 그대로예요.",
+            self._emit("baseline_done", ok=False, message=polish(res.message) + " 기존 기준점은 유지됩니다.",
                        name=ctx["name"], baseline_id=None)
             return
         self.storage.finish_session(sid, "completed", availability=res.availability)
@@ -488,8 +502,8 @@ class Engine:
                                          sid, res.stats, res.availability)
         note = ""
         if not res.availability.get("gw", True):
-            note = " (이 네트워크는 공유기 ping 이 막혀 있어 해당 지표는 판정에서 제외돼요)"
-        self._emit("baseline_done", ok=True, message=res.message + note, name=ctx["name"], baseline_id=bid)
+            note = " (이 네트워크는 공유기 ping 이 막혀 있어 해당 지표는 판정에서 제외됩니다)"
+        self._emit("baseline_done", ok=True, message=polish(res.message) + note, name=ctx["name"], baseline_id=bid)
 
 
 def _wifi_snapshot(probes):

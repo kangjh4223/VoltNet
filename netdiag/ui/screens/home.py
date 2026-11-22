@@ -1,21 +1,33 @@
-"""② 시작 화면 (기준이 있을 때): 진단 시작 / 새 기준점 측정 / 저장된 기준점 표 (오른쪽 X = 목록에서 지우기).
-11-21 (사용자 목업): 카드 대신 패널 — 흰 바탕을 얇은 회색 선으로 나눔. 위쪽은 진단 시작(70%) | 새 기준점 측정(30%),
-아래는 창 가로 전체의 저장된 기준점 표 (제목 줄 오른쪽에 개수 + 이름 검색). 일치 안내는 진단 시작 패널 안 (초록)."""
+"""② 홈 (왼쪽 바 '홈'): 진단 시작 / 저장된 기준점 표 (오른쪽 X = 목록에서 지우기).
+11-21 (사용자 목업): 카드 대신 패널 — 흰 바탕을 얇은 회색 선으로 나눔. 아래는 창 가로 전체의 저장된 기준점 표
+(제목 줄 오른쪽에 개수 + 이름 검색). 일치 안내는 진단 시작 패널 안 (초록).
+11-22 왼쪽 바: '새 기준점 측정' 패널은 바의 '기준점' 칸으로 옮겨서 뺌. 머리글은 메인 창에 하나."""
 from PySide6.QtCore import QEvent, QObject, Qt, Signal
 from PySide6.QtWidgets import QComboBox, QFrame, QGridLayout, QHBoxLayout, QLineEdit, QScrollArea, QVBoxLayout, QWidget
 
-from netdiag.ui import text as T
 from netdiag.ui import theme
 from netdiag.ui import viewmodel as VM
-from netdiag.ui.widgets.common import (Header, StarButton, StatusIcon, button, hline, label, line_icon, vline)
+from netdiag.ui.widgets.common import StarButton, StatusIcon, button, hline, label, line_icon
 
 COLS = ("기준 이름", "측정 시각", "평소 공유기 / 외부 RTT", "Wi-Fi", "")     # 마지막 칸: 지우기(X)
 PAD = 32          # 패널 안쪽 여백
-SPLIT = (7, 3)    # 진단 시작 : 새 기준점 측정 (창 크기가 바뀌어도 이 비율)
+MATCH_W = 620     # 진단 시작: 일치 안내 상자 너비 = '비교 기준' 줄 너비 (11-22: 둘 길이를 맞춤, 사용자 결정)
+CHOICE_W = MATCH_W
+COL_MAX_W = 1200  # 홈 내용(진단 시작 + 저장된 기준점 표) 가운데 열 최대 너비 (11-22: 넓은 창에서도 가운데에 모이게)
 DIAG_TEXT = "  진단 시작"    # 아이콘과 글자 사이 띄움
 TONE = {"ok": (theme.GREEN_SOFT, theme.GREEN_LINE, theme.TEXT),        # 일치 안내 (바탕, 테두리, 글자)
         "warn": (theme.ORANGE_SOFT, theme.ORANGE_LINE, theme.TEXT),
         "none": (theme.GREY_SOFT, theme.BORDER, theme.MUTED)}
+
+
+def _centered(w):
+    """최대 너비가 있는 위젯을 가운데에 (최대 너비까지는 위젯이 먼저 늘어남)."""
+    row = QHBoxLayout()
+    row.setContentsMargins(0, 0, 0, 0)
+    row.addStretch(1)
+    row.addWidget(w, 100)
+    row.addStretch(1)
+    return row
 
 
 class _RowClick(QObject):
@@ -50,7 +62,7 @@ class _ArrowKeys(QObject):
 
 class HomeScreen(QWidget):
     startDiagnosis = Signal(object)      # 기준 이름 또는 None(자동)
-    newBaseline = Signal()
+    choiceChanged = Signal()             # 비교 기준 목록·고른 줄이 바뀜 (진단 탭 대기 화면과 맞추기, 11-22)
     hideBaseline = Signal(str)           # 목록에서 지울 기준 이름 (확인은 메인 창에서)
     favoriteToggled = Signal(str, bool)  # 즐겨찾기 켜기/끄기 (기준 이름, 켬)
 
@@ -61,8 +73,6 @@ class HomeScreen(QWidget):
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(0)
-        self.header = Header("Wi-Fi 확인 중…")
-        lay.addWidget(self.header)               # 머리글 띠: 스크롤 영역 위에 고정, 창 가로 끝까지
         self.area = area = QScrollArea()
         area.setWidgetResizable(True)
         area.setFrameShape(QFrame.NoFrame)
@@ -71,19 +81,32 @@ class HomeScreen(QWidget):
         page.setStyleSheet(f"#panelpage {{ background: {theme.CARD}; }}")
         area.setWidget(page)
         lay.addWidget(area)
-        col = QVBoxLayout(page)
+        outer = QHBoxLayout(page)                # 가운데 열: 진단 시작과 표의 왼쪽·오른쪽 끝이 같은 줄
+        outer.setContentsMargins(0, 0, 0, 0)
+        outer.setSpacing(0)
+        column = QWidget()
+        column.setMaximumWidth(COL_MAX_W + 2 * PAD)
+        outer.addStretch(1)
+        outer.addWidget(column, 100)             # 최대 너비까지는 열이 먼저 늘어남
+        outer.addStretch(1)
+        col = QVBoxLayout(column)
         col.setContentsMargins(0, 0, 0, 0)
         col.setSpacing(0)
 
-        # ---------------- 위쪽: 진단 시작 | 새 기준점 측정
+        # ---------------- 위쪽: 진단 시작
         top = QHBoxLayout()
         top.setContentsMargins(0, 0, 0, 0)
         top.setSpacing(0)
-        left = QVBoxLayout()
+        left_w = QWidget()
+        left = QVBoxLayout(left_w)
         left.setContentsMargins(PAD, 26, PAD, 26)
         left.setSpacing(12)
-        left.addWidget(label("진단 시작", "h2"))
+        # 11-22 (사용자 결정): 진단 시작 내용은 가운데 정렬, 상자·드롭다운은 너무 넓지 않게
+        title = label("진단 시작", "h2")
+        title.setAlignment(Qt.AlignHCenter)
+        left.addWidget(title)
         self.diag_desc = label("", "muted", wrap=True, rich=True)
+        self.diag_desc.setAlignment(Qt.AlignHCenter)
         left.addWidget(self.diag_desc)
         self.match_box = QWidget()               # 일치 안내 (초록 / 주황 / 회색)
         self.match_box.setObjectName("matchbox")
@@ -96,11 +119,16 @@ class HomeScreen(QWidget):
         self.match_sep = QFrame()                # 아이콘과 글 사이 짧은 세로선
         self.match_sep.setFixedSize(1, 22)
         mrow.addWidget(self.match_sep)
-        self.match = label("", wrap=True, rich=True)
+        self.match = label("", wrap=True, rich=True)   # 상자 안은 왼쪽 정렬 (11-22), 길면 줄바꿈
         mrow.addWidget(self.match, 1)
+        self.match_box.setFixedWidth(MATCH_W)
         left.addSpacing(4)
-        left.addWidget(self.match_box)
-        crow = QHBoxLayout()
+        self.match_row = _centered(self.match_box)
+        left.addLayout(self.match_row)
+        choice = QWidget()
+        choice.setFixedWidth(CHOICE_W)
+        crow = QHBoxLayout(choice)
+        crow.setContentsMargins(0, 0, 0, 0)
         crow.setSpacing(14)
         crow.addWidget(label("비교 기준", "muted"))
         self.combo = QComboBox()                 # 자동으로 고른 기준이 기본, 바꿀 수 있음
@@ -108,7 +136,7 @@ class HomeScreen(QWidget):
         self.combo.activated.connect(self._picked)
         crow.addWidget(self.combo, 1)
         left.addSpacing(4)
-        left.addLayout(crow)
+        left.addLayout(_centered(choice))
         self.warn = QWidget()                    # 다른 Wi-Fi 에서 잰 기준점을 고르면 주의 한 줄 (11-22)
         wrow = QHBoxLayout(self.warn)
         wrow.setContentsMargins(0, 0, 0, 0)
@@ -116,45 +144,25 @@ class HomeScreen(QWidget):
         wrow.addWidget(StatusIcon("warn", 16), 0, Qt.AlignTop)
         self.warn_text = label(VM.OTHER_WIFI_WARN, "muted", wrap=True)
         wrow.addWidget(self.warn_text, 1)
+        self.warn.setMaximumWidth(MATCH_W)
         self.warn.hide()
-        left.addWidget(self.warn)
+        left.addLayout(_centered(self.warn))
         self.ssid_of, self.cur_ssid = {}, None   # 기준점 이름 -> 잰 Wi-Fi, 지금 Wi-Fi
         self.picked = None                       # 사용자가 드롭다운에서 직접 고른 기준 이름
-        r1 = QHBoxLayout()
         self.diag_btn = button(DIAG_TEXT, "primary")
         self.diag_btn.setIcon(line_icon("play", theme.ON_ACCENT))
         self.diag_btn.setMinimumHeight(44)
-        self.diag_btn.setMinimumWidth(180)
+        self.diag_btn.setMinimumWidth(240)
         self.diag_btn.clicked.connect(lambda: self.startDiagnosis.emit(self.combo.currentData()))
-        r1.addWidget(self.diag_btn)
-        r1.addStretch(1)
         left.addSpacing(4)
-        left.addLayout(r1)
+        left.addWidget(self.diag_btn, 0, Qt.AlignHCenter)
+        self.lock_lb = label("", "muted")        # 측정 중이면 진단을 막는 이유 (11-22), 버튼 아래 가운데
+        self.lock_lb.setAlignment(Qt.AlignHCenter)
+        self.lock_lb.hide()
+        left.addWidget(self.lock_lb)
         left.addStretch(1)
 
-        right = QVBoxLayout()
-        right.setContentsMargins(PAD, 26, PAD, 26)
-        right.setSpacing(12)
-        right.addWidget(label("새 기준점 측정", "h2"))
-        right.addWidget(label("현재 네트워크 상태를 측정하여 새로운 비교 기준을 생성합니다.", "muted", wrap=True))
-        r2 = QHBoxLayout()
-        self.base_btn = button("  새로 측정하기", "secondary")      # 측정은 다음 화면에서 시작 (시간 표시는 거기 버튼에)
-        self.base_btn.setIcon(line_icon("plus", theme.TEXT))
-        self.base_btn.setMinimumHeight(42)
-        self.base_btn.setMinimumWidth(180)
-        self.base_btn.clicked.connect(self.newBaseline)
-        r2.addWidget(self.base_btn)
-        r2.addStretch(1)
-        right.addSpacing(16)
-        right.addLayout(r2)
-        right.addStretch(1)
-
-        top.addLayout(left, SPLIT[0])
-        sep = QVBoxLayout()                      # 세로 구분선 (위아래 조금 띄움)
-        sep.setContentsMargins(0, 20, 0, 20)
-        sep.addWidget(vline())
-        top.addLayout(sep)
-        top.addLayout(right, SPLIT[1])
+        top.addWidget(left_w, 1)
         col.addLayout(top)
         col.addWidget(hline())
 
@@ -201,21 +209,30 @@ class HomeScreen(QWidget):
         self.arrows = _ArrowKeys(self, self.move_selection)
         self.grid_box.installEventFilter(self.arrows)
         self.search.installEventFilter(self.arrows)  # 검색하다가 바로 ↑/↓ 로 골라도 됨
-        self.busy = False
+        self.busy, self.lock = False, None
         self.set_busy(False)
 
     def set_busy(self, busy):
         self.busy = busy
-        self.diag_btn.setEnabled(not busy)
-        self.base_btn.setEnabled(not busy)
         for b, locked in self.remove_btns:
             b.setEnabled(not busy and not locked)
-        self.diag_btn.setText("준비 중…" if busy else DIAG_TEXT)
+        self._update_btn()
+
+    def set_lock(self, kind):
+        """측정 중 (11-22 왼쪽 바): 'diagnosis' = 진단 중 -> 버튼이 진단 화면으로 (메인 창이 처리),
+        'baseline' = 기준점 측정 중 -> 진단 막음 + 이유. None = 풂."""
+        self.lock = kind
+        self._update_btn()
+
+    def _update_btn(self):
+        diagnosing = self.lock == "diagnosis"
+        self.diag_btn.setEnabled(not self.busy and self.lock != "baseline")
+        self.diag_btn.setText("준비 중…" if self.busy else "  진단 화면 보기" if diagnosing else DIAG_TEXT)
+        self.lock_lb.setText("기준점 측정 중에는 진단할 수 없습니다." if self.lock == "baseline" else "")
+        self.lock_lb.setVisible(self.lock == "baseline")
 
     def refresh(self, overview, match, info, wifi, recent, line=None):
-        """recent(최근 진단)는 받기만 함 (11-22: 표 아래 '최근 진단' 줄 삭제)."""
-        self.header.subtitle.setText(f"Wi-Fi · {T.network_line(info, wifi, line)}" if info and info.ssid
-                                     else T.network_line(info) if info else "Wi-Fi 확인 중…")   # 'Wi-Fi · Wi-Fi 연결 없음' 겹침 방지
+        """recent(최근 진단)는 받기만 함 (11-22: 표 아래 '최근 진단' 줄 삭제). 머리글 Wi-Fi 줄은 메인 창이."""
         tone, text = VM.match_text(match, info) if info else ("none", "연결된 Wi-Fi 확인 중…")
         self.overview_count = len(overview)
         bg, border, fg = TONE[tone]
@@ -238,6 +255,7 @@ class HomeScreen(QWidget):
         self._update_warn()
         self.rows = VM.baseline_rows(overview, self.match_name)
         self._fill_table()
+        self.choiceChanged.emit()
 
     def _fill_combo(self, choices):
         """(표시 문구, 기준 이름 또는 None) 목록. 직접 고른 기준이 아직 있으면 그대로, 아니면 자동 선택."""
@@ -252,8 +270,12 @@ class HomeScreen(QWidget):
                 self.combo.setCurrentIndex(i)
         self.combo.blockSignals(False)
 
+    def other_wifi(self):
+        """고른 비교 기준이 지금 Wi-Fi 와 다른 곳에서 잰 기준점인지 (주의 줄, 진단 탭 대기 화면도 같이)."""
+        return VM.other_wifi(self.combo.currentData(), self.ssid_of, self.cur_ssid)
+
     def _update_warn(self):
-        self.warn.setVisible(VM.other_wifi(self.combo.currentData(), self.ssid_of, self.cur_ssid))
+        self.warn.setVisible(self.other_wifi())
 
     def _picked(self, i):
         name = self.combo.itemData(i)
@@ -261,6 +283,7 @@ class HomeScreen(QWidget):
         self.diag_desc.setText(VM.diag_desc(name))
         self._update_warn()
         self._fill_table()                       # 고른 줄 표시를 다시 그림
+        self.choiceChanged.emit()
 
     def move_selection(self, step):
         """↑/↓: 지금 보이는(검색으로 거른) 줄 안에서 고른 기준점을 한 칸 위/아래로. 고른 줄이 없으면 첫 줄."""

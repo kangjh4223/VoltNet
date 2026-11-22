@@ -30,6 +30,10 @@ def make_app():
     app.setStyleSheet(theme.stylesheet(font, mono))
     from netdiag.ui.widgets.common import app_icon
     app.setWindowIcon(app_icon())
+    if sys.platform == "win32" and app.platformName() == "windows" and not getattr(app, "_square_filter", None):
+        from netdiag.ui.winframe import SquareWindows   # 11-22: 확인 대화상자 등 모든 창 모서리를 각지게 (Windows 11)
+        app._square_filter = SquareWindows.make(app)
+        app.installEventFilter(app._square_filter)
     return app
 
 

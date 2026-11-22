@@ -26,13 +26,13 @@ def recompute_baselines(storage, cfg, names=None):
         before = {m: v["median"] for m, v in storage.get_baseline_stats(b["id"]).items()}
         s = storage.baseline_session(b["id"])
         if not s:
-            out.append(RecomputeResult(b["name"], False, "기준 측정 세션이 없어서 그대로 뒀어요.", before, before))
+            out.append(RecomputeResult(b["name"], False, "기준 측정 세션이 없어서 그대로 두었습니다.", before, before))
             continue
         res = compute_baseline(storage.load_items(s["id"]), cfg)
         if not res.ok:
-            out.append(RecomputeResult(b["name"], False, f"{res.message} 기존 기준은 그대로예요.", before, before))
+            out.append(RecomputeResult(b["name"], False, f"{res.message} 기존 기준은 그대로입니다.", before, before))
             continue
         storage.replace_baseline_stats(b["id"], res.stats, res.availability)
-        out.append(RecomputeResult(b["name"], True, f"다시 계산했어요 (세션 {s['id']}, 윈도우 {res.windows_used}개).",
+        out.append(RecomputeResult(b["name"], True, f"다시 계산했습니다 (세션 {s['id']}, 윈도우 {res.windows_used}개).",
                                    before, {m: v["median"] for m, v in res.stats.items()}))
     return out

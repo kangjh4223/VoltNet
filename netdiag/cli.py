@@ -18,7 +18,7 @@
   python -m netdiag ui [--sim]                        # 데스크톱 화면
 
 진단 중 입력 명령
-  mark [메모]            지금 불편해요 표시
+  mark [메모]            지금 불편함 표시
   label <시나리오> <기대 판정>   실험 정답 구간 시작 (예: label 신호약함실험 "신호 약함")
   end                   정답 구간 끝
   sim <시나리오>          (시뮬레이션) 상황 바꾸기 + 자동으로 정답 라벨 시작
@@ -34,6 +34,7 @@ import threading
 import time
 
 from netdiag.config import DEFAULT_DB_PATH, load_config
+from netdiag.messages import polish
 from netdiag.engine import Engine
 from netdiag.storage.db import Storage
 
@@ -55,7 +56,7 @@ def _probe_factory(args):
         scenario = args.sim or "normal"
         return lambda: SimProbeSet(scenario=scenario, block_gw=getattr(args, "block_gw", False))
     if sys.platform != "win32":
-        sys.exit("실제 측정은 Windows 에서만 돼요. 다른 환경에서는 --sim 을 붙여 주세요.")
+        sys.exit("실제 측정은 Windows 에서만 됩니다. 다른 환경에서는 --sim 을 붙이세요.")
     from netdiag.probes.live import LiveProbeSet
     from netdiag.proc_guard import kill_children_on_exit
     kill_children_on_exit()          # 강제 종료돼도 ping -t 자식이 남지 않게 (이 프로그램이 만든 자식만)
@@ -85,7 +86,7 @@ def _print_event(ev):
         print(f"\n{'✔' if d['ok'] else '✘'} {d['name']}: {d['message']}")
     elif t == "diagnosis_started":
         b = d["baseline"] or "없음 (일반 기준값 사용, 정확도 낮음)"
-        print(f"진단 시작 (세션 {d['session_id']}) · 비교 기준: {b}\n첫 판정까지 약 1분 걸려요.")
+        print(f"진단 시작 (세션 {d['session_id']}) · 비교 기준: {b}\n첫 판정까지 약 1분 걸립니다.")
     elif t == "window":
         r = d["result"]
         s = r.stats
@@ -126,14 +127,14 @@ def cmd_baseline(args):
     try:
         r = engine.start_baseline(name, confirm_replace=args.yes, duration_sec=duration)
         if r["needs_confirm"]:
-            ans = input(f"'{r['name']}' 기준이 이미 있어요. 새로 측정하면 이전 기록은 삭제돼요. 계속할까요? (y/N) ")
+            ans = input(f"'{r['name']}' 기준이 이미 있습니다. 새로 측정하면 이전 기록은 삭제됩니다. 계속하시겠습니까? (y/N) ")
             if ans.strip().lower() != "y":
                 return
             r = engine.start_baseline(name, confirm_replace=True, duration_sec=duration)
     except ValueError as e:
         sys.exit(str(e))
     print(f"기준 측정 시작: {r['name']} (세션 {r['session_id']})")
-    print("측정하는 동안 다운로드나 영상 시청은 잠시 멈춰 주세요. Ctrl+C 로 중단.")
+    print("측정하는 동안 다운로드나 영상 시청은 잠시 멈추세요. Ctrl+C 로 중단.")
     try:
         _pump(engine)
     except KeyboardInterrupt:
@@ -163,7 +164,7 @@ def cmd_diagnose(args):
                 return
             if c == "mark":
                 engine.mark_discomfort(" ".join(parts[1:]) or None)
-                print("→ '지금 불편해요' 기록")
+                print("→ '지금 불편함' 기록")
             elif c == "label" and len(parts) >= 3:
                 engine.label_start(parts[1], parts[2])
                 print(f"→ 정답 구간 시작: {parts[1]} (기대 판정: {parts[2]})")
@@ -186,7 +187,7 @@ def cmd_diagnose(args):
     sid = ev.data["session_id"]
     rows = engine.storage.live_accuracy(sid)
     if rows:
-        print(f"\n정답 라벨이 있어요. 정확도 보기: python -m netdiag evaluate --session {sid}")
+        print(f"\n정답 라벨이 있습니다. 정확도 보기: python -m netdiag evaluate --session {sid}")
 
 
 def cmd_list(args):
@@ -239,7 +240,7 @@ def cmd_recompute_baselines(args):
     st, cfg = Storage(args.db), load_config(args.config)
     rows = recompute_baselines(st, cfg, args.name or None)
     if not rows:
-        print("저장된 기준이 없어요.")
+        print("저장된 기준이 없습니다.")
     for r in rows:
         print(f"{'✔' if r.ok else '✘'} {r.name}: {r.message}")
         for m, unit in (("rssi_med", "dBm"), ("gw_rtt_p90", "ms"), ("ext_rtt_p90", "ms"), ("rx_rate_med", "Mbps")):
@@ -253,7 +254,7 @@ def cmd_report(args):
     settle = _settle(args, cfg)
     summary, files = write_report(st, cfg, args.out, settle, set(args.session) if args.session else None)
     if not summary:
-        print("정답 라벨이 있는 진단 세션이 없어요.")
+        print("정답 라벨이 있는 진단 세션이 없습니다.")
         return
     for phase, d in summary.items():
         t = d["total"]
@@ -271,9 +272,9 @@ def cmd_sensitivity(args):
     rows, used, files = write(st, cfg, args.out, settle, set(args.session) if args.session else None,
                               tuple(args.watch or ()))
     if not used:
-        print("정답 라벨이 있는 진단 세션이 없어요.")
+        print("정답 라벨이 있는 진단 세션이 없습니다.")
         return
-    print(f"평가 세션 {', '.join(f'{sid}({p}차)' for sid, p in used)} · 설정 변형 {len(rows)}개 (동결 설정은 바꾸지 않았어요)")
+    print(f"평가 세션 {', '.join(f'{sid}({p}차)' for sid, p in used)} · 설정 변형 {len(rows)}개 (동결 설정은 바꾸지 않았습니다)")
     print("저장:", ", ".join(files))
 
 
@@ -294,7 +295,7 @@ def cmd_evaluate(args):
     from netdiag.tools.replay import print_accuracy
     st, cfg = Storage(args.db), load_config(args.config)
     if not st.get_labels(args.session):
-        print("이 세션에는 정답 라벨이 없어요.")
+        print("이 세션에는 정답 라벨이 없습니다.")
         return
     _maybe_recheck(args, st, cfg)
     settle = _settle(args, cfg)
@@ -334,32 +335,32 @@ def cmd_experiment(args):
     try:
         name, desc, steps = load_plan(args.plan)
     except (OSError, ValueError) as e:
-        sys.exit(f"계획 파일을 읽을 수 없어요: {e}")
+        sys.exit(f"계획 파일을 읽을 수 없습니다: {e}")
     if args.step_sec:
         steps = [dataclasses.replace(s, sec=args.step_sec) for s in steps]
     notes = [f"실험: {name}"]
     frozen = args.phase is not None and args.phase >= 2          # 동결 실험 (2차 = config-v1, 3차 = config-v2, 4차 = config-v3)
     if frozen and not args.baseline:
-        sys.exit(f"{args.phase}차 실험은 비교 기준을 직접 정해야 해요: --baseline <기준 이름> "
+        sys.exit(f"{args.phase}차 실험은 비교 기준을 직접 정해야 합니다: --baseline <기준 이름> "
                  "(이름은 python -m netdiag list 로 확인)")
     if frozen:
         tag = FREEZE_TAGS[args.phase]
         same, commit, msg = freeze_status(tag)
         notes.append(phase_note(args.phase, tag, commit))
         if args.phase != CURRENT_PHASE:
-            print(f"⚠ 지금 코드의 동결 차수는 {CURRENT_PHASE}차({FREEZE_TAGS[CURRENT_PHASE]}) 예요. "
-                  f"새 실험은 --phase {CURRENT_PHASE} 로 해 주세요.")
+            print(f"⚠ 지금 코드의 동결 차수는 {CURRENT_PHASE}차({FREEZE_TAGS[CURRENT_PHASE]})입니다. "
+                  f"새 실험은 --phase {CURRENT_PHASE} 로 진행하세요.")
         if same:
             print(f"{args.phase}차 실험 ({tag}, 커밋 {commit}): {msg}")
         else:
-            print("=" * 70 + f"\n  ⚠ {msg}\n  {args.phase}차 실험은 동결된 버전({tag})으로만 해야 해요 "
+            print("=" * 70 + f"\n  ⚠ {msg}\n  {args.phase}차 실험은 동결된 버전({tag})으로만 해야 합니다 "
                   "(CLAUDE.md 동결 규칙).\n" + "=" * 70)
             try:
-                ans = input(f"그래도 {args.phase}차로 기록하며 진행할까요? (y/N) ")
+                ans = input(f"그래도 {args.phase}차로 기록하며 진행하시겠습니까? (y/N) ")
             except EOFError:
                 ans = ""
             if ans.strip().lower() != "y":
-                sys.exit("실험을 시작하지 않았어요.")
+                sys.exit("실험을 시작하지 않았습니다.")
             notes.append(f"동결 확인 실패: {msg}")
     elif args.phase == 1:
         notes.append(phase_note(1))
@@ -370,19 +371,19 @@ def cmd_experiment(args):
         net = engine.probe_factory().network_info()
         b = engine.storage.get_baseline(args.baseline)
         if b is None:
-            sys.exit(f"{args.phase}차 실험을 시작하지 않았어요: ‘{args.baseline}’ 이라는 기준이 없어요 (python -m netdiag list 로 확인).")
+            sys.exit(f"{args.phase}차 실험을 시작하지 않았습니다: ‘{args.baseline}’ 이라는 기준이 없습니다 (python -m netdiag list 로 확인).")
         why = phase2_condition(b, net.ssid if net else None)
         if why:
-            sys.exit(f"{args.phase}차 실험을 시작하지 않았어요: {why}")
+            sys.exit(f"{args.phase}차 실험을 시작하지 않았습니다: {why}")
         baseline = b["name"]            # 확인한 기준으로 시작 (start_diagnosis 가 다시 고르지 않게)
         print(f"비교 기준: {baseline} (지금 Wi-Fi 와 같은 Wi-Fi 에서 잰 기준)")
 
     print(f"실험: {name}" + (f" — {desc}" if desc else ""))
     print(f"단계 {len(steps)}개, 측정 시간 합계 {fmt_duration(sum(s.sec for s in steps))} "
           f"(단계 사이 준비 시간 제외)")
-    print("단계마다 안내를 읽고, 안내대로 상황을 만든 다음 Enter 를 누르면 그 단계가 시작돼요.")
+    print("단계마다 안내를 읽고, 안내대로 상황을 만든 다음 Enter 를 누르면 그 단계가 시작됩니다.")
     if settle:
-        print(f"평가할 때 각 단계 시작 후 {fmt_duration(settle)}는 빼요 (판정이 새 상황을 따라오는 시간).")
+        print(f"평가할 때 각 단계 시작 후 {fmt_duration(settle)}는 제외합니다 (판정이 새 상황을 따라오는 시간).")
 
     try:
         sid = engine.start_diagnosis(baseline)
@@ -407,10 +408,11 @@ def cmd_experiment(args):
     def step_end(label_id, i, step):
         """단계가 끝나면 측정값만으로 상황 재현 여부 확인 (판정은 안 봄)."""
         status, note = check_step(engine.storage, sid, label_id, cfg)
+        note = polish(note)                        # 동결 모듈 문구 -> 콘솔 문체 (DB 기록은 그대로)
         if status == REPRODUCED:
             return f"  재현 확인: ✔ 재현됨 · {note}"
         if status == NOT_REPRODUCED:
-            return f"  재현 확인: ✘ 재현 실패 · {note}" + chr(10) + "    → 이 단계는 정확도 계산에서 빠져요."
+            return f"  재현 확인: ✘ 재현 실패 · {note}" + chr(10) + "    → 이 단계는 정확도 계산에서 제외됩니다."
         if status == NO_DATA:
             return f"  재현 확인: ? 측정값 부족 · {note}"
         return None
@@ -421,7 +423,7 @@ def cmd_experiment(args):
     try:
         finished = runner.run()
     except KeyboardInterrupt:
-        print("\n실험을 중단했어요.")
+        print("\n실험을 중단했습니다.")
     finally:
         engine.stop()
         stopped.wait(15)
@@ -432,7 +434,7 @@ def cmd_experiment(args):
         print_accuracy(rows, "시나리오별 정확도 (실시간 판정" + _settle_title(settle) + ")")
         print(f"\n같은 데이터로 개인 기준 vs 고정 기준 비교: python -m netdiag replay --session {sid} --compare --settle")
     else:
-        print("기록된 정답 구간이 없어요.")
+        print("기록된 정답 구간이 없습니다.")
 
 
 def cmd_backup(args):
@@ -441,12 +443,12 @@ def cmd_backup(args):
     try:
         dest, info = backup_db(args.db, args.to)
     except (OSError, sqlite3.Error) as e:
-        sys.exit(f"백업하지 못했어요: {e}")
-    print(f"백업했어요: {dest} ({info['bytes'] / 1e6:.1f}MB, 무결성 검사 {info['integrity']})")
+        sys.exit(f"백업하지 못했습니다: {e}")
+    print(f"백업했습니다: {dest} ({info['bytes'] / 1e6:.1f}MB, 무결성 검사 {info['integrity']})")
     print(f"  기준 {info['baselines']}개 · 세션 {info['sessions']}개 · ping {info['ping_results']}개 · "
           f"판정 {info['window_results']}개 · 정답 라벨 {info['ground_truth']}개")
     if info["integrity"] != "ok":
-        sys.exit("사본의 무결성 검사가 실패했어요. 다시 시도해 주세요.")
+        sys.exit("사본의 무결성 검사가 실패했습니다. 다시 시도하세요.")
 
 
 def cmd_ui(args):
@@ -454,7 +456,7 @@ def cmd_ui(args):
     try:
         from netdiag.ui.app import run
     except ImportError as e:
-        sys.exit(f"화면을 띄우려면 PySide6 와 pyqtgraph 가 필요해요: pip install PySide6 pyqtgraph ({e})")
+        sys.exit(f"화면을 띄우려면 PySide6 와 pyqtgraph 가 필요합니다: pip install PySide6 pyqtgraph ({e})")
     engine, cfg = _make_engine(args)
     code = run(engine, cfg, sim=args.sim is not None, baseline_sec=args.baseline_sec, capture=args.capture)
     sys.exit(code)
@@ -499,7 +501,7 @@ def cmd_demo(args):
         print_accuracy(accuracy(replay(it, cfg, bb.stats, bb.availability), lb), f"{title} · 개인 기준")
         print_accuracy(accuracy(replay(it, cfg, None), lb), f"{title} · 고정 기준")
 
-    print("\n※ 가상 데이터라 숫자 자체는 의미가 없어요. 파이프라인 동작 확인과 실험 방법 예시용이에요.")
+    print("\n※ 가상 데이터라 숫자 자체는 의미가 없습니다. 파이프라인 동작 확인과 실험 방법 예시용입니다.")
 
 
 def force_utf8_stdio():
@@ -586,7 +588,7 @@ def main(argv=None):
     x.add_argument("--step-sec", type=float, default=None, help="모든 단계 시간을 이 초로 (연습용)")
     x.add_argument("--phase", type=int, choices=(1, 2, 3, 4), default=None,
                    help="1 = 1차(조정용), 2 = 2차(동결 config-v1), 3 = 3차(동결 config-v2), 4 = 4차(동결 config-v3, Windows API 측정). "
-                        "동결 태그와 같은지 확인 후 기록, report 가 이 표시로 나눠요")
+                        "동결 태그와 같은지 확인 후 기록, report 가 이 표시로 나눕니다")
     x.set_defaults(func=cmd_experiment)
 
     sub.add_parser("demo", help="가상 데이터로 전체 흐름 확인").set_defaults(func=cmd_demo)
