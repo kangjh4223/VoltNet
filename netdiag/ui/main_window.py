@@ -32,7 +32,6 @@ class MainWindow(QMainWindow):
         self.custom_frame = QGuiApplication.platformName() == "windows"
         if self.custom_frame:
             self.setWindowFlag(Qt.FramelessWindowHint, True)
-        self._fit_screen()
         self.net_info, self.wifi, self.line = None, None, None
         self._closing = False
         self._baseline_done = False
@@ -102,6 +101,7 @@ class MainWindow(QMainWindow):
         self.show_start()
         self._sync_state()
         self._fit_min_width()
+        self._fit_screen(self.min_width)         # 처음 가로 = 최소 폭 (11-22, 사용자 결정), 높이는 화면의 92%
         self.ctl.request_network_info()
 
     def _fit_min_width(self):
@@ -368,16 +368,16 @@ class MainWindow(QMainWindow):
             for b in self.header.caption_btns:
                 b.update()
 
-    def _fit_screen(self, max_w=1360, max_h=920, frac=0.92):
-        """처음 크기: 쓸 수 있는 화면의 92% (최대 1360x920), 가운데. 11-21: 1360x920 고정이라 노트북(125% 배율,
-        1536x816)에서 아래가 화면 밖으로 나갔음."""
+    def _fit_screen(self, width, max_h=920, frac=0.92):
+        """처음 크기: 가로 = width(최소 폭, 11-22), 세로 = 쓸 수 있는 화면의 92% (최대 920), 화면 가운데.
+        11-21: 1360x920 고정이라 노트북(125% 배율, 1536x816)에서 아래가 화면 밖으로 나갔음."""
         from PySide6.QtGui import QGuiApplication
         screen = QGuiApplication.primaryScreen()
         if screen is None:
-            self.resize(max_w, max_h)
+            self.resize(width, max_h)
             return
         avail = screen.availableGeometry()
-        w, h = min(max_w, int(avail.width() * frac)), min(max_h, int(avail.height() * frac))
+        w, h = width, min(max_h, int(avail.height() * frac))
         self.resize(w, h)
         self.move(avail.x() + (avail.width() - w) // 2, avail.y() + (avail.height() - h) // 2)
 

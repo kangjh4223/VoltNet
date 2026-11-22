@@ -651,3 +651,10 @@ def test_window_min_width_keeps_graphs_uncut(app):
     d.combo.addItem("아주아주 긴 기준점 이름 (11/22 저녁 측정 · 자동)")
     assert win.rail.width() + d.area.widget().minimumSizeHint().width() + d.area.verticalScrollBar().sizeHint().width() <= win.min_width
     win.close()
+
+
+def test_window_opens_at_min_width(app):
+    """처음 켤 때 창 가로 = 최소 폭 (11-22)."""
+    eng, ctl, win = _window(app)
+    assert win.width() == win.min_width
+    win.close()
