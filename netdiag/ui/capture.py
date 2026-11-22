@@ -60,9 +60,19 @@ class CaptureFlow(QObject):
         return step, (lambda: time.time() >= t), sec + 5
 
     def shot(self, name, screen=None):
-        w = screen.area.widget() if screen is not None else self.win
         path = os.path.join(self.out, f"{name}.png")
-        w.grab().save(path)
+        if screen is None:
+            self.win.grab().save(path)
+        else:                                    # 머리글 띠는 스크롤 영역 밖이라 위에 이어 붙임
+            from PySide6.QtGui import QPainter, QPixmap
+            head, body = screen.header.grab(), screen.area.widget().grab()
+            pm = QPixmap(max(head.width(), body.width()), head.height() + body.height())
+            pm.fill()
+            p = QPainter(pm)
+            p.drawPixmap(0, 0, head)
+            p.drawPixmap(0, head.height(), body)
+            p.end()
+            pm.save(path)
         self.saved.append(path)
         print("저장:", path)
 

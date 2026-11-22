@@ -1,29 +1,39 @@
 """그래프 하나: 최근 3분 1초 값(파랑), 평소 범위 띠, 평소 값 점선, 판정 변경 세로선, 손실 눈금,
 문제 판정 구간(옅은 주황 배경).
-오른쪽 위 ˄/˅ 로 그래프만 접는다 (제목·배지·숫자·설명 줄은 남음)."""
+그래프 숨기기는 진단 화면 범례 줄의 그래프 버튼 하나로 (11-21: 카드마다 있던 ˄/˅ 는 없앰)."""
 import time
 
 import pyqtgraph as pg
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import Qt
 from PySide6.QtGui import QColor, QFont, QFontMetricsF
-from PySide6.QtWidgets import QHBoxLayout
+from PySide6.QtWidgets import QHBoxLayout, QVBoxLayout, QWidget
 
 from netdiag.ui import theme
 from netdiag.ui import viewmodel as VM
-from netdiag.ui.widgets.common import Badge, Card, FoldButton, InfoIcon, label
+from netdiag.ui.widgets.common import Card, InfoIcon, label
 
 pg.setConfigOptions(antialias=True, background=theme.CARD, foreground=theme.MUTED)
 TICKS = [[(-180, "-3분"), (-120, "-2분"), (-60, "-1분"), (0, "지금")]]
 
 
-class MetricGraph(Card):
-    foldToggled = Signal(bool)          # 사용자가 ˄/˅ 를 눌렀을 때 (True = 접힘)
+LEFT_W = 140                # 가로형 왼쪽 칸 너비 (이름·숫자·평소값). 11-22: 배지를 없앤 만큼 줄여 그래프를 왼쪽으로 늘림 (210 -> 165 -> 140, 가장 긴 'Wi-Fi 신호 세기 ⓘ' 에 맞춤)
+PLOT_H_HORIZONTAL = 112     # 가로형 그래프 높이 (세로형은 160~180)
+AXIS_W = 32                 # 세로축 눈금 칸 너비 (카드마다 그래프 너비가 같게)
 
+class MetricGraph(Card):
     def __init__(self, title, subtitle=None, kind="rtt", unit="ms", horizon=180, compact=False, help_text=None,
-                 how=None):
-        """subtitle: 제목 아래 회색 줄 (없으면 안 그림. 진단 화면은 '재는 방법'을 ⓘ 로 옮겨서 안 씀)."""
-        super().__init__(margins=(24, 20, 24, 16), spacing=6)
-        self.kind, self.unit, self.horizon = kind, unit, horizon
+                 how=None, horizontal=False):
+        """subtitle: 제목 아래 회색 줄 (없으면 안 그림. 진단 화면은 '재는 방법'을 ⓘ 로 옮겨서 안 씀).
+        horizontal: 가로형 (11-22, 진단 화면): 왼쪽 칸에 이름·배지·숫자·평소값, 오른쪽에 낮고 넓은 그래프 (카드 높이 약 140px)."""
+        super().__init__(margins=(14, 8, 8, 6) if horizontal else (20, 14, 20, 12), spacing=4)   # 11-22: 가로형 여백 줄임
+        self.kind, self.unit, self.horizon, self.horizontal = kind, unit, horizon, horizontal
+        target = self.lay
+        if horizontal:
+            self.left = QWidget()
+            self.left.setFixedWidth(LEFT_W)
+            target = QVBoxLayout(self.left)
+            target.setContentsMargins(0, 7, 6, 0)     # 11-22: 글자가 카드 위에 붙어 보여서 위 여백 조금
+            target.setSpacing(4)
         self._base, self._ys = None, []       # 기준 통계 / 지금 보이는 값 (세로축 계산용)
         top = QHBoxLayout()
         top.setSpacing(6)
@@ -32,33 +42,35 @@ class MetricGraph(Card):
         if self.info:
             top.addWidget(self.info)
         top.addStretch(1)
-        self.badge = Badge()
-        top.addWidget(self.badge)
-        self.fold = FoldButton()
-        self.fold.clicked.connect(lambda: self.foldToggled.emit(not self.collapsed))
-        top.addWidget(self.fold)
-        self.lay.addLayout(top)
+        target.addLayout(top)                    # 11-22: 상태 배지 없음 -> 큰 숫자 색으로 (VM.value_color)
         self.collapsed = False
         self.subtitle = label(subtitle, "muted") if subtitle else None
         if self.subtitle:
-            self.lay.addWidget(self.subtitle)
+            target.addWidget(self.subtitle)
         vrow = QHBoxLayout()
         vrow.setSpacing(8)
         self.value = label("-", "big")
         self.unit_lb = label(unit, "mono")
-        self.unit_lb.setStyleSheet(f"color: {theme.MUTED}; font-size: 17px; font-weight: 700;")
-        self.sub = label("", "muted")
+        self.unit_lb.setStyleSheet(f"color: {theme.MUTED}; font-size: 15px; font-weight: 700;")
+        self.sub = label("", "muted", wrap=horizontal)
         vrow.addWidget(self.value)
         vrow.addWidget(self.unit_lb, 0, Qt.AlignBottom)
-        vrow.addWidget(self.sub, 0, Qt.AlignBottom)
+        if not horizontal:
+            vrow.addWidget(self.sub, 0, Qt.AlignBottom)
         vrow.addStretch(1)
-        if compact:
-            self.value.setStyleSheet("font-size: 24px;")
-        self.lay.addLayout(vrow)
+        self._value_size = "font-size: 22px;" if compact else ""
+        target.addLayout(vrow)
+        if horizontal:                           # 가로형: '평소 13ms' / '보통 17ms 이하' 를 숫자 아래 두 줄로
+            target.addWidget(self.sub)
+            target.addStretch(1)
 
         self.plot = pg.PlotWidget()
-        self.plot.setMinimumHeight(170 if compact else 200)
-        self.plot.setMaximumHeight(200 if compact else 230)
+        if horizontal:
+            self.plot.setMinimumHeight(PLOT_H_HORIZONTAL)
+            self.plot.setMaximumHeight(PLOT_H_HORIZONTAL)
+        else:
+            self.plot.setMinimumHeight(150 if compact else 160)
+            self.plot.setMaximumHeight(170 if compact else 180)
         self.plot.setMenuEnabled(False)
         self.plot.setMouseEnabled(False, False)
         self.plot.hideButtons()
@@ -70,7 +82,8 @@ class MetricGraph(Card):
             a.setTextPen(pg.mkPen(theme.FAINT))
             a.setStyle(tickFont=QFont("", 9), hideOverlappingLabels=False)   # 양 끝 눈금(-3분, 지금)도 항상 표시
         pi.getAxis("bottom").setTicks(TICKS)
-        pi.setXRange(-horizon - 4, 4, padding=0)       # 양 끝 눈금(-3분, 지금)이 보이게
+        pi.getAxis("left").setWidth(AXIS_W)            # 11-22: 눈금 글자 길이(40 / 100 / -50)와 상관없이 그래프 시작 위치를 같게
+        pi.setXRange(-horizon - 4, 9 if horizontal else 4, padding=0)   # 양 끝 눈금(-3분, 지금)이 보이게 (가로형은 폭이 좁아 오른쪽 여유 더)
         pi.setYRange(*self._range([]), padding=0)
 
         self.band = pg.LinearRegionItem(values=(0, 0), orientation="horizontal", movable=False,
@@ -84,17 +97,26 @@ class MetricGraph(Card):
         pi.addItem(self.loss)
         self.mark_items = []
         self.span_items = []
-        self.lay.addWidget(self.plot)
+        if horizontal:
+            body = QHBoxLayout()
+            body.setSpacing(6)
+            body.addWidget(self.left, 0, Qt.AlignTop)
+            body.addWidget(self.plot, 1)
+            self.lay.addLayout(body)
+        else:
+            self.lay.addWidget(self.plot)
 
     def set_collapsed(self, collapsed):
         """그래프만 숨김 (측정값은 화면이 계속 모으므로 다시 펴면 지난 3분이 그대로 보인다)."""
         self.collapsed = bool(collapsed)
         self.plot.setVisible(not self.collapsed)
-        self.fold.set_open(not self.collapsed)
 
     def set_header(self, value_text, badge, sub):
+        from netdiag.ui import viewmodel as VM
         self.value.setText(value_text)
-        self.badge.set(badge[0], badge[1])
+        self.value.setStyleSheet(f"{self._value_size} color: {VM.value_color(badge)};")
+        if self.horizontal and " (보통 " in sub:   # '평소 13ms (보통 17ms 이하)' -> 두 줄
+            sub = sub.replace(" (보통 ", "\n보통 ").rstrip(")")
         self.sub.setText(sub)
 
     def set_baseline(self, base):

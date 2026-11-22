@@ -1,6 +1,6 @@
 """공통 위젯: 카드, 상단 헤더, 배지, 버튼, 잠깐 뜨는 알림."""
 from PySide6.QtCore import QPointF, QPropertyAnimation, QRectF, Qt, QTimer
-from PySide6.QtGui import QColor, QIcon, QPainter, QPainterPath, QPen
+from PySide6.QtGui import QColor, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import (QAbstractButton, QFrame, QGraphicsOpacityEffect, QHBoxLayout, QLabel, QPushButton,
                                QToolTip,
                                QVBoxLayout, QWidget)
@@ -24,18 +24,51 @@ def button(text, kind="primary"):
     return b
 
 
-class FoldButton(QPushButton):
-    """그래프 접기/펴기 (˄ / ˅ 그림). 글꼴에 없는 기호를 피하려고 그림 파일을 쓴다."""
+def line_icon(kind, color, size=16):
+    """버튼·입력칸 안의 작은 아이콘 (글꼴 기호 대신 직접 그림): play(채운 ▶) / plus(+) / search(돋보기)."""
+    from PySide6.QtGui import QIcon, QPixmap
+    icon = QIcon()
+    for scale in (1, 2):                         # 고해상도 화면용 2배
+        s = size * scale
+        pm = QPixmap(s, s)
+        pm.fill(Qt.transparent)
+        p = QPainter(pm)
+        p.setRenderHint(QPainter.Antialiasing)
+        p.setPen(QPen(QColor(color), 1.6 * scale, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+        p.setBrush(Qt.NoBrush)
+        if kind == "play":                       # 채운 세모 ▶ (11-22)
+            path = QPainterPath(QPointF(s * 0.26, s * 0.16))
+            path.lineTo(QPointF(s * 0.84, s * 0.50))
+            path.lineTo(QPointF(s * 0.26, s * 0.84))
+            path.closeSubpath()
+            p.setBrush(QColor(color))
+            p.drawPath(path)
+        elif kind == "plus":
+            p.drawLine(QPointF(s * 0.5, s * 0.18), QPointF(s * 0.5, s * 0.82))
+            p.drawLine(QPointF(s * 0.18, s * 0.5), QPointF(s * 0.82, s * 0.5))
+        elif kind == "search":
+            p.drawEllipse(QRectF(s * 0.14, s * 0.14, s * 0.52, s * 0.52))
+            p.drawLine(QPointF(s * 0.58, s * 0.58), QPointF(s * 0.86, s * 0.86))
+        p.end()
+        pm.setDevicePixelRatio(scale)
+        icon.addPixmap(pm)
+    return icon
 
-    def __init__(self):
-        super().__init__()
-        self.setObjectName("fold")
-        self.setCursor(Qt.PointingHandCursor)
-        self.set_open(True)
 
-    def set_open(self, is_open):
-        self.setIcon(QIcon(theme.ARROW_UP if is_open else theme.ARROW_DOWN))
-        self.setToolTip("그래프 접기" if is_open else "그래프 펴기")
+def hline():
+    """패널 사이 얇은 가로 구분선."""
+    f = QFrame()
+    f.setFixedHeight(1)
+    f.setStyleSheet(f"background: {theme.BORDER}; border: none;")
+    return f
+
+
+def vline():
+    """패널 사이 얇은 세로 구분선."""
+    f = QFrame()
+    f.setFixedWidth(1)
+    f.setStyleSheet(f"background: {theme.BORDER}; border: none;")
+    return f
 
 
 def scroll_page(max_width=None):
@@ -47,14 +80,14 @@ def scroll_page(max_width=None):
     inner = QWidget()
     inner.setObjectName("page")
     outer = QHBoxLayout(inner)
-    outer.setContentsMargins(28, 24, 28, 28)
+    outer.setContentsMargins(22, 18, 22, 22)
     col_w = QWidget()
     col_w.setObjectName("page")
     if max_width:
         col_w.setMaximumWidth(max_width)
     col = QVBoxLayout(col_w)
     col.setContentsMargins(0, 0, 0, 0)
-    col.setSpacing(18)
+    col.setSpacing(14)
     outer.addStretch(0 if not max_width else 1)
     outer.addWidget(col_w, 1)
     outer.addStretch(0 if not max_width else 1)
@@ -63,7 +96,7 @@ def scroll_page(max_width=None):
 
 
 class Card(QFrame):
-    def __init__(self, strong=False, margins=(28, 24, 28, 24), spacing=12):
+    def __init__(self, strong=False, margins=(22, 18, 22, 18), spacing=10):
         super().__init__()
         self.setObjectName("cardStrong" if strong else "card")
         self.lay = QVBoxLayout(self)
@@ -92,13 +125,31 @@ def draw_wifi(p, cx, cy, width, color, pen_w):
     p.restore()
 
 
+# 앱 아이콘 그림 (11-22, 사용자가 준 두 번째 그림을 직접 그림으로 옮김. 첫 그림(11-21)의 점선은 없앰). 좌표는 한 변 1 기준.
+# 위: 평소 선에서 튀었다 돌아오는 파형 / 아래: 기준선 = '평소와 비교'
+ICON_PULSE = ((0.094, 0.497), (0.500, 0.497), (0.545, 0.377), (0.588, 0.518), (0.646, 0.255),
+              (0.697, 0.630), (0.750, 0.415), (0.797, 0.583), (0.837, 0.497), (0.906, 0.497))
+ICON_BASE_Y = 0.736
+
+
 def paint_app_icon(p, s):
-    """앱 아이콘: 강조 색 둥근 사각형 안에 흰 Wi-Fi 부채꼴. 화면 왼쪽 위와 창·작업 표시줄 아이콘이 같은 그림."""
+    """앱 아이콘: 남색 둥근 사각형 안에 흰 파형 + 기준선. 화면 왼쪽 위와 창·작업 표시줄 아이콘이 같은 그림.
+    작은 크기(24px 미만)는 선을 굵게 (16px 에서도 알아보게)."""
     p.setRenderHint(QPainter.Antialiasing)
     p.setBrush(QColor(theme.ACCENT))
     p.setPen(Qt.NoPen)
-    p.drawRoundedRect(QRectF(0, 0, s, s), s * 0.22, s * 0.22)
-    draw_wifi(p, s / 2, s / 2, s * 0.64, QColor(theme.ON_ACCENT), max(2.0, s / 12))
+    p.drawRoundedRect(QRectF(0, 0, s, s), s * 0.14, s * 0.14)
+    white = QColor(theme.ON_ACCENT)
+    w = max(1.6, s * (0.06 if s < 24 else 0.034))
+    pen = QPen(white, w, Qt.SolidLine, Qt.FlatCap, Qt.MiterJoin)
+    pen.setMiterLimit(8)
+    p.setPen(pen)
+    p.setBrush(Qt.NoBrush)
+    path = QPainterPath(QPointF(ICON_PULSE[0][0] * s, ICON_PULSE[0][1] * s))
+    for x, y in ICON_PULSE[1:]:
+        path.lineTo(QPointF(x * s, y * s))
+    p.drawPath(path)
+    p.drawLine(QPointF(0.094 * s, ICON_BASE_Y * s), QPointF(0.906 * s, ICON_BASE_Y * s))
 
 
 def app_icon(sizes=(16, 24, 32, 48, 64, 128, 256)):
@@ -116,7 +167,7 @@ def app_icon(sizes=(16, 24, 32, 48, 64, 128, 256)):
 
 
 class AppIcon(QWidget):
-    """화면 왼쪽 위 앱 아이콘 (강조 색 둥근 사각형 + Wi-Fi)."""
+    """화면 왼쪽 위 앱 아이콘 (남색 둥근 사각형 + 파형·기준선)."""
 
     def __init__(self, size=40):
         super().__init__()
@@ -145,14 +196,17 @@ class WifiIcon(QWidget):
 class StatusIcon(QWidget):
     """동그라미 체크(ok) / 삼각형 느낌표(warn) / 동그라미 i(info)."""
 
-    def __init__(self, kind="ok", size=22, color=None):
+    def __init__(self, kind="ok", size=22, color=None, filled=False):
         super().__init__()
         self.setFixedSize(size, size)
         self.kind = kind
+        self.filled = filled                     # True: 채운 동그라미 + 흰 체크 (시작 화면 일치 안내)
         self.color = QColor(color or (theme.ORANGE if kind == "warn" else theme.BLUE if kind == "ok" else theme.MUTED))
 
-    def set_kind(self, kind, color=None):
+    def set_kind(self, kind, color=None, filled=None):
         self.kind = kind
+        if filled is not None:
+            self.filled = filled
         self.color = QColor(color or (theme.ORANGE if kind == "warn" else theme.BLUE if kind == "ok" else theme.MUTED))
         self.update()
 
@@ -176,7 +230,14 @@ class StatusIcon(QWidget):
             return
         # 좌표는 실수로 (정수로 자르면 작은 크기에서 동그라미 중심과 안쪽 그림이 1px 어긋남)
         m = w / 2 + 0.5
-        p.drawEllipse(QRectF(m, m, s - 2 * m, s - 2 * m))
+        if self.filled and self.kind == "ok":
+            p.setPen(Qt.NoPen)
+            p.setBrush(self.color)
+            p.drawEllipse(QRectF(0.5, 0.5, s - 1, s - 1))
+            p.setPen(QPen(QColor("#FFFFFF"), max(2.0, s / 9), Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+            p.setBrush(Qt.NoBrush)
+        else:
+            p.drawEllipse(QRectF(m, m, s - 2 * m, s - 2 * m))
         if self.kind == "ok":
             path = QPainterPath()
             path.moveTo(s * 0.3, s * 0.52)
@@ -239,7 +300,7 @@ class InfoIcon(StatusIcon):
 
 
 class StarButton(QAbstractButton):
-    """즐겨찾기 별 (직접 그림: ★ 글자는 글꼴에 따라 네모로 나옴). 켜짐 = 채운 하늘색, 꺼짐 = 흐린 테두리.
+    """즐겨찾기 별 (직접 그림: ★ 글자는 글꼴에 따라 네모로 나옴). 켜짐 = 채운 남색(상징색, 11-21), 꺼짐 = 흐린 테두리.
     노랑 대신 파랑 계열: 이 화면에서 노랑·주황은 '문제'라서."""
 
     def __init__(self, size=22):
@@ -279,8 +340,8 @@ class StarButton(QAbstractButton):
             path.moveTo(pt) if i == 0 else path.lineTo(pt)
         path.closeSubpath()
         if self.isChecked():
-            p.setPen(QPen(QColor(theme.BLUE), 1.4, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
-            p.setBrush(QColor(theme.BLUE))
+            p.setPen(QPen(QColor(theme.ACCENT), 1.4, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+            p.setBrush(QColor(theme.ACCENT))
         else:
             p.setPen(QPen(QColor(theme.MUTED if self._hover else theme.FAINT), 1.4, Qt.SolidLine, Qt.RoundCap,
                           Qt.RoundJoin))
@@ -288,18 +349,94 @@ class StarButton(QAbstractButton):
         p.drawPath(path)
 
 
-class Header(Card):
-    """상단: 앱 아이콘 + 제목 + 부제목, 오른쪽에 원하는 위젯."""
+class CaptionButton(QAbstractButton):
+    """머리글 오른쪽 위 창 버튼 (최소화·최대화/이전 크기·닫기). 직접 그림, Windows 기본 버튼 크기(46x32).
+    닫기에 마우스를 올리면 Windows 와 같은 빨강 (판정 색이 아니라 운영체제 관례라 예외)."""
+
+    W, H = 46, 32
+
+    def __init__(self, kind):
+        super().__init__()
+        self.kind = kind
+        self.setFixedSize(self.W, self.H)
+        self.setToolTip({"min": "최소화", "max": "최대화", "close": "닫기"}[kind])
+        self.setFocusPolicy(Qt.NoFocus)
+        self._hover = False
+        self.clicked.connect(self._act)
+
+    def _act(self):
+        w = self.window()
+        if self.kind == "min":
+            w.showMinimized()
+        elif self.kind == "max":
+            w.showNormal() if w.isMaximized() else w.showMaximized()
+        else:
+            w.close()
+
+    def enterEvent(self, e):
+        self._hover = True
+        self.update()
+        super().enterEvent(e)
+
+    def leaveEvent(self, e):
+        self._hover = False
+        self.update()
+        super().leaveEvent(e)
+
+    def paintEvent(self, _):
+        p = QPainter(self)
+        close_hot = self.kind == "close" and (self._hover or self.isDown())
+        if self._hover or self.isDown():
+            p.fillRect(self.rect(), QColor("#C42B1C" if self.kind == "close" else theme.GREY_SOFT))
+        p.setRenderHint(QPainter.Antialiasing, self.kind == "close")
+        p.setPen(QPen(QColor("#FFFFFF" if close_hot else theme.TEXT), 1.0))
+        p.setBrush(Qt.NoBrush)
+        cx, cy, r = self.W / 2, self.H / 2, 5.0
+        if self.kind == "min":
+            p.drawLine(QPointF(cx - r, cy + 0.5), QPointF(cx + r, cy + 0.5))
+        elif self.kind == "max":
+            if self.window().isMaximized():          # 이전 크기로: 겹친 네모 두 개
+                p.drawRect(QRectF(cx - r + 0.5, cy - r + 2.5, 2 * r - 2, 2 * r - 2))
+                p.drawLine(QPointF(cx - r + 2.5, cy - r + 0.5), QPointF(cx + r + 0.5, cy - r + 0.5))
+                p.drawLine(QPointF(cx + r + 0.5, cy - r + 0.5), QPointF(cx + r + 0.5, cy + r - 2.5))
+            else:
+                p.drawRect(QRectF(cx - r + 0.5, cy - r + 0.5, 2 * r, 2 * r))
+        else:
+            p.drawLine(QPointF(cx - r, cy - r), QPointF(cx + r, cy + r))
+            p.drawLine(QPointF(cx + r, cy - r), QPointF(cx - r, cy + r))
+
+
+class Header(QFrame):
+    """상단 띠: 앱 아이콘 + 제목 + 부제목, 오른쪽에 원하는 위젯.
+    11-21: 둥근 카드 대신 창 가로 끝까지 붙은 흰 띠 + 아래쪽 남색 줄 (처음엔 위쪽이었음).
+    Windows 에서는 제목 표시줄을 없애고 이 띠가 그 자리 (오른쪽 위 창 버튼, 끌어서 옮기기는 winframe·MainWindow).
+    화면마다 스크롤 영역 위에 고정 (내려도 안 움직임)."""
 
     def __init__(self, subtitle=""):
-        super().__init__(margins=(24, 16, 24, 16))
+        super().__init__()
+        self.setObjectName("appbar")
+        outer = QHBoxLayout(self)
+        outer.setContentsMargins(0, 0, 0, 0)
+        outer.setSpacing(0)
+        self.lay = QVBoxLayout()
+        self.lay.setContentsMargins(22, 20, 16, 10)     # 11-22: 위 여백 10 → 20 (창 버튼 줄과 붙어 보여서)
+        outer.addLayout(self.lay, 1)
+        self.caption = QWidget()                 # 창 버튼 (제목 표시줄을 앱이 그릴 때만 보임, MainWindow 가 켬)
+        cap = QHBoxLayout(self.caption)
+        cap.setContentsMargins(0, 0, 0, 0)
+        cap.setSpacing(0)
+        self.caption_btns = [CaptionButton(k) for k in ("min", "max", "close")]
+        for b in self.caption_btns:
+            cap.addWidget(b)
+        self.caption.hide()
+        outer.addWidget(self.caption, 0, Qt.AlignTop)
         row = QHBoxLayout()
         row.setSpacing(14)
         row.addWidget(AppIcon(40))
         col = QVBoxLayout()
         col.setSpacing(2)
         t = label("기준 비교 네트워크 진단", "h3")
-        t.setStyleSheet("font-size: 18px; font-weight: 800;")
+        t.setStyleSheet("font-size: 16px; font-weight: 800;")
         col.addWidget(t)
         self.subtitle = label(subtitle, "muted")
         col.addWidget(self.subtitle)
@@ -323,8 +460,11 @@ class Badge(QLabel):
     def set(self, level, text):
         fg, bg = theme.BADGE.get(level, theme.BADGE["unknown"])
         self.setText(text or "")
-        self.setStyleSheet(f"color: {fg}; background: {bg}; border-radius: 11px; padding: 3px 10px; "
-                           f"font-size: 13px; font-weight: 700;")
+        if bg:                                   # 나쁨·많음: 작은 각진 색 배지
+            self.setStyleSheet(f"color: {fg}; background: {bg}; border-radius: 4px; padding: 3px 8px; "
+                               f"font-size: 13px; font-weight: 700;")
+        else:                                    # 정상·모름: 바탕 없는 흐린 글씨 (11-21)
+            self.setStyleSheet(f"color: {fg}; background: transparent; padding: 3px 0; font-size: 13px; font-weight: 600;")
         self.setVisible(bool(text))
 
 

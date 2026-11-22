@@ -12,7 +12,7 @@ MAX_ROWS = 10
 
 class Timeline(Card):
     def __init__(self):
-        super().__init__(margins=(28, 24, 28, 24), spacing=14)
+        super().__init__(margins=(22, 18, 22, 18), spacing=10)
         self.lay.addWidget(label("판정 기록", "h2"))
         self.box = QWidget()
         self.box.setStyleSheet("background: transparent;")
@@ -52,7 +52,7 @@ class Timeline(Card):
             t = label(time.strftime("%H:%M:%S", time.localtime(ts)), "mono")
             t.setStyleSheet(f"color: {theme.MUTED};")
             head = label(title)
-            head.setStyleSheet(f"font-weight: 800; font-size: 15px; color: {theme.ORANGE if problem else theme.TEXT};")
+            head.setStyleSheet(f"font-weight: 800; font-size: 14px; color: {theme.ORANGE if problem else theme.TEXT};")
             self.grid.addWidget(t, i * 2, 0)
             self.grid.addWidget(head, i * 2, 1)
             if sub:

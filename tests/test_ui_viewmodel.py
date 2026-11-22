@@ -91,7 +91,7 @@ def test_banner_kinds():
     r = _res(gw_rtt_p90=48, gw_loss_pct=7, gw_jitter=14)
     b = VM.banner(r, verdict_since=948, now=1000)
     assert (b.kind, b.title) == ("problem", CONGESTION)
-    assert b.sub == "근거 충분 · 52초째 지속 · 신호는 평소와 같은데 공유기 구간 지표 3개가 평소 범위를 벗어났어요"
+    assert b.sub == "근거 충분 · 52초째 지속 · 신호 정상, 공유기 구간 지표 3개 평소 범위 초과"
     assert VM.banner(_res(), 900, 1000).kind == "normal"
     weak = _res(rssi_med=-70)
     weak.raw.detail.update(rx_rate=360, rx_rate_base=1201)
@@ -114,17 +114,18 @@ def test_banner_lagging_verdict_hides_confidence_and_detail():
 def test_graph_header_and_cards_use_plain_words():
     r = _res(gw_rtt_p90=48)
     value, unit, (lv, lt), sub = VM.graph_header("gw_rtt_p90", r.stats, r.status, BASE)
-    assert (value, unit, lt) == ("48", "ms", "매우 나쁨") and sub == "최근 1분 · 평소 3.0ms (보통 6.0ms 이하)"
-    assert VM.graph_header("rssi_med", r.stats, r.status, BASE)[3] == "최근 1분 · 평소 -52dBm"
-    assert VM.graph_header("gw_rtt_p90", r.stats, r.status, BASE, window_sec=20)[3].startswith("최근 20초")
+    assert (value, unit, lt) == ("48", "ms", "매우 나쁨") and sub == "평소 3.0ms (보통 6.0ms 이하)"
+    assert VM.graph_header("rssi_med", r.stats, r.status, BASE)[3] == "평소 -52dBm"     # 11-21: '최근 1분 ·' 은 ⓘ 로
+    assert VM.graph_detail("gw_rtt_p90") == "현재 값: 최근 1분 중 느린 편의 응답 시간"
+    assert VM.graph_detail("dns_med", 20) == "현재 값: 최근 20초의 중앙값"
     cs = {c["key"]: c for c in VM.cards(_res(gw_loss_pct=6.7).stats, None, BASE, CFG)}
     assert cs["gw_loss_pct"]["sub"] == "평소 0.0%"                              # 짧게: 평소 비교 하나
-    assert cs["gw_loss_pct"]["detail"] == "지금: 최근 1분 동안 60개 중 4개 손실"   # 개수는 ⓘ 에
+    assert cs["gw_loss_pct"]["detail"] == "현재: 최근 1분 60개 중 4개 손실"   # 개수는 ⓘ 에
     assert cs["ext_loss_pct"]["sub"] == "평소 0.0%"
-    assert cs["ext_loss_pct"]["detail"] == "평소보다 4%p 이상 많아지면 '나쁨'이에요"
+    assert cs["ext_loss_pct"]["detail"] == "평소보다 4%p 이상 증가 시 '나쁨'"
     assert cs["bg_mbps"]["sub"] == "많음 기준 3Mbps" and cs["bg_mbps"]["detail"] is None
     blocked = {c["key"]: c for c in VM.cards({}, {}, BASE, CFG, {"gw": False, "ext": False})}
-    assert "막혀" in blocked["gw_jitter"]["sub"] and "TCP" in blocked["ext_loss_pct"]["sub"]
+    assert "차단" in blocked["gw_jitter"]["sub"] and "TCP" in blocked["ext_loss_pct"]["sub"]
 
 
 def test_before_after_line():
@@ -146,7 +147,7 @@ def test_baseline_rows_and_match_text():
     assert row["locked"] is True
     info = NetworkInfo(ssid="LIB_WiFi")
     assert VM.match_text({"baseline": {"name": "도서관-오후-평일"}, "exact": True}, info)[1] == \
-        "지금 네트워크(LIB_WiFi)에 맞는 기준이 있어요: 도서관-오후-평일"
+        "현재 네트워크와 일치하는 기준점: 도서관-오후-평일"
     assert VM.match_text({"baseline": {"name": "x"}, "exact": False}, info)[0] == "warn"
     assert VM.match_text({"baseline": None}, info)[0] == "none"
 
@@ -187,7 +188,7 @@ def test_text_formats():
     assert T.clock(200) == "03:20" and T.signal_label(93) == "양호" and T.signal_label(55) == "보통"
     assert T.network_line(NetworkInfo(ssid="LIB_WiFi", band="2.4 GHz", channel=6), {"signal_pct": 80}) == \
         "LIB_WiFi · 2.4GHz · 채널 6 · 신호 양호"
-    assert "확인하지 못했어요" in T.network_line(None)
+    assert "확인 실패" in T.network_line(None)
 
 
 # ---------------------------------------------------------------- 신호가 약해지는 중 (확정 전)
@@ -204,7 +205,7 @@ def test_weak_signal_pending_flow_through_hysteresis():
         b = VM.banner(res, 900, 1000)
         segs = VM.segments(res.verdict, res.status, VM.confirmed_detail(res), pending=res.raw.label)
         shown.append((b.title, b.warn, segs[0].label))
-    assert shown[0][0] == NORMAL and shown[0][1].startswith("신호가 평소보다 약해요") and shown[0][2] == "약함 (영향 없음)"
+    assert shown[0][0] == NORMAL and shown[0][1].startswith("신호가 평소보다 약합니다") and shown[0][2] == "약함 (영향 없음)"
     for title, warn, wifi in shown[1:3]:                         # 확정 전 두 번
         assert (title, warn, wifi) == (NORMAL, VM.WEAK_PENDING, "약해지는 중 (확인 중)")
     assert shown[3][0] == WEAK_SIGNAL and shown[3][1] == "" and shown[3][2] == "이상"
@@ -215,7 +216,7 @@ def test_pending_only_for_weak_signal():
     lag = WindowResult(1000, {}, {"gw_rtt_p90": {"level": "bad"}}, raw, NORMAL, None)
     assert VM.banner(lag, 900, 1000).warn == ""                   # 다른 판정은 확정 전 경고를 안 띄움
     assert VM.segments(NORMAL, {"rssi_med": {"level": "ok"}}, pending=CONGESTION)[0].label == "정상"
-    assert VM.WEAK_PENDING == "신호가 약해지고 있어요 (확인 중)"
+    assert VM.WEAK_PENDING == "신호 약해지는 중 (확인 중)"
 
 
 def test_signal_label_limits_come_from_thresholds():
@@ -324,8 +325,8 @@ def test_confidence_words():
 def test_name_hint_for_existing_names():
     known = {"집 오후": False, "집-오후-주말": True}
     assert VM.name_hint("새 장소 오후", known) is None and VM.name_hint("", known) is None
-    assert VM.name_hint("  집 오후 ", known) == ("replace", "같은 이름이 있어요. 측정이 끝나면 예전 기록이 바뀌어요")
-    assert VM.name_hint("집-오후-주말", known) == ("blocked", "실험에 쓰인 기준점이라 다른 이름을 써 주세요")
+    assert VM.name_hint("  집 오후 ", known) == ("replace", "같은 이름의 기준점이 있습니다. 측정이 끝나면 기존 기록이 교체됩니다.")
+    assert VM.name_hint("집-오후-주말", known) == ("blocked", "실험에 사용된 기준점입니다. 다른 이름을 입력하십시오.")
     assert T.span(600) == "10분" and T.span(90) == "1분 30초" and T.span(30) == "30초"
 
 
@@ -357,3 +358,37 @@ def test_signal_range_follows_baseline():
     assert VM.signal_range([-52, -76], -52.5) == (-85, -45)          # 멀어지면 아래로 늘어남
     assert VM.signal_range([-34, -36], -35) == (-55, -30)            # 예전 RSSI 기준 (-50 보다 높음)
     assert VM.signal_range([None, -55], -55) == (-75, -45)
+
+
+def test_filter_rows_by_name():
+    rows = [{"name": "집 오후"}, {"name": "도서관 저녁"}, {"name": "Cafe"}]
+    assert [r["name"] for r in VM.filter_rows(rows, " 집 ")] == ["집 오후"]
+    assert [r["name"] for r in VM.filter_rows(rows, "cafe")] == ["Cafe"]
+    assert VM.filter_rows(rows, "") == rows
+
+
+
+def test_other_wifi_warning():
+    ssid_of = {"집": "HOME", "핫스팟": "PHONE", "옛날": None}
+    assert VM.other_wifi("핫스팟", ssid_of, "HOME") and not VM.other_wifi("집", ssid_of, "HOME")
+    assert not VM.other_wifi("옛날", ssid_of, "HOME") and not VM.other_wifi(None, ssid_of, "HOME")
+    assert not VM.other_wifi("핫스팟", ssid_of, None)                 # 지금 Wi-Fi 를 모르면 안 띄움
+
+
+
+def test_no_wifi_texts_do_not_repeat():
+    """Wi-Fi 에 안 붙어 있을 때 'Wi-Fi · Wi-Fi 연결…'·'현재 네트워크(현재 네트워크)' 처럼 겹치지 않게 (11-22)."""
+    info = NetworkInfo(ssid=None)
+    assert T.network_line(info) == "Wi-Fi 연결 없음" and T.network_line(None) == "Wi-Fi 연결 확인 실패"
+    tone, text = VM.match_text({"baseline": None}, info)
+    assert tone == "none" and "현재 네트워크(" not in text and "연결되어 있지 않아" in text
+
+
+
+def test_value_color_replaces_badges():
+    """11-22: 지표 상태 배지 대신 숫자 색. 정상 검정, 나쁨·많음 주황, 매우 나쁨·매우 많음 빨강, 모름 회색."""
+    from netdiag.ui import theme
+    assert VM.value_color(("ok", "정상")) == theme.TEXT
+    assert VM.value_color(("bad", "나쁨")) == theme.ORANGE and VM.value_color(("very_bad", "매우 나쁨")) == theme.RED
+    assert VM.value_color(("usage", "많음")) == theme.ORANGE and VM.value_color(("usage", "매우 많음")) == theme.RED
+    assert VM.value_color(("unknown", "모름")) == theme.FAINT

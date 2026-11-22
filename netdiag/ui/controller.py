@@ -5,6 +5,7 @@
 """
 import queue
 import threading
+import time
 
 from PySide6.QtCore import QObject, QTimer, Signal
 
@@ -12,6 +13,11 @@ from netdiag.engine import BASELINE, DIAGNOSIS, IDLE
 
 PUMP_MS = 200
 
+
+NET_POLL_SEC = 30            # 알림이 될 때 주기 확인 (같은 Wi-Fi 의 신호 세기 표시)
+NET_POLL_FALLBACK_SEC = 5    # 알림을 못 쓸 때 (Windows 아님·WLAN 서비스 없음)
+NET_SETTLE_SEC = 12          # 알림 뒤 이만큼은 NET_SETTLE_STEP 마다 다시 읽음: 알림이 새 연결의 주소·경로가 잡히기 전에 와서
+NET_SETTLE_STEP = 2          #   첫 조회가 'Wi-Fi 없음'으로 나왔음 (11-22 실제 전환 012345_5G -> 012345)
 
 class AppController(QObject):
     event = Signal(object)              # Engine Event (type, data)
@@ -32,6 +38,10 @@ class AppController(QObject):
         self.timer = QTimer(self)
         self.timer.timeout.connect(self.pump)
         self.timer.start(PUMP_MS)
+        # Wi-Fi 정보 다시 읽기 (11-22): Windows 알림이 오면 바로, 그 밖에는 NET_POLL_SEC 마다 (신호 세기 표시용).
+        # 측정 중이 아닐 때만 (측정 중 Wi-Fi 변경은 Engine 이 측정값으로 감지). start_net_watch() 를 불러야 켜짐 (실제 실행만)
+        self.watcher, self._net_dirty, self._net_last, self.net_poll_sec = None, False, time.time(), None
+        self._settle_until = 0.0
 
     # ------------------------------------------------------------------ 상태
     @property
@@ -42,7 +52,44 @@ class AppController(QObject):
         return self.baseline_sec or self.cfg["baseline"]["duration_sec"]
 
     # ------------------------------------------------------------------ 이벤트 펌프 (화면 스레드)
+    def start_net_watch(self):
+        """Wi-Fi 변경 알림 등록 + 주기 확인 켜기. 알림을 못 쓰면 짧은 주기로만. -> 알림 사용 여부."""
+        from netdiag.netwatch import WlanWatcher
+        self.watcher = WlanWatcher(self._mark_net_dirty)
+        ok = self.watcher.start()
+        self.net_poll_sec = NET_POLL_SEC if ok else NET_POLL_FALLBACK_SEC
+        return ok
+
+    def stop_net_watch(self):
+        if self.watcher:
+            self.watcher.stop()
+        self.net_poll_sec = None
+
+    def _mark_net_dirty(self):
+        self._net_dirty = True                   # WLAN 서비스 스레드에서 옴: 깃발만 (화면 스레드의 pump 가 처리)
+
+    @property
+    def net_settling(self):
+        """Wi-Fi 알림 직후 (새 연결이 자리 잡는 중): 이때 'Wi-Fi 없음'은 잠깐일 수 있어 '확인 중'으로 보여 줌."""
+        return time.time() < self._settle_until
+
+    def _check_network(self, now=None):
+        """pump 에서: 알림이 왔으면 바로 + 그 뒤 12초는 2초마다, 그 밖에는 주기마다 Wi-Fi 정보를 다시 요청
+        (측정·시작 준비 중이면 미룸)."""
+        if self.net_poll_sec is None or self.measuring or self.starting:
+            return False
+        now = now or time.time()
+        if self._net_dirty:
+            self._settle_until = now + NET_SETTLE_SEC
+        step = NET_SETTLE_STEP if now < self._settle_until else self.net_poll_sec
+        if not self._net_dirty and now - self._net_last < step:
+            return False
+        self._net_dirty, self._net_last = False, now
+        self.engine.request_network_info()
+        return True
+
     def pump(self):
+        self._check_network()
         while True:
             try:
                 fn = self._posts.get_nowait()
@@ -65,11 +112,11 @@ class AppController(QObject):
         t, d = ev.type, ev.data
         in_baseline = self.engine.state == BASELINE or (t == "stopped" and d.get("kind") == "baseline")
         if t == "error":
-            self.toast.emit(d.get("message", "문제가 생겼어요."), "warn")
+            self.toast.emit(d.get("message", "오류가 발생했습니다."), "warn")
         elif t == "network_change" and not in_baseline:      # 기준 측정 중이면 error 이벤트가 따로 옴
-            self.toast.emit("Wi-Fi 가 바뀌어서 판정을 처음부터 다시 시작해요.", "warn")
+            self.toast.emit("Wi-Fi 가 변경되어 판정을 다시 시작합니다.", "warn")
         elif t == "clock_jump" and not in_baseline:
-            self.toast.emit("절전에서 깨어나서 판정을 처음부터 다시 시작해요.", "warn")
+            self.toast.emit("절전 모드 해제로 판정을 다시 시작합니다.", "warn")
         elif t in ("probe_note", "notice"):
             self.toast.emit(d.get("message", ""), "info")
 
@@ -89,7 +136,7 @@ class AppController(QObject):
 
     def _failed(self, e):
         self._set_busy(False)
-        self.startFailed.emit(str(e) if isinstance(e, (ValueError, RuntimeError)) else f"시작하지 못했어요: {e!r}")
+        self.startFailed.emit(str(e) if isinstance(e, (ValueError, RuntimeError)) else f"시작하지 못했습니다: {e!r}")
 
     # ------------------------------------------------------------------ 명령
     def request_network_info(self):
@@ -127,7 +174,7 @@ class AppController(QObject):
         except (ValueError, RuntimeError) as e:
             self.toast.emit(str(e), "warn")
             return False
-        self.toast.emit(f"‘{name}’ 기준을 목록에서 지웠어요.", "info")
+        self.toast.emit(f"‘{name}’ 기준점을 목록에서 삭제했습니다.", "info")
         return True
 
     def start_diagnosis(self, baseline_name=None):
@@ -157,4 +204,4 @@ class AppController(QObject):
 
     def set_sim_scenario(self, name):
         if self.engine.set_sim_scenario(name):
-            self.toast.emit(f"(시뮬레이션) 상황을 '{name}' 로 바꿨어요.", "info")
+            self.toast.emit(f"(시뮬레이션) 상황을 '{name}'(으)로 변경했습니다.", "info")

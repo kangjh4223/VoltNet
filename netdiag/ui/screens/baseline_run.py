@@ -25,13 +25,14 @@ class BaselineRunScreen(QWidget):
         self.area = area
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(0)
         lay.addWidget(area)
         self.header = Header("기준 측정 중")
         self.status = self.header.add_right(label("", "mono"))
-        col.addWidget(self.header)
+        lay.insertWidget(0, self.header)          # 머리글 띠: 스크롤 영역 위에 고정, 창 가로 끝까지
 
-        card = Card(margins=(40, 34, 40, 34), spacing=14)
-        self.title = label("평소 상태를 측정하고 있어요", "h1")
+        card = Card(margins=(30, 26, 30, 26), spacing=10)
+        self.title = label("평소 상태 측정 중", "h1")
         card.lay.addWidget(self.title)
         self.name = label("", "muted", rich=True)
         card.lay.addWidget(self.name)
@@ -44,7 +45,7 @@ class BaselineRunScreen(QWidget):
         self.clock.setStyleSheet("font-size: 18px; font-weight: 700;")
         prow.addWidget(self.clock)
         card.lay.addLayout(prow)
-        self.note = label("다운로드나 영상 시청은 잠시 멈춰 주세요. 노트북을 평소 쓰는 자리에 두고 기다려 주세요.",
+        self.note = label("측정 중에는 다운로드와 영상 시청을 중지하고, 노트북을 평소 사용하는 위치에 두십시오.",
                           "muted", wrap=True)
         card.lay.addWidget(self.note)
         self.result = label("", wrap=True)
@@ -66,7 +67,7 @@ class BaselineRunScreen(QWidget):
         col.addWidget(card)
 
         grid = QGridLayout()
-        grid.setSpacing(18)
+        grid.setSpacing(14)
         self.g_gw = MetricGraph("공유기 RTT", None, "rtt", "ms", compact=True,
                                 help_text=T.METRIC_HELP["gw_rtt_p90"], how=T.metric_how("gw_rtt_p90"))
         self.g_ext = MetricGraph("외부 RTT", None, "rtt", "ms", compact=True,
@@ -79,7 +80,7 @@ class BaselineRunScreen(QWidget):
     def start(self, name, duration, net_line=""):
         self.duration = duration
         self.series.clear()
-        self.title.setText("평소 상태를 측정하고 있어요")
+        self.title.setText("평소 상태 측정 중")
         self.name.setText(f"저장될 이름: <b style='color:{theme.TEXT}'>{name}</b>")
         self.header.subtitle.setText(f"기준 측정 중 · {net_line}" if net_line else "기준 측정 중")
         self.bar.setRange(0, int(duration))
@@ -105,7 +106,7 @@ class BaselineRunScreen(QWidget):
             s = self.series.s[m]
             xs, ys = s.xy(now)
             g.update_data(xs, ys, s.loss_x(now), [], now)
-            g.set_header(T.num(ys[-1]) if ys else "-", ("unknown", ""), "지금 값 · 1초마다")
+            g.set_header(T.num(ys[-1]) if ys else "-", ("unknown", ""), "현재 값 · 1초 간격")
 
     def stopping(self):
         self.stop_btn.setEnabled(False)
@@ -116,7 +117,7 @@ class BaselineRunScreen(QWidget):
         self.stop_btn.hide()
         self.status.setText("측정 끝" if ok else "측정 실패")
         self.status.setStyleSheet(f"color: {theme.BLUE if ok else theme.ORANGE}; font-weight: 700;")
-        self.title.setText("기준 측정을 마쳤어요" if ok else "기준을 저장하지 못했어요")
+        self.title.setText("기준점 측정 완료" if ok else "기준점 저장 실패")
         self.result.setText(message)
         self.result.setStyleSheet(f"color: {theme.BLUE if ok else theme.ORANGE}; font-size: 16px; font-weight: 600;")
         self.result.show()
