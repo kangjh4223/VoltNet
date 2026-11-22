@@ -11,11 +11,23 @@ from netdiag.ui.widgets.common import StarButton, StatusIcon, button, hline, lab
 
 COLS = ("기준 이름", "측정 시각", "평소 공유기 / 외부 RTT", "Wi-Fi", "")     # 마지막 칸: 지우기(X)
 PAD = 32          # 패널 안쪽 여백
+MATCH_W = 620     # 진단 시작: 일치 안내 상자 너비 = '비교 기준' 줄 너비 (11-22: 둘 길이를 맞춤, 사용자 결정)
+CHOICE_W = MATCH_W
 COL_MAX_W = 1200  # 홈 내용(진단 시작 + 저장된 기준점 표) 가운데 열 최대 너비 (11-22: 넓은 창에서도 가운데에 모이게)
 DIAG_TEXT = "  진단 시작"    # 아이콘과 글자 사이 띄움
 TONE = {"ok": (theme.GREEN_SOFT, theme.GREEN_LINE, theme.TEXT),        # 일치 안내 (바탕, 테두리, 글자)
         "warn": (theme.ORANGE_SOFT, theme.ORANGE_LINE, theme.TEXT),
         "none": (theme.GREY_SOFT, theme.BORDER, theme.MUTED)}
+
+
+def _centered(w):
+    """최대 너비가 있는 위젯을 가운데에 (최대 너비까지는 위젯이 먼저 늘어남)."""
+    row = QHBoxLayout()
+    row.setContentsMargins(0, 0, 0, 0)
+    row.addStretch(1)
+    row.addWidget(w, 100)
+    row.addStretch(1)
+    return row
 
 
 class _RowClick(QObject):
@@ -89,8 +101,12 @@ class HomeScreen(QWidget):
         left = QVBoxLayout(left_w)
         left.setContentsMargins(PAD, 26, PAD, 26)
         left.setSpacing(12)
-        left.addWidget(label("진단 시작", "h2"))
+        # 11-22 (사용자 결정): 진단 시작 내용은 가운데 정렬, 상자·드롭다운은 너무 넓지 않게
+        title = label("진단 시작", "h2")
+        title.setAlignment(Qt.AlignHCenter)
+        left.addWidget(title)
         self.diag_desc = label("", "muted", wrap=True, rich=True)
+        self.diag_desc.setAlignment(Qt.AlignHCenter)
         left.addWidget(self.diag_desc)
         self.match_box = QWidget()               # 일치 안내 (초록 / 주황 / 회색)
         self.match_box.setObjectName("matchbox")
@@ -103,11 +119,16 @@ class HomeScreen(QWidget):
         self.match_sep = QFrame()                # 아이콘과 글 사이 짧은 세로선
         self.match_sep.setFixedSize(1, 22)
         mrow.addWidget(self.match_sep)
-        self.match = label("", wrap=True, rich=True)
+        self.match = label("", wrap=True, rich=True)   # 상자 안은 왼쪽 정렬 (11-22), 길면 줄바꿈
         mrow.addWidget(self.match, 1)
+        self.match_box.setFixedWidth(MATCH_W)
         left.addSpacing(4)
-        left.addWidget(self.match_box)
-        crow = QHBoxLayout()
+        self.match_row = _centered(self.match_box)
+        left.addLayout(self.match_row)
+        choice = QWidget()
+        choice.setFixedWidth(CHOICE_W)
+        crow = QHBoxLayout(choice)
+        crow.setContentsMargins(0, 0, 0, 0)
         crow.setSpacing(14)
         crow.addWidget(label("비교 기준", "muted"))
         self.combo = QComboBox()                 # 자동으로 고른 기준이 기본, 바꿀 수 있음
@@ -115,7 +136,7 @@ class HomeScreen(QWidget):
         self.combo.activated.connect(self._picked)
         crow.addWidget(self.combo, 1)
         left.addSpacing(4)
-        left.addLayout(crow)
+        left.addLayout(_centered(choice))
         self.warn = QWidget()                    # 다른 Wi-Fi 에서 잰 기준점을 고르면 주의 한 줄 (11-22)
         wrow = QHBoxLayout(self.warn)
         wrow.setContentsMargins(0, 0, 0, 0)
@@ -123,27 +144,25 @@ class HomeScreen(QWidget):
         wrow.addWidget(StatusIcon("warn", 16), 0, Qt.AlignTop)
         self.warn_text = label(VM.OTHER_WIFI_WARN, "muted", wrap=True)
         wrow.addWidget(self.warn_text, 1)
+        self.warn.setMaximumWidth(MATCH_W)
         self.warn.hide()
-        left.addWidget(self.warn)
+        left.addLayout(_centered(self.warn))
         self.ssid_of, self.cur_ssid = {}, None   # 기준점 이름 -> 잰 Wi-Fi, 지금 Wi-Fi
         self.picked = None                       # 사용자가 드롭다운에서 직접 고른 기준 이름
-        r1 = QHBoxLayout()
         self.diag_btn = button(DIAG_TEXT, "primary")
         self.diag_btn.setIcon(line_icon("play", theme.ON_ACCENT))
         self.diag_btn.setMinimumHeight(44)
-        self.diag_btn.setMinimumWidth(180)
+        self.diag_btn.setMinimumWidth(240)
         self.diag_btn.clicked.connect(lambda: self.startDiagnosis.emit(self.combo.currentData()))
-        r1.addWidget(self.diag_btn)
-        self.lock_lb = label("", "muted")        # 측정 중이면 진단을 막는 이유 (11-22)
-        self.lock_lb.hide()
-        r1.addSpacing(10)
-        r1.addWidget(self.lock_lb)
-        r1.addStretch(1)
         left.addSpacing(4)
-        left.addLayout(r1)
+        left.addWidget(self.diag_btn, 0, Qt.AlignHCenter)
+        self.lock_lb = label("", "muted")        # 측정 중이면 진단을 막는 이유 (11-22), 버튼 아래 가운데
+        self.lock_lb.setAlignment(Qt.AlignHCenter)
+        self.lock_lb.hide()
+        left.addWidget(self.lock_lb)
         left.addStretch(1)
 
-        top.addWidget(left_w, 1)                 # 열 너비를 끝까지 (일치 안내·드롭다운 오른쪽 끝 = 표 오른쪽 끝)
+        top.addWidget(left_w, 1)
         col.addLayout(top)
         col.addWidget(hline())
 
