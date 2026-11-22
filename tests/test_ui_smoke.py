@@ -601,3 +601,21 @@ def test_nav_rail_base_icon_is_clipboard(app):
     b = NavButton("base", "기준점")
     b.setChecked(True)
     assert not b.grab().isNull()
+
+
+def test_every_window_gets_square_corners_filter(app):
+    """확인 대화상자 등 앱이 띄우는 모든 창: 처음 보일 때 모서리 각지게 (11-22, Windows 11 DWM). 창 핸들이 없으면 아무것도 안 함."""
+    from PySide6.QtWidgets import QMessageBox
+    from netdiag.ui.winframe import SquareWindows, square_corners
+    assert square_corners(0) is False
+    f = SquareWindows.make(app)
+    app.installEventFilter(f)
+    try:
+        box = QMessageBox()
+        box.setText("측정 중입니다. 종료하시겠습니까?")
+        box.show()
+        _pump(app, 0.3)
+        assert box.property("_square") is True
+        box.close()
+    finally:
+        app.removeEventFilter(f)

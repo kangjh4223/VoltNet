@@ -42,6 +42,40 @@ def style_window(hwnd, caption, text, border):
     return ok
 
 
+def square_corners(hwnd):
+    """모서리만 각지게 (11-22: 확인 대화상자·드롭다운 목록·툴팁 등 앱이 띄우는 모든 창). -> 적용했는지."""
+    if sys.platform != "win32" or not hwnd:
+        return False
+    try:
+        import ctypes
+        from ctypes import wintypes
+        set_attr = ctypes.windll.dwmapi.DwmSetWindowAttribute
+        set_attr.argtypes = (wintypes.HWND, wintypes.DWORD, ctypes.c_void_p, wintypes.DWORD)
+        set_attr.restype = ctypes.c_long
+        v = ctypes.c_uint(DWMWCP_DONOTROUND)
+        return set_attr(wintypes.HWND(hwnd), DWMWA_WINDOW_CORNER_PREFERENCE, ctypes.byref(v), ctypes.sizeof(v)) == 0
+    except (OSError, AttributeError):
+        return False
+
+
+class SquareWindows:
+    """앱의 모든 창이 처음 보일 때 모서리를 각지게 하는 이벤트 필터 (QApplication.installEventFilter 용).
+    Qt 를 여기서 바로 import 하지 않으려고 make() 로 만든다."""
+
+    @staticmethod
+    def make(parent):
+        from PySide6.QtCore import QEvent, QObject
+
+        class _Filter(QObject):
+            def eventFilter(self, obj, ev):
+                if ev.type() == QEvent.Show and obj.isWidgetType() and obj.isWindow()                         and not obj.property("_square"):
+                    obj.setProperty("_square", True)
+                    square_corners(int(obj.winId()))
+                return False
+
+        return _Filter(parent)
+
+
 def hide_caption(hwnd):
     """제목 표시줄의 아이콘·제목 글자를 그리지 않음 (11-21, 바로 아래 머리글과 겹쳐서). 창 제목 자체는 그대로라
     작업 표시줄·Alt+Tab 에는 이름·아이콘이 나온다. 아이콘을 숨기려면 창 메뉴(NOSYSMENU)도 같이 꺼야 함 (Win11 확인).
