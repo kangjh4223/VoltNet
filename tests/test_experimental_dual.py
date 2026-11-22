@@ -136,3 +136,42 @@ def test_force_primary_waits_cooldown():
     assert c.state == dual.PRIMARY
     mode = cause.policy_for(ISP)[0]
     assert "기다려요" in c.step(120, ISP, mode, True, BAD, GOOD)[1]
+
+
+def test_on_demand_searches_only_after_confirmed_problem():
+    # 처음 구상 (11/22 사용자 결정): 평소엔 외장을 안 쓰다가 문제가 확정되면 그때 찾기
+    c = dual.OnDemand({"min_backup_sec": 100, "recover_sec": 60, "cooldown_sec": 50, "search_cooldown_sec": 300})
+    mode = cause.policy_for(ISP)[0]
+    for v in (None, NORMAL, OWN_TRAFFIC):                                     # 바꿀 이유 없음 → 찾지도 않음
+        assert c.step(0, v, cause.policy_for(v)[0], True, BAD, {})[0] is None
+    assert c.step(5, ISP, mode, True, BAD, {})[0] is None                     # 1/2 확인 중
+    a, why = c.step(10, ISP, mode, True, BAD, {})
+    assert a == dual.SEARCH and ISP in why
+    c.found(40, False)                                                        # 나은 곳 없음 → 5분 쉼
+    assert c.state == dual.PRIMARY
+    for t in (45, 50, 300):
+        assert c.step(t, ISP, mode, True, BAD, {})[0] is None
+    assert "다시" in c.step(300, ISP, mode, True, BAD, {})[1]
+    c.step(345, ISP, mode, True, BAD, {})
+    assert c.step(350, ISP, mode, True, BAD, {})[0] == dual.SEARCH            # 쉰 뒤 다시 찾음
+    c.found(380, True)                                                        # 전환
+    assert c.state == dual.BACKUP
+    assert c.step(400, NORMAL, cause.STAY, True, QUIET, GOOD)[0] is None      # 최소 머묾
+    assert c.step(470, None, None, True, QUIET, GOOD)[0] is None              # 회복 확인 중
+    assert c.step(545, None, None, True, QUIET, GOOD)[0] == "return"
+    assert c.state == dual.PRIMARY
+    assert c.step(560, ISP, mode, True, BAD, {})[0] is None                   # 되돌린 직후 기다림 (cooldown)
+
+
+def test_standby_controller_still_available():
+    # 예전 방식(--standby)은 그대로: 예비가 확실히 나으면 바로 전환
+    c = dual.Controller()
+    mode = cause.policy_for(ISP)[0]
+    c.step(0, ISP, mode, True, BAD, GOOD)
+    assert c.step(5, ISP, mode, True, BAD, GOOD)[0] == "switch"
+
+
+def test_backup_better_needs_absolute_gain():
+    quiet = {"n": 60, "loss_pct": 0.0, "p90": 22.0}
+    assert not dual.backup_better(quiet, {"n": 15, "loss_pct": 0.0, "p90": 12.0})[0]   # 11/22 실기: 10ms 차이는 '나음' 아님
+    assert dual.backup_better(dict(quiet, p90=145.0), {"n": 15, "loss_pct": 0.0, "p90": 37.0})[0]

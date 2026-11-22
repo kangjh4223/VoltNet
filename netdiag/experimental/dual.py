@@ -18,12 +18,14 @@ from netdiag.analysis.rules import CONGESTION, DISCONNECTED, ISP, NORMAL, OWN_TR
 from netdiag.experimental import cause
 
 PRIMARY, BACKUP = "primary", "backup"
+SEARCH = "search"
 
 DEFAULT = {
     "window_sec": 60,          # 가벼운 측정의 최근 구간
     "min_samples": 10,         # 이보다 적으면 판단 안 함
     "confirm_polls": 2,        # 문제 판정 + 예비가 나음이 이만큼 연속이어야 전환 (5초 간격 → 10초)
-    "better_ratio": 0.7,       # 예비 외부 p90 이 원래의 이 비율 이하면 '확실히 나음'
+    "better_ratio": 0.7,       # 예비 외부 p90 이 원래의 이 비율 이하 AND better_abs_ms 이상 빠르면 '확실히 나음'
+    "better_abs_ms": 20.0,     # (11/22 실기: 조용할 때 22 → 12ms 도 '나음'이 됨 → 메인 판정처럼 배수 + 최소 차이. 외부 RTT 나쁨 abs 와 같은 값)
     "better_loss_pp": 4.0,     # 또는 외부 손실률이 이만큼(%p) 이상 적으면 (메인 판정의 외부 손실 기준과 같은 크기)
     "backup_loss_max": 5.0,    # 예비 자체 손실이 이보다 크면 안 감
     "recover_loss_max": 2.0,   # 복귀 조건: 원래 네트워크 외부 손실이 이 이하
@@ -34,7 +36,9 @@ DEFAULT = {
     "cooldown_sec": 120,       # 되돌린 뒤 이만큼은 다시 전환 안 함
     "verdict_max_age_sec": 30,  # 메인 진단 판정이 이보다 오래되면 안 씀 (진단은 5초마다 판정)
     "ext_host": "1.1.1.1",      # 가벼운 측정 대상: 메인 진단(8.8.8.8)과 겹치지 않게 (8.8.8.8 은 같은 공인 IP 의 동시 ping 을 버림)
-    "stagger_sec": 0.5,         # 원래·예비 ping 시작을 이만큼 엇갈림 (같은 공유기면 공인 IP 가 같아서 동시에 보내면 하나가 버려짐)
+    "stagger_sec": 0.5,
+    "confirm_sec": 15,          # (문제 때만 방식) 고른 예비에 붙은 뒤 이만큼 재서 원래보다 확실히 나은지 확인
+    "search_cooldown_sec": 300,  # (문제 때만 방식) 찾아봤는데 나은 곳이 없으면 이만큼은 다시 안 찾음 (외장 연결을 계속 흔들지 않게)         # 원래·예비 ping 시작을 이만큼 엇갈림 (같은 공유기면 공인 IP 가 같아서 동시에 보내면 하나가 버려짐)
 }
 
 
@@ -108,7 +112,8 @@ def backup_better(primary, backup, cfg=DEFAULT):
     if primary["loss_pct"] is not None and primary["loss_pct"] - backup["loss_pct"] >= cfg["better_loss_pp"]:
         return True, f"외부 손실 {primary['loss_pct']:.0f}% → 예비 {backup['loss_pct']:.0f}%"
     if primary.get("p90") is not None and backup.get("p90") is not None \
-            and backup["p90"] <= primary["p90"] * cfg["better_ratio"]:
+            and backup["p90"] <= primary["p90"] * cfg["better_ratio"] \
+            and primary["p90"] - backup["p90"] >= cfg.get("better_abs_ms", 0):
         return True, f"외부 응답 p90 {primary['p90']:.0f}ms → 예비 {backup['p90']:.0f}ms"
     if primary.get("p90") is None and backup.get("p90") is not None:
         return True, "원래 네트워크가 외부 응답이 없어요"
@@ -171,6 +176,43 @@ class Controller:
         self.state, self.returned_at, self.recover_since = PRIMARY, now, None
         return "return", "원래 네트워크가 회복됐어요"
 
+
+
+class OnDemand(Controller):
+    """문제 때만 찾기 (wifi-dual 기본, 2026-11-22 사용자 결정 = 처음 구상): 평소엔 외장을 쓰지 않고(연결·측정 없음) 원래
+    네트워크만 지켜보다가, 진단이 문제를 확정하면 'search' 를 돌려준다 → 부르는 쪽이 외장으로 원인에 맞는 후보를 재고
+    예비에 붙여 잠깐 잰 뒤 확실히 나으면 전환하고 found(now, True), 아니면 found(now, False) (search_cooldown_sec 동안 다시
+    안 찾음). 전환 뒤 복귀는 Controller 와 같음 (원래 네트워크 직접 측정, 최소 머묾, 회복 유지 시간).
+    예비를 붙여 두고 늘 재는 예전 방식은 Controller (wifi-dual --standby): 전환이 빠른 대신 외장이 늘 연결돼 있음."""
+
+    def __init__(self, cfg=None, now=0.0):
+        super().__init__(cfg, now)
+        self.searched_at = None
+
+    def step(self, now, verdict, mode, fits=True, primary=None, backup=None):
+        if self.state == BACKUP:
+            return super().step(now, verdict, mode, fits, primary, backup or {})
+        c = self.cfg
+        if self.returned_at is not None and now - self.returned_at < c["cooldown_sec"]:
+            self.streak = 0
+            return None, "되돌린 지 얼마 안 돼서 기다려요"
+        if self.searched_at is not None and now - self.searched_at < c["search_cooldown_sec"]:
+            self.streak = 0
+            return None, f"방금 찾아봤는데 나은 곳이 없었어요 ({c['search_cooldown_sec'] - (now - self.searched_at):.0f}초 뒤 다시)"
+        if not verdict or mode == cause.STAY:
+            self.streak = 0
+            return None, "진단 판정상 바꿀 이유가 없어요" if verdict else "쓸 수 있는 진단 판정이 없어요"
+        self.streak += 1
+        if self.streak < c["confirm_polls"]:
+            return None, f"확인 중 ({self.streak}/{c['confirm_polls']})"
+        self.streak = 0
+        return SEARCH, f"{verdict} → 외장으로 나은 곳 찾기"
+
+    def found(self, now, switched):
+        if switched:
+            self.state, self.switched_at, self.recover_since = BACKUP, now, None
+        else:
+            self.searched_at = now
 
 def choose_backup(results, primary_radio):
     """외장으로 잰 후보 중 예비 고르기 (순수 함수): 인터넷 되는 것 중 지금과 같은 전파(같은 공유기·대역)는 빼고,
