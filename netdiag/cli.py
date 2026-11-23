@@ -398,6 +398,14 @@ def cmd_experiment(args):
         sid = engine.start_diagnosis(baseline)
     except ValueError as e:
         sys.exit(str(e))
+    try:                                   # 실험 기능의 예비 연결이 다른 창에서 도는지 (11-23, 기록만. 예비 연결은 실험 중 멈춤)
+        from netdiag.experimental import heartbeat
+        if heartbeat.fresh():
+            print("⚠ 다른 창에서 실험 기능 '예비 연결'이 켜져 있습니다. 실험 중에는 전환하지 않고 기다리지만, "
+                  "실험 전에 설정에서 끄세요.")
+            notes.append("예비 연결 켜져 있었음(실험 중 대기)")
+    except Exception:
+        pass
     engine.storage.append_session_note(sid, " / ".join(notes))
     shared = {"last": None}
     stopped = threading.Event()

@@ -351,6 +351,16 @@ class Engine:
             t.join(wait)
         return not (t is not None and t.is_alive())
 
+    def experiment_running(self):
+        """다른 창(콘솔 experiment)에서 실험 세션이 진행 중인지 (같은 DB, 읽기 전용, 11-23). 화면의 자동 탐색이 실험을 흔들지 않게."""
+        if self.wifi is None:
+            return False
+        try:
+            from netdiag.experimental.cause import live_experiment
+            return bool(live_experiment(getattr(self.storage, "path", None)))
+        except Exception:
+            return False
+
     def request_wifi_scan(self):
         return self._wifi_job("scan", lambda _p: self.wifi.scan(), "wifi_scan")
 

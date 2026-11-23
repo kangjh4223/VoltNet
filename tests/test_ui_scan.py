@@ -163,6 +163,10 @@ def test_auto_search_then_auto_switch():
         win.prefs.set("switch/auto_search", False)
     win.prefs.set("switch/auto_search", True)
     win.prefs.set("switch/auto_after_measure", True)
+    eng.experiment_running = lambda: True                            # 다른 창에서 실험 중이면 아무것도 안 함 (11-23)
+    win._maybe_auto_search(types.SimpleNamespace(verdict=CONGESTION))
+    assert eng.wifi_busy is None and svc.current == "SIM_WiFi"
+    eng.experiment_running = lambda: False
     win._maybe_auto_search(types.SimpleNamespace(verdict=CONGESTION))
     assert _pump(app, 10, lambda: svc.current == "SIM_WiFi_5G" and eng.wifi_busy is None)
     svc.current = "SIM_WiFi"

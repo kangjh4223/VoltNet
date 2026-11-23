@@ -223,6 +223,8 @@ def main_conflict(args, cfg, act=None):
         act = getattr(args, "main_act", None)    # 화면(Engine)에서 부르면 Engine 이 지금 상태를 넘김 (DB 를 안 읽음)
     if act is None:
         act = cause.main_activity(cause.main_db_path(getattr(args, "db", None)))
+    if cause.live_experiment(cause.main_db_path(getattr(args, "db", None))):   # 다른 창의 실험도 (화면 Engine 은 모름)
+        return cause.EXPERIMENT_BUSY
     why = cause.busy_reason(act, uses_internal=not getattr(args, "probe_iface", None))
     if why or not (act and act.get("live")):
         return why
@@ -1298,6 +1300,7 @@ def cmd_wifi_dual(args):
         try:
             stop = getattr(args, "stop_event", None)         # 화면에서 끌 때 (설정 스위치·프로그램 종료)
             ev("watching", backup=bk["rec"]["ssid"] if bk["rec"] else None)
+            from netdiag.experimental import heartbeat
             while (end is None or time.time() < end) and not (stop and stop.is_set()):
                 for _ in range(5):                                # 1초마다 트래픽, 5초마다 판단
                     if stop and stop.is_set():
@@ -1316,12 +1319,15 @@ def cmd_wifi_dual(args):
                 ps = dual.light_stats(pingers["p_ext"].samples.get("idle"), now, dcfg["window_sec"])
                 bs = (dual.light_stats(pingers["b_ext"].samples.get("idle"), now, dcfg["window_sec"])
                       if "b_ext" in pingers else {})
+                heartbeat.beat(held=bool(held))
                 act = cause.main_activity(db, now)
-                if act and act["live"] and act["kind"] == "baseline":   # 기준점 측정과 겹치면 안 됨: 원래대로 두고 기다림
-                    if not held:
-                        held = True
-                        ev("hold", reason="기준점 측정 중")
-                        print(f"[{time.strftime('%H:%M:%S')}] 메인 기능이 기준점을 측정하는 중이라 전환을 멈춰요"
+                exp = cause.live_experiment(db, now)              # 실험 중 (11-23): 실험 세션 도중 Wi-Fi 를 바꾸지 않게
+                if exp or (act and act["live"] and act["kind"] == "baseline"):   # 기준점 측정과 겹치면 안 됨: 원래대로 두고 기다림
+                    what = "실험" if exp else "기준점 측정"
+                    if held != what:
+                        held = what
+                        ev("hold", reason=f"{what} 중")
+                        print(f"[{time.strftime('%H:%M:%S')}] 메인 기능이 {what}을 하는 중이라 전환을 멈춰요"
                               + (" (원래 네트워크로 되돌림)" if ctl.state == dual.BACKUP else ""))
                     if ctl.state == dual.BACKUP:
                         if can_switch and guard.set_metric(normal):
@@ -1329,10 +1335,13 @@ def cmd_wifi_dual(args):
                         ctl.force_primary(now)
                         if not standby:
                             detach()
+                    elif exp and not standby and bk["rec"]:       # 미리 붙여 둔 예비도 떼어 외장을 쉬게 (실험 중 다른 무선
+                        print("  실험 중이라 미리 붙여 둔 예비도 뗐어요 (끝나면 다시 찾음)")   # 트래픽·ping 이 섞이지 않게)
+                        detach()
                     continue
                 if held:
+                    print(f"[{time.strftime('%H:%M:%S')}] {held}이 끝나서 다시 지켜봐요")
                     held = False
-                    print(f"[{time.strftime('%H:%M:%S')}] 기준점 측정이 끝나서 다시 지켜봐요")
                 verdict, vwhy = None, "진단 DB 없음"
                 if os.path.exists(db):
                     verdict, vwhy = cause.usable_diagnosis(cause.latest_diagnosis(db), orig_ssid, now,
