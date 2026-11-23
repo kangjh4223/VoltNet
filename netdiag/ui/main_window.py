@@ -366,7 +366,8 @@ class MainWindow(QMainWindow):
         s = self.settings_scr
         if t == "dual_state":
             if d.get("running"):
-                s.set_dual_status("켜짐 · 준비 중")
+                self._dual_backup = None
+                s.set_dual_status("켜짐 · 예비를 찾는 중")
             elif getattr(self, "_dual_unplugged", False):
                 s.set_dual_status("외장 어댑터가 빠져 멈췄습니다. 다시 꽂으면 켜집니다.", "warn")
             elif d.get("error"):
@@ -378,16 +379,25 @@ class MainWindow(QMainWindow):
         if t != "dual_event":
             return
         kind, data = d.get("kind"), d.get("data") or {}
-        if kind == "watching":
-            s.set_dual_status("켜짐 · 지켜보는 중", "ok")
+        watching = lambda: s.set_dual_status(           # noqa: E731
+            f"켜짐 · 예비: {self._dual_backup} · 지켜보는 중" if getattr(self, "_dual_backup", None)
+            else "켜짐 · 예비로 쓸 곳 없음 · 지켜보는 중", "ok")
+        if kind == "backup":
+            line = {False: "다른 회선", True: "같은 회선"}.get(data.get("same_line"), "")
+            self._dual_backup = data.get("ssid", "") + (f" ({line})" if line else "")
+            watching()
+        elif kind == "watching":
+            watching()
         elif kind == "search":
             s.set_dual_status("문제 확인 · 더 나은 Wi-Fi 를 찾는 중", "ok")
+        elif kind == "refresh":
+            s.set_dual_status("예비를 다시 고르는 중", "ok")
         elif kind == "switch":
             ssid = data.get("backup_ssid") or "예비 Wi-Fi"
             s.set_dual_status(f"예비 사용 중 · {ssid}", "ok")
             self._dual_notice("예비 Wi-Fi 로 전환", f"{ssid} (으)로 새 연결을 보냅니다. 원래 Wi-Fi 가 회복되면 되돌립니다.")
         elif kind == "return":
-            s.set_dual_status("켜짐 · 지켜보는 중", "ok")
+            watching()
             self._dual_notice("원래 Wi-Fi 로 복귀", "원래 Wi-Fi 가 회복되어 되돌렸습니다.")
         elif kind == "hold":
             s.set_dual_status("기준점 측정 중이라 멈춤")

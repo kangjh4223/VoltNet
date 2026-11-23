@@ -19,6 +19,7 @@ from netdiag.experimental import cause
 
 PRIMARY, BACKUP = "primary", "backup"
 SEARCH = "search"
+REFRESH = "refresh"
 
 DEFAULT = {
     "window_sec": 60,          # 가벼운 측정의 최근 구간
@@ -36,9 +37,11 @@ DEFAULT = {
     "cooldown_sec": 120,       # 되돌린 뒤 이만큼은 다시 전환 안 함
     "verdict_max_age_sec": 30,  # 메인 진단 판정이 이보다 오래되면 안 씀 (진단은 5초마다 판정)
     "ext_host": "1.1.1.1",      # 가벼운 측정 대상: 메인 진단(8.8.8.8)과 겹치지 않게 (8.8.8.8 은 같은 공인 IP 의 동시 ping 을 버림)
-    "stagger_sec": 0.5,
+    "stagger_sec": 0.5,         # 원래·예비 ping 시작을 이만큼 엇갈림 (같은 공유기면 공인 IP 가 같아서 동시에 보내면 하나가 버려짐)
+    "refresh_after_polls": 12,  # (미리 붙여 두기) 예비가 이만큼 연속(5초 x 12 = 1분) 끊겼거나 나쁘면 새 예비를 찾음
+    "refresh_min_sec": 600,     # (미리 붙여 두기) 새 예비 찾기는 이 간격보다 자주 안 함 (외장 연결을 계속 흔들지 않게)
     "confirm_sec": 15,          # (문제 때만 방식) 고른 예비에 붙은 뒤 이만큼 재서 원래보다 확실히 나은지 확인
-    "search_cooldown_sec": 300,  # (문제 때만 방식) 찾아봤는데 나은 곳이 없으면 이만큼은 다시 안 찾음 (외장 연결을 계속 흔들지 않게)         # 원래·예비 ping 시작을 이만큼 엇갈림 (같은 공유기면 공인 IP 가 같아서 동시에 보내면 하나가 버려짐)
+    "search_cooldown_sec": 300,  # (문제 때만·미리 붙여 두기) 찾아봤는데 나은 곳이 없으면 이만큼은 다시 안 찾음
 }
 
 
@@ -213,6 +216,57 @@ class OnDemand(Controller):
             self.state, self.switched_at, self.recover_since = BACKUP, now, None
         else:
             self.searched_at = now
+
+class Ready(Controller):
+    """미리 붙여 두기 + 보완 (화면의 '예비 연결', 2026-11-23 사용자 결정): 켜면 바로 외장으로 찾아 가장 나은 예비에 붙여 두고
+    지켜본다 (전환이 빠름, --standby 와 같음). 그 위에 두 가지:
+    - 문제가 확정됐는데 붙여 둔 예비가 이 원인에 효과 없거나 확실히 낫지 않으면(예비가 없어도) 다른 후보를 다시 찾음 → SEARCH
+      (부르는 쪽이 찾고 found(now, 전환했는지). 못 찾으면 search_cooldown_sec 동안 다시 안 찾음)
+    - 예비가 끊겼거나 나쁜 상태(응답 적음·손실 > backup_loss_max)가 refresh_after_polls 번 이어지면 새 예비를 찾음 → REFRESH
+      (refresh_min_sec 간격). 전환 뒤 복귀는 Controller 와 같음."""
+
+    def __init__(self, cfg=None, now=0.0):
+        super().__init__(cfg, now)
+        self.searched_at, self.refreshed_at, self.problem, self.bad_backup = None, None, 0, 0
+
+    def _backup_ok(self, backup):
+        c = self.cfg
+        return (backup.get("n") or 0) >= c["min_samples"] and backup.get("loss_pct") is not None \
+            and backup["loss_pct"] <= c["backup_loss_max"]
+
+    def step(self, now, verdict, mode, fits=True, primary=None, backup=None):
+        backup = backup or {}
+        if self.state == BACKUP:
+            return super().step(now, verdict, mode, fits, primary, backup)
+        c = self.cfg
+        action, why = super().step(now, verdict, mode, fits, primary, backup)
+        if action:                                         # 붙여 둔 예비로 전환
+            self.problem = self.bad_backup = 0
+            return action, why
+        cooling = self.returned_at is not None and now - self.returned_at < c["cooldown_sec"]
+        problem = bool(verdict) and mode != cause.STAY and not cooling
+        better = fits and backup_better(primary or {}, backup, c)[0]
+        # 문제인데 붙여 둔 예비로는 안 됨 -> 다른 후보 찾기
+        self.problem = self.problem + 1 if problem and not better else 0
+        if self.problem >= c["confirm_polls"]:
+            if self.searched_at is None or now - self.searched_at >= c["search_cooldown_sec"]:
+                self.problem = 0
+                return SEARCH, f"{verdict} · 예비로는 나아지지 않아 다른 곳을 찾기"
+            why = f"방금 찾아봤는데 나은 곳이 없었어요 ({c['search_cooldown_sec'] - (now - self.searched_at):.0f}초 뒤 다시)"
+        # 예비가 끊겼거나 나쁨 -> 새 예비
+        self.bad_backup = 0 if self._backup_ok(backup) else self.bad_backup + 1
+        if self.bad_backup >= c["refresh_after_polls"] and \
+                (self.refreshed_at is None or now - self.refreshed_at >= c["refresh_min_sec"]):
+            self.bad_backup, self.refreshed_at = 0, now
+            return REFRESH, "예비가 끊겼거나 나빠서 새 예비를 찾기"
+        return None, why
+
+    def found(self, now, switched):
+        if switched:
+            self.state, self.switched_at, self.recover_since, self.streak = BACKUP, now, None, 0
+        else:
+            self.searched_at = now
+
 
 def choose_backup(results, primary_radio):
     """외장으로 잰 후보 중 예비 고르기 (순수 함수): 인터넷 되는 것 중 지금과 같은 전파(같은 공유기·대역)는 빼고,

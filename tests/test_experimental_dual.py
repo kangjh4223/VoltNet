@@ -175,3 +175,38 @@ def test_backup_better_needs_absolute_gain():
     quiet = {"n": 60, "loss_pct": 0.0, "p90": 22.0}
     assert not dual.backup_better(quiet, {"n": 15, "loss_pct": 0.0, "p90": 12.0})[0]   # 11/22 실기: 10ms 차이는 '나음' 아님
     assert dual.backup_better(dict(quiet, p90=145.0), {"n": 15, "loss_pct": 0.0, "p90": 37.0})[0]
+
+
+def test_ready_switches_fast_when_backup_is_better():
+    # 미리 붙여 두기 (화면의 '예비 연결', 11-23): 붙여 둔 예비가 확실히 나으면 바로 (2번 확인, 약 10초)
+    c = dual.Ready()
+    mode = cause.policy_for(ISP)[0]
+    assert c.step(0, ISP, mode, True, BAD, GOOD)[0] is None
+    assert c.step(5, ISP, mode, True, BAD, GOOD)[0] == "switch" and c.state == dual.BACKUP
+
+
+def test_ready_searches_when_backup_does_not_help():
+    c = dual.Ready({"search_cooldown_sec": 300})
+    mode = cause.policy_for(ISP)[0]
+    assert c.step(0, ISP, mode, False, BAD, GOOD)[0] is None            # 예비가 같은 회선이라 효과 없음
+    a, why = c.step(5, ISP, mode, False, BAD, GOOD)
+    assert a == dual.SEARCH and ISP in why
+    c.found(10, False)                                                    # 못 찾음 -> 5분 쉼
+    for t in (15, 20, 300):
+        assert c.step(t, ISP, mode, False, BAD, GOOD)[0] is None
+    assert c.step(310, ISP, mode, False, BAD, GOOD)[0] == dual.SEARCH     # 쉬는 동안 문제가 이어졌으면 끝나자마자 다시
+    c2 = dual.Ready()                                                     # 예비가 없어도 문제면 찾음
+    c2.step(0, ISP, mode, True, BAD, {})
+    assert c2.step(5, ISP, mode, True, BAD, {})[0] == dual.SEARCH
+    assert dual.Ready().step(0, NORMAL, cause.STAY, True, QUIET, {})[0] is None   # 문제 없으면 안 찾음
+
+
+def test_ready_refreshes_dead_backup():
+    c = dual.Ready({"refresh_after_polls": 3, "refresh_min_sec": 600})
+    dead = {"n": 60, "loss_pct": 100.0, "p90": None}
+    assert c.step(0, NORMAL, cause.STAY, True, QUIET, GOOD)[0] is None   # 예비 정상
+    assert c.step(5, NORMAL, cause.STAY, True, QUIET, dead)[0] is None
+    assert c.step(10, NORMAL, cause.STAY, True, QUIET, dead)[0] is None
+    assert c.step(15, NORMAL, cause.STAY, True, QUIET, dead)[0] == dual.REFRESH
+    for t in (20, 25, 30, 35):                                            # 10분 안에는 다시 안 함
+        assert c.step(t, NORMAL, cause.STAY, True, QUIET, dead)[0] is None
