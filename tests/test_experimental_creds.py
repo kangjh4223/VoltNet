@@ -1,0 +1,103 @@
+"""Wi-Fi 연결 정보 입력 (실험 기능, 11-23): 순수 함수 + 확인 전 프로필 정리."""
+from netdiag.experimental import added, creds
+
+
+def test_password_rules():
+    assert creds.password_problem("") and "8자" in creds.password_problem("1234567")
+    assert creds.password_problem("z" * 64) and creds.password_problem("12345678") is None
+    assert creds.password_problem("ab" * 32) is None                     # 16진수 64자리 키
+    assert "영문" in creds.password_problem("비밀번호12345")
+    assert creds.password_kind("rsna_psk") == "psk" and creds.password_kind("wpa3_sae") == "psk"
+    assert creds.password_kind("wpa3_ent") == "enterprise" and creds.password_kind("open") == "open"
+
+
+def test_profile_xml():
+    x = creds.psk_profile_xml("A&B <5G>", "rsna_psk", "p<a>ss&word")
+    assert "<name>A&amp;B &lt;5G&gt;</name>" in x and "<keyMaterial>p&lt;a&gt;ss&amp;word</keyMaterial>" in x
+    assert "<authentication>WPA2PSK</authentication>" in x and "<connectionMode>manual</connectionMode>" in x
+    assert "passPhrase" in x and "transitionMode" not in x
+    w = creds.psk_profile_xml("x", "wpa3_sae", "12345678")
+    assert "WPA3SAE" in w and "transitionMode" in w
+
+
+def test_band_base_and_siblings():
+    for a, b in (("012345_5G", "012345"), ("iptime5G", "iptime"), ("KT_GiGA_5G_Wave2", "KT_GiGA_Wave2"),
+                 ("KT_GiGA_2G_Wave2", "KT_GiGA_Wave2"), ("Cafe 5GHz", "Cafe"), ("My_5G-2", "My"), ("5G", "5G"),
+                 ("plain", "plain")):
+        assert creds.band_base(a) == b, a
+    rows = [
+        {"ssid": "012345", "profile": "012345", "auth": "rsna_psk", "best": {"bssid": "04:09:a5:0b:be:85"}},
+        {"ssid": "012345_5G", "profile": None, "auth": "rsna_psk", "best": {"bssid": "42:09:a5:0b:be:86"}},
+        {"ssid": "Other_5G", "profile": None, "auth": "rsna_psk", "best": {"bssid": "00:00:00:00:00:01"}},
+        {"ssid": "School_5G", "profile": None, "auth": "wpa3_ent", "best": {}},
+        {"ssid": "School", "profile": "School", "auth": "wpa3_ent", "best": {}},
+    ]
+    assert creds.siblings(rows) == {"012345_5G": "012345"}
+
+
+def test_retarget_profile_xml():
+    src = ('<?xml version="1.0"?><WLANProfile xmlns="x"><name>012345</name><SSIDConfig><SSID><hex>3031</hex>'
+           '<name>012345</name></SSID></SSIDConfig><connectionType>ESS</connectionType><connectionMode>auto'
+           '</connectionMode><MSM><security><authEncryption><authentication>WPA2PSK</authentication>'
+           '<useOneX>false</useOneX></authEncryption><sharedKey><keyType>passPhrase</keyType><protected>true'
+           '</protected><keyMaterial>01000000D08C</keyMaterial></sharedKey></security></MSM></WLANProfile>')
+    out = creds.retarget_profile_xml(src, "012345_5G")
+    assert out.count("012345_5G") == 2 and "<hex>" not in out and "<connectionMode>manual</connectionMode>" in out
+    assert "<keyMaterial>01000000D08C</keyMaterial>" in out
+    assert creds.retarget_profile_xml(src.replace("<useOneX>false", "<useOneX>true"), "y") is None
+
+
+def test_short_fail():
+    assert creds.short_fail("측정 어댑터가 이 보안 방식(WPA3-Personal)을 지원하지 않아요") == "외장 어댑터 미지원 (WPA3-Personal)"
+    assert creds.short_fail("저장된 정보: 로그인하는 Wi-Fi(Enterprise)라 ...") == "로그인 Wi-Fi · 외장으로 측정 불가"
+    assert creds.short_fail("시간 초과") == "연결 실패 (시간 초과)"
+
+
+def test_added_registry(tmp_path):
+    p = str(tmp_path / "a.json")
+    assert added.load(p) == []
+    added.add("Net", "Net", "{ABC}", "password", p)
+    added.add("Net_5G", "Net_5G", "abc", "sibling:Net", p)
+    assert added.get("Net", p)["guid"] == "abc" and len(added.load(p)) == 2
+    added.drop("Net", p)
+    assert [x["ssid"] for x in added.load(p)] == ["Net_5G"]
+
+
+def test_settle_added(monkeypatch, tmp_path):
+    """측정 뒤: 붙었으면 확인, 비밀번호 탓으로 못 붙었으면 지움, 어댑터 탓이면 그대로, 재지 않은 다른 대역용은 지움."""
+    from netdiag.experimental import probe_live as pl
+    from netdiag.experimental.service import WifiService
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
+    deleted = []
+    monkeypatch.setattr(pl, "delete_profile", lambda iface, name: deleted.append(name))
+    for s, src in (("ok", "password"), ("bad", "password"), ("sib", "sibling:home"), ("hw", "password"),
+                   ("unmeasured", "sibling:home")):
+        added.add(s, s, "g", src)
+    results = [{"ssid": "ok", "connect_ok": True}, {"ssid": "bad", "connect_ok": False, "note": "시간 초과"},
+               {"ssid": "sib", "connect_ok": False, "note": "시간 초과"},
+               {"ssid": "hw", "connect_ok": False, "note": "측정 어댑터가 이 보안 방식(WPA3-Personal)을 지원하지 않아요"}]
+    WifiService()._settle_added("Wi-Fi", results, shared=["sib", "unmeasured"])
+    assert sorted(deleted) == ["bad", "sib", "unmeasured"]
+    assert [x["ssid"] for x in added.load()] == ["hw"]
+    assert results[1]["password_removed"] and "다시 입력" in results[1]["note"]
+    assert "'home' 와 같은 비밀번호로는" in results[2]["note"]
+
+
+def test_retarget_to_other_auth():
+    src = creds.psk_profile_xml("Home", "rsna_psk", "12345678").replace("<protected>false", "<protected>true")
+    w = creds.retarget_profile_xml(src, "Cafe", "wpa3_sae")
+    assert "<name>Cafe</name>" in w and "WPA3SAE" in w and w.count("transitionMode") == 2
+    back = creds.retarget_profile_xml(w, "Old", "rsna_psk")
+    assert "WPA2PSK" in back and "transitionMode" not in back
+    assert creds.has_shared_key(src) and not creds.has_shared_key(src.replace("<useOneX>false", "<useOneX>true"))
+
+
+def test_login_xml():
+    p = creds.peap_profile_xml("School <A>", "wpa3_ent")
+    assert "<name>School &lt;A&gt;</name>" in p and "<authentication>WPA3ENT</authentication>" in p
+    assert "<useOneX>true</useOneX>" in p and ">true</PerformServerValidation>" in p      # 서버 확인은 켬
+    assert "WPA2</authentication>" in creds.peap_profile_xml("x", "rsna")
+    u = creds.eap_user_xml("DOM" + chr(92) + "kim", "p<w>")
+    assert "<MsChapV2:Username>kim</MsChapV2:Username>" in u and "<MsChapV2:LogonDomain>DOM<" in u
+    assert "<MsChapV2:Password>p&lt;w&gt;</MsChapV2:Password>" in u
+    assert creds.login_problem("", "x") and creds.login_problem("id", "") and creds.login_problem("id", "x") is None

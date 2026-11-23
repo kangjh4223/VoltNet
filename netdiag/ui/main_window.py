@@ -112,6 +112,11 @@ class MainWindow(QMainWindow):
         self.diag.recheckRequested.connect(self._recheck)
         self.diag.baselineChangeRequested.connect(self._change_baseline)
         self.diag.simScenario.connect(self.ctl.set_sim_scenario)
+        self._adapter_seen = None                    # 마지막으로 본 외장 (다시 꽂힘 감지)
+        if self.scan:                                # 지난번에 외장이 뽑혀 못 되돌린 설정 정리 (11-23, 앱을 켤 때)
+            from PySide6.QtCore import QTimer
+            QTimer.singleShot(1000, self.engine.request_wifi_cleanup)
+            QTimer.singleShot(1500, self.engine.request_wifi_adapter)   # 외장 상태도 한 번 (뒤에 꽂히면 '다시 꽂힘'으로 알아보게)
         if self.scan and self.prefs.get("switch/dual"):     # 지난번에 켜 둔 예비 자동 전환
             from PySide6.QtCore import QTimer
             QTimer.singleShot(1500, lambda: self._dual(True))
@@ -119,6 +124,10 @@ class MainWindow(QMainWindow):
             self.scan.refreshRequested.connect(self._wifi_scan)
             self.scan.measureRequested.connect(self._wifi_measure)
             self.scan.switchRequested.connect(self._wifi_switch)
+            self.scan.passwordRequested.connect(self._wifi_password)
+            self.scan.copyRequested.connect(self._wifi_copy_password)
+            self.scan.loginRequested.connect(self._wifi_login)
+            self.scan.set_share(self.prefs.get("switch/share_band_password"))
 
         # controller -> 화면
         self.ctl.event.connect(self.on_event)
@@ -335,6 +344,8 @@ class MainWindow(QMainWindow):
             self.toast.show_text("다시 시작하면 적용됩니다.")
         elif key == "switch/dual":
             self._dual(bool(value))
+        elif key == "switch/share_band_password" and self.scan:
+            self.scan.set_share(bool(value))
 
     def _dual(self, on):
         """예비 자동 전환 켜기/끄기 (설정 스위치, 시작할 때 저장값)."""
@@ -405,12 +416,23 @@ class MainWindow(QMainWindow):
         elif kind == "hold":
             s.set_dual_status("기준점 측정 중이라 멈춤")
 
+    def should_notify(self):
+        """Windows 알림을 보낼 때인지: 창이 숨었거나 최소화됐거나 다른 창을 보고 있을 때 (11-23)."""
+        return self.isHidden() or self.isMinimized() or not self.isActiveWindow()
+
+    def notify(self, title, text, warn=False):
+        """창을 안 보고 있을 때 Windows 알림 (설정 'Windows 알림'이 켜져 있고 알림 영역 아이콘이 있을 때). 보냈으면 True."""
+        if not self.tray or not self.prefs.get("run/notify") or not self.should_notify():
+            return False
+        from PySide6.QtWidgets import QSystemTrayIcon
+        self.tray.notify(title, text, QSystemTrayIcon.Warning if warn else QSystemTrayIcon.Information)
+        return True
+
     def _dual_notice(self, title, text):
-        """전환·복귀: 알림 + 판정 기록 한 줄 (창이 숨어 있으면 Windows 알림)."""
+        """전환·복귀: 알림 + 판정 기록 한 줄 (창을 안 보고 있으면 Windows 알림)."""
         self.toast.show_text(f"{title}: {text}")
         self.diag.timeline.add(title, text)
-        if self.tray and not self.isVisible():
-            self.tray.notify(title, text)
+        self.notify(title, text)
 
     def _helper_action(self, action):
         guid = (self.settings_scr.adapter or {}).get("guid")
@@ -443,8 +465,8 @@ class MainWindow(QMainWindow):
         from netdiag.ui import text as T
         msg = f"{T.verdict_name(r.verdict)} · 주변 Wi-Fi 를 측정합니다."
         self.toast.show_text(msg)
-        if self.tray and not self.isVisible():
-            self.tray.notify("문제 발견", msg)
+        self._auto_flow = True                   # 이 자동 탐색의 결과도 Windows 알림으로
+        self.notify("더 나은 Wi-Fi 를 찾는 중", msg)
         if self.engine.wifi_external() is None and self.engine.state == _D:
             self._auto_resume = True
             self.ctl.stop(then=lambda: self._wifi_measure(confirm=False))
@@ -465,8 +487,37 @@ class MainWindow(QMainWindow):
                              "측정하시겠습니까?", yes="측정"):
                 return
         self.scan.clear_measured()
-        if self.engine.request_wifi_measure():
+        if self.engine.request_wifi_measure(share_password=self.prefs.get("switch/share_band_password")):
             self.scan.set_busy("measure")
+
+    def _ask_password(self, ssids):
+        """비밀번호 입력 창. 저장을 누르면 비밀번호, 취소면 None (테스트는 바꿔 끼움)."""
+        from netdiag.ui.screens.scan import PasswordDialog
+        dlg = PasswordDialog(ssids, self)
+        return dlg.password() if dlg.exec() else None
+
+    def _wifi_password(self, items):
+        """고른 Wi-Fi 들에 입력한 비밀번호 (탐색 목록 우클릭·[비밀번호 적용], 11-23)."""
+        pw = self._ask_password([s for s, _ in items])
+        if pw is not None and self.engine.request_wifi_passwords(items, password=pw):
+            self.scan.set_busy("password")
+
+    def _ask_login(self, ssids):
+        """아이디·비밀번호 입력 창. 저장을 누르면 (아이디, 비밀번호), 취소면 None (테스트는 바꿔 끼움)."""
+        from netdiag.ui.screens.scan import PasswordDialog
+        dlg = PasswordDialog(ssids, self, login=True)
+        return dlg.login() if dlg.exec() else None
+
+    def _wifi_login(self, items):
+        """고른 학교·회사 Wi-Fi 에 아이디·비밀번호 (11-23)."""
+        got = self._ask_login([s for s, _ in items])
+        if got and self.engine.request_wifi_passwords(items, password=got[1], username=got[0]):
+            self.scan.set_busy("password")
+
+    def _wifi_copy_password(self, items, source):
+        """고른 Wi-Fi 들에 저장된 Wi-Fi(source)와 같은 비밀번호."""
+        if self.engine.request_wifi_passwords(items, source=source):
+            self.scan.set_busy("password")
 
     def _wifi_switch(self, best):
         if not best:
@@ -491,22 +542,64 @@ class MainWindow(QMainWindow):
                 self.scan.show_error(d["error"])
             else:
                 self.scan.set_measured(d["data"])
+                if any(r.get("password_removed") for r in d["data"].get("results") or []):
+                    self._rescan = True           # 지운 비밀번호 -> 목록에서 다시 '비밀번호 필요'
                 dec = d["data"].get("decision") or {}
                 if self.prefs.get("switch/auto_after_measure") and not self.scan.locked and dec.get("switch") \
                         and dec.get("best"):
                     self._pending_switch = dec["best"]      # 측정 작업이 끝나면(wifi_idle) 바로 갈아타기
+                elif getattr(self, "_auto_flow", False):    # 자동 탐색 결과 (전환은 안 함)
+                    self._auto_flow = False
+                    if dec.get("switch") and dec.get("best"):
+                        self.notify("더 나은 Wi-Fi 가 있습니다", f"{dec['best']['ssid']} · 탐색에서 전환할 수 있습니다.")
+                    else:
+                        self.notify("더 나은 Wi-Fi 를 찾지 못했습니다", "지금 Wi-Fi 를 그대로 씁니다.")
+            if d.get("error"):
+                self._auto_flow = False
+        elif t == "wifi_password":
+            data = d.get("data") or {}
+            done, failed = data.get("ssids") or [], data.get("failed") or []
+            if done:
+                who = f"‘{done[0]}’" if len(done) == 1 else f"Wi-Fi {len(done)}개"
+                src = f" (‘{data['source']}’ 와 같은 비밀번호)" if data.get("source") else ""
+                what = "아이디·비밀번호" if data.get("login") else "비밀번호"
+                self.toast.show_text(f"{who} {what}를 저장했습니다{src}. 빠른 측정에서 연결을 확인합니다.")
+                self.scan.clear_selection()
+                self._rescan = True               # 끝나면(wifi_idle) 목록을 새로 (이제 후보)
+            if d.get("error") or failed:
+                self.scan.show_error(d.get("error") or " / ".join(f"{s}: {w}" for s, w in failed))
         elif t == "wifi_switched":
             data = d.get("data") or {}
+            auto, self._auto_flow = getattr(self, "_auto_flow", False), False
             if d.get("error") or not data.get("ok"):
                 self.scan.show_error(d.get("error") or f"{data.get('ssid')}(으)로 갈아타지 못했습니다. 원래 네트워크로 돌아왔습니다.")
+                if auto:
+                    self.notify("Wi-Fi 를 바꾸지 못했습니다", "원래 Wi-Fi 로 돌아왔습니다.", warn=True)
             else:
                 self.toast.show_text(f"{data['ssid']}(으)로 갈아탔습니다.")
+                if auto:
+                    self.notify("더 나은 Wi-Fi 로 전환했습니다", data["ssid"])
                 self.scan.clear_measured()
                 self._rescan = True               # 끝나면(wifi_idle) 목록을 새로
                 self.ctl.request_network_info()
         elif t == "wifi_adapter":
-            self.settings_scr.set_adapter(d.get("adapter"), d.get("helper"), error=d.get("error"))
+            self.settings_scr.set_adapter(d.get("adapter"), d.get("helper"), error=d.get("error"),
+                                          problems=d.get("problems") or [])
+            self._driverless_notice(d.get("problems") or [])
             self._dual_follow_adapter(d.get("adapter"), d.get("error"))
+            if not d.get("error"):
+                now = (d.get("adapter") or {}).get("guid")
+                if now and self._adapter_seen is False:      # 다시 꽂힘 -> 못 되돌린 설정 정리
+                    self.engine.request_wifi_cleanup()
+                self._adapter_seen = bool(now)
+        elif t == "wifi_cleanup":
+            r = d.get("data") or {}
+            done = r.get("metrics", 0) + r.get("profiles", 0)
+            if done:
+                self.toast.show_text("지난번에 외장 어댑터가 빠져 못 되돌린 설정을 원래대로 돌렸습니다.")
+            self.settings_scr.pending_left = r.get("left_metrics", 0) + r.get("left_profiles", 0)
+            if self.settings_scr.adapter is None:
+                self.settings_scr.set_adapter(None, self.settings_scr.helper)
         elif t == "wifi_helper":
             data = d.get("data") or {}
             ok = not d.get("error") and data.get("ok")
@@ -597,8 +690,25 @@ class MainWindow(QMainWindow):
                 enable_custom_frame(int(self.winId()))
                 style_window(int(self.winId()), theme.CARD, theme.TEXT, theme.BORDER)   # 각진 모서리·테두리 색
 
+    def _driverless_notice(self, problems):
+        """드라이버가 없는 USB 장치가 새로 보이면 한 번 알림 (11-23: 꽂았는데 아무 반응이 없어서 이유를 몰랐음)."""
+        seen = getattr(self, "_driverless_seen", set())
+        new = [p for p in problems if p.get("vid_pid") not in seen]
+        self._driverless_seen = {p.get("vid_pid") for p in problems}     # 뽑으면 잊음 (다시 꽂으면 다시 알림)
+        if not new:
+            return
+        from netdiag.experimental.devices import problem_text
+        text = problem_text(new)
+        self.toast.show_text(text, "warn")
+        self.notify("외장 어댑터 드라이버 필요", text, warn=True)
+
     def nativeEvent(self, event_type, message):
-        """Windows 메시지: 제목 표시줄 없애기(NCCALCSIZE), 끌기·크기 조절 영역 알려 주기(NCHITTEST)."""
+        """Windows 메시지: 제목 표시줄 없애기(NCCALCSIZE), 끌기·크기 조절 영역 알려 주기(NCHITTEST),
+        장치 꽂기·뽑기(WM_DEVICECHANGE) → 외장 어댑터 다시 확인 (드라이버가 없는 장치는 WLAN 알림이 안 와서, 11-23)."""
+        if event_type == b"windows_generic_MSG" and self.scan is not None:
+            from netdiag.ui.winframe import is_device_change
+            if is_device_change(int(message)):
+                self.ctl._mark_adapter_dirty()
         if self.custom_frame and event_type == b"windows_generic_MSG":
             from netdiag.ui.winframe import handle_message
             r = handle_message(int(message), self._hit_test)

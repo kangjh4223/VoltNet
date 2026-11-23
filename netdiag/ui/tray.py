@@ -69,16 +69,14 @@ class Tray(QObject):
         elif t == "verdict_change":
             r = d["result"]
             before, self.verdict = self.verdict, r.verdict
-            if self.win.isHidden():
-                if before is None:
-                    msg = f"첫 판정: {T.verdict_name(r.verdict)}"
-                else:
-                    msg = f"{T.verdict_name(before)} → {T.verdict_name(r.verdict)}"
-                kind = QSystemTrayIcon.Information if r.verdict == "정상" else QSystemTrayIcon.Warning
-                self.notify("판정이 변경되었습니다", msg + "\n눌러서 자세히 보기", kind)
-        elif t == "baseline_done" and self.win.isHidden():
-            self.notify("기준점 측정이 완료되었습니다" if d.get("ok") else "기준점 측정이 완료되지 않았습니다",
-                        d.get("message", ""), QSystemTrayIcon.Information if d.get("ok") else QSystemTrayIcon.Warning)
+            # 11-23: 쉬운 말로, 창이 숨었을 때뿐 아니라 최소화·다른 창을 볼 때도 (VM.verdict_notice, MainWindow.notify)
+            from netdiag.ui import viewmodel as VM
+            n = VM.verdict_notice(before, r.verdict)
+            if n:
+                self.win.notify(n[0], n[1], warn=n[2])
+        elif t == "baseline_done":
+            self.win.notify("기준점 측정이 완료되었습니다" if d.get("ok") else "기준점 측정이 완료되지 않았습니다",
+                            d.get("message", ""), warn=not d.get("ok"))
         elif t == "stopped":
             self.verdict = None
         self.refresh()

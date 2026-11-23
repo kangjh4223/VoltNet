@@ -14,7 +14,7 @@ def test_table_orders_and_marks():
     rows = SV.table(scan)
     assert rows[0]["ssid"] == "SIM_WiFi" and rows[0]["current"]
     assert [r["ssid"] for r in rows[1:3]] == ["SIM_WiFi_5G", "SIM_Hotspot"]      # 후보는 추정 점수 순
-    assert rows[-1]["ssid"] == "Cafe_Free" and not rows[-1]["usable"] and rows[-1]["status"] == "저장된 비밀번호 없음"
+    assert rows[-1]["ssid"] == "Cafe_Free" and not rows[-1]["usable"] and rows[-1]["status"] == "비밀번호 필요"
     assert rows[1]["score"] == "추정 62" and rows[1]["signal"] == "강함"
     m = svc.measure()
     rows = SV.table(scan, m)
@@ -227,6 +227,54 @@ def test_adapter_auto_refresh_and_dual_follows_plug():
     win.close()
 
 
+def test_driverless_adapter_notice():
+    """드라이버 없는 어댑터 (11-23): 꽂아도 Wi-Fi 목록에 안 뜸 → 장치 알림으로 다시 확인 → 설정 줄에 안내 + 알림 한 번,
+    뽑으면 없어지고 다시 꽂으면 다시 알림. 외장이 인식되면 안내 안 함."""
+    from netdiag.experimental.devices import parse_devices, problem_text
+    lines = ["Error||UB91|USB\\VID_0CF3&PID_9271\\12345", "Error||UB91|USB\\VID_0CF3&PID_9271\\12345",
+             "Error|Camera|Cam|USB\\VID_30C9&PID_00C2\\1", "OK||Fine|USB\\VID_0BDA&PID_8179\\1",
+             "Unknown|Net|WLAN|USB\\VID_1234&PID_0001\\1", "Error||ACPI thing|ACPI\\PNP0C14\\1"]
+    devs = parse_devices(lines)
+    assert devs == [{"name": "UB91", "vendor": "Qualcomm Atheros", "vid_pid": "0CF3:9271"},
+                    {"name": "WLAN", "vendor": None, "vid_pid": "1234:0001"}]
+    assert "UB91 (Qualcomm Atheros), WLAN" in problem_text(devs) and problem_text([]) == ""
+    svc = SimWifiService(delay=0.01)
+    app, eng, win = _scan_window(svc)
+    ctl, s = win.ctl, win.settings_scr
+    toasts = []
+    win.toast.show_text = lambda text, kind=None: toasts.append(text)
+    svc.problems = [devs[0]]                                         # 꽂음 (드라이버 없음)
+    ctl._mark_adapter_dirty()
+    assert _pump(app, 10, lambda: "드라이버" in s.adapter_row.desc.text())
+    assert "UB91" in s.adapter_row.desc.text() and sum("드라이버" in t for t in toasts) == 1
+    ctl._mark_adapter_dirty()                                        # 같은 장치는 다시 안 알림
+    assert _pump(app, 3, lambda: eng.wifi_busy is None) and sum("드라이버" in t for t in toasts) == 1
+    svc.problems = []                                                # 뽑음
+    ctl._mark_adapter_dirty()
+    assert _pump(app, 10, lambda: "드라이버" not in s.adapter_row.desc.text())
+    svc.problems = [devs[0]]                                         # 다시 꽂음 -> 다시 알림
+    ctl._mark_adapter_dirty()
+    assert _pump(app, 10, lambda: sum("드라이버" in t for t in toasts) == 2)
+    svc.external = "Wi-Fi 2"                                         # 드라이버 설치 -> 인식됨, 안내 없음
+    ctl._mark_adapter_dirty()
+    assert _pump(app, 10, lambda: "인식됨" in s.adapter_row.desc.text())
+    win._closing = True
+    win.close()
+
+
+def test_device_change_message():
+    import ctypes
+    from ctypes import wintypes
+    from netdiag.ui.winframe import is_device_change
+    m = wintypes.MSG()
+    m.message, m.wParam = 0x0219, 0x0007
+    assert is_device_change(ctypes.addressof(m))
+    m.wParam = 0x8000                                                # 다른 장치 알림 종류
+    assert not is_device_change(ctypes.addressof(m))
+    m.message = 0x0001
+    assert not is_device_change(ctypes.addressof(m))
+
+
 def test_dual_locks_scan_features_and_restores_on_unplug():
     """예비 연결이 도는 동안 갈아타기 설정·탐색 측정은 자동으로 꺼짐, 저장값은 그대로라 외장을 뽑으면(예비 연결 멈춤) 원래대로 (11-23)."""
     svc = SimWifiService(delay=0.02, external="Wi-Fi 2")
@@ -247,3 +295,178 @@ def test_dual_locks_scan_features_and_restores_on_unplug():
     assert s.search.isChecked() and s.search.isEnabled() and s.auto.isEnabled()
     win._closing = True
     win.close()
+
+
+def test_leftover_cleanup_on_start_and_replug():
+    """지난번에 외장이 뽑혀 못 되돌린 설정: 앱을 켤 때 정리, 외장이 없으면 설정에 안내, 다시 꽂으면 정리 + 알림 (11-23)."""
+    svc = SimWifiService(delay=0.02, external=None)
+    svc.pending = {"metrics": 1, "profiles": 1}
+    app, eng, win = _scan_window(svc)
+    s = win.settings_scr
+    assert _pump(app, 10, lambda: s.pending_left == 2 and win._adapter_seen is False)
+    win.rail.settings.click()
+    assert _pump(app, 10, lambda: "다시 꽂으면 원래대로" in s.adapter_row.desc.text())
+    svc.external = "Wi-Fi 2"                                         # 다시 꽂음
+    win.ctl._mark_adapter_dirty()
+    assert _pump(app, 10, lambda: s.pending_left == 0 and svc.pending is None)
+    assert "원래대로 돌렸습니다" in win.toast.text() and "인식됨" in s.adapter_row.desc.text()
+    win._closing = True
+    win.close()
+
+
+def _row(scan, ssid, measured=None, share=False):
+    return next(r for r in SV.table(scan, measured, share) if r["ssid"] == ssid)
+
+
+def test_password_entry_flow():
+    """비밀번호 입력 (11-23): 줄을 골라 비밀번호 적용 → 저장 → 다시 스캔하면 후보 → 측정에서 못 붙으면 지우고 다시 '비밀번호 필요'."""
+    svc = SimWifiService(delay=0.01, external="Wi-Fi 2")
+    svc.passwords = {"Neighbor_WiFi": "correct-horse"}
+    app, eng, win = _scan_window(svc)
+    win.rail.btns["scan"].click()
+    assert _pump(app, 5, lambda: win.scan.scan is not None and eng.wifi_busy is None)
+    row = _row(win.scan.scan, "Neighbor_WiFi")
+    assert row["enter"] and row["status"] == "비밀번호 필요" and not row["usable"]
+    assert not _row(win.scan.scan, "SIM_WiFi_5G")["enter"]
+    item = [("Neighbor_WiFi", "rsna_psk")]
+    win._ask_password = lambda ssids: "wrong-password"
+    win.scan.passwordRequested.emit(item)
+    assert _pump(app, 5, lambda: eng.wifi_busy is None and _row(win.scan.scan, "Neighbor_WiFi")["usable"])
+    win.scan.measure_btn.click()
+    assert _pump(app, 8, lambda: win.scan.measured is not None and eng.wifi_busy is None
+                 and not _row(win.scan.scan, "Neighbor_WiFi")["usable"])
+    row = _row(win.scan.scan, "Neighbor_WiFi", win.scan.measured)
+    assert row["status"] == "연결 안 됨 · 입력한 비밀번호를 지웠습니다" and row["tone"] == "warn" and row["enter"]
+    win._ask_password = lambda ssids: "correct-horse"               # 다시 입력 -> 측정됨
+    win.scan.passwordRequested.emit(item)
+    assert _pump(app, 5, lambda: eng.wifi_busy is None and _row(win.scan.scan, "Neighbor_WiFi")["usable"])
+    win.scan.measure_btn.click()
+    assert _pump(app, 8, lambda: win.scan.measured is not None and eng.wifi_busy is None)
+    assert _row(win.scan.scan, "Neighbor_WiFi", win.scan.measured)["score"] == "80점"
+    win._ask_password = lambda ssids: "short"                       # 형식 오류는 서비스도 거절 -> 화면에 이유
+    win.scan.passwordRequested.emit(item)
+    assert _pump(app, 5, lambda: eng.wifi_busy is None and "8자" in win.scan.reason.text())
+    win._closing = True
+    win.close()
+
+
+def test_multi_select_and_menu():
+    """여러 개 선택 (11-23 사용자): 클릭·Ctrl·Shift(·드래그는 같은 범위 선택) → 메뉴에 '비밀번호 입력 (N개)'·
+    '저장된 Wi-Fi 와 같은 비밀번호' → 한꺼번에 적용. 로그인 Wi-Fi 만 고르면 이유만."""
+    svc = SimWifiService(delay=0.01, external="Wi-Fi 2")
+    svc.passwords = {"Neighbor_WiFi": "sim-phone-pw", "Shop_WiFi": "sim-phone-pw"}
+    app, eng, win = _scan_window(svc)
+    win.rail.btns["scan"].click()
+    assert _pump(app, 5, lambda: win.scan.scan is not None and eng.wifi_busy is None)
+    s = win.scan
+    idx = {r["ssid"]: i for i, r in enumerate(s._rows)}
+    assert s.apply_btn.isHidden()
+    s.select_row(idx["Neighbor_WiFi"])
+    assert s.selected == {"Neighbor_WiFi"} and not s.apply_btn.isHidden()
+    s.select_row(idx["Neighbor_WiFi"])                               # 같은 줄 다시 = 해제
+    assert not s.selected
+    s.select_row(idx["Neighbor_WiFi"])
+    s.select_row(idx["Shop_WiFi"], ctrl=True)
+    assert s.selected == {"Neighbor_WiFi", "Shop_WiFi"} and s.apply_btn.text() == "비밀번호 적용 (2)"
+    s.select_row(idx["SIM_WiFi_5G"])
+    s.select_row(idx["Cafe_Free"], shift=True)                       # 범위: 저장된 것·로그인 Wi-Fi 도 섞임
+    ok, _why = s.targets()
+    assert {x for x, _ in ok} == {"Neighbor_WiFi", "Shop_WiFi"}      # 넣을 수 있는 것만
+    items = s.menu_items()
+    assert items[0][0] == "비밀번호 입력 (2개)…" and items[1][0] == "저장된 Wi-Fi 와 같은 비밀번호 (2개)"
+    assert "SIM_Hotspot" in [t for t, _ in items[1][2]]
+    dict(items[1][2])["SIM_Hotspot"]()                               # 메뉴: 핫스팟과 같은 비밀번호
+    assert _pump(app, 5, lambda: eng.wifi_busy is None and _row(s.scan, "Shop_WiFi")["usable"]
+                 and _row(s.scan, "Neighbor_WiFi")["usable"])
+    assert not s.selected                                             # 적용 뒤 선택 해제
+    s.measure_btn.click()
+    assert _pump(app, 8, lambda: s.measured is not None and eng.wifi_busy is None)
+    assert _row(s.scan, "Shop_WiFi", s.measured)["score"] == "60점"
+    idx = {r["ssid"]: i for i, r in enumerate(s._rows)}
+    s.select_row(idx["School"])
+    items = s.menu_items()
+    assert items[0][0] == "아이디·비밀번호 입력…" and items[0][1] is not None
+    s.select_row(idx["SIM_WiFi_5G"])                                  # 이미 저장된 것만 고르면 이유만
+    items = s.menu_items()
+    assert "이미 저장" in items[0][0] and items[0][1] is None
+    win._closing = True
+    win.close()
+
+
+def test_login_entry_flow():
+    """아이디·비밀번호 Wi-Fi (11-23): '아이디·비밀번호 필요' → 입력 → 후보 → 틀리면 지움, 맞으면 측정됨."""
+    svc = SimWifiService(delay=0.01, external="Wi-Fi 2")
+    svc.logins = {"School": ("2024123", "school-pw")}
+    app, eng, win = _scan_window(svc)
+    win.rail.btns["scan"].click()
+    assert _pump(app, 5, lambda: win.scan.scan is not None and eng.wifi_busy is None)
+    s = win.scan
+    row = _row(s.scan, "School")
+    assert row["status"] == "아이디·비밀번호 필요" and row["login"] and not row["enter"]
+    idx = {r["ssid"]: i for i, r in enumerate(s._rows)}
+    s.select_row(idx["School"])
+    s.select_row(idx["Neighbor_WiFi"], ctrl=True)                    # 섞어 고르면 두 항목 다
+    texts = [t for t, _a, _s in s.menu_items()]
+    assert texts[0] == "비밀번호 입력…" and "아이디·비밀번호 입력…" in texts and s.apply_btn.text() == "비밀번호 적용 (2)"
+    toasts = []
+    win.toast.show_text = lambda text, kind=None: toasts.append(text)
+    win._ask_login = lambda ssids: ("2024123", "wrong")
+    s.loginRequested.emit([("School", "wpa3_ent")])
+    assert _pump(app, 5, lambda: eng.wifi_busy is None and _row(s.scan, "School")["usable"])
+    assert any("아이디·비밀번호를 저장했습니다" in t for t in toasts)
+    s.measure_btn.click()
+    assert _pump(app, 8, lambda: s.measured is not None and eng.wifi_busy is None
+                 and not _row(s.scan, "School")["usable"])
+    assert _row(s.scan, "School", s.measured)["status"] == "연결 안 됨 · 입력한 아이디·비밀번호를 지웠습니다"
+    win._ask_login = lambda ssids: ("2024123", "school-pw")
+    s.loginRequested.emit([("School", "wpa3_ent")])
+    assert _pump(app, 5, lambda: eng.wifi_busy is None and _row(s.scan, "School")["usable"])
+    s.measure_btn.click()
+    assert _pump(app, 8, lambda: s.measured is not None and eng.wifi_busy is None)
+    assert _row(s.scan, "School", s.measured)["score"] == "55점"
+    win._ask_login = lambda ssids: ("", "pw")                        # 아이디 없음 -> 서비스가 거절
+    s.loginRequested.emit([("School", "wpa3_ent")])
+    assert _pump(app, 5, lambda: eng.wifi_busy is None and "아이디" in s.reason.text())
+    win._closing = True
+    win.close()
+
+
+def test_password_dialog():
+    from netdiag.ui.app import make_app
+    from netdiag.ui.screens.scan import PasswordDialog
+    make_app()
+    d = PasswordDialog(["A", "B"])
+    d.edit.setText("short")
+    d._save()
+    assert not d.result() and "8자" in d.err.text()
+    d.edit.setText("long-enough")
+    d._save()
+    assert d.result() and d.password() == "long-enough"
+    d = PasswordDialog(["School"], login=True)                       # 아이디·비밀번호
+    assert not d.user.isHidden() or d.user.parent() is not None
+    d.edit.setText("pw")
+    d._save()
+    assert not d.result() and "아이디" in d.err.text()                # 비밀번호는 짧아도 됨, 아이디가 필요
+    d.user.setText(" 2024123 ")
+    d._save()
+    assert d.result() and d.login() == ("2024123", "pw")
+
+
+def test_share_setting_shows_sibling_rows():
+    scan = {"rows": [
+        {"ssid": "012345", "profile": "012345", "connected": True, "eligible": True, "auth": "rsna_psk",
+         "best": {"bssid": "04:09:a5:0b:be:85", "rssi_dbm": -50, "band": "2.4"}, "prescore": 50.0},
+        {"ssid": "012345_5G", "profile": None, "connected": False, "eligible": False, "auth": "rsna_psk",
+         "reason": "저장된 비밀번호 없음", "best": {"bssid": "42:09:a5:0b:be:86", "rssi_dbm": -55, "band": "5"},
+         "prescore": 60.0}]}
+    off, on = _row(scan, "012345_5G"), _row(scan, "012345_5G", share=True)
+    assert off["status"] == "비밀번호 필요" and not off["usable"]
+    assert on["status"] == "'012345' 비밀번호로 시도" and on["usable"]
+
+
+def test_measure_failure_reasons_are_short():
+    scan = SimWifiService(delay=0).scan()
+    m = {"results": [{"ssid": "SIM_Hotspot", "connect_ok": False, "postscore": None,
+                      "note": "측정 어댑터가 이 보안 방식(WPA3-Enterprise)을 지원하지 않아요"}], "decision": {}}
+    row = _row(scan, "SIM_Hotspot", m)
+    assert row["status"] == "외장 어댑터 미지원 (WPA3-Enterprise)" and row["tone"] == "warn"

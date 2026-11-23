@@ -184,6 +184,30 @@ def badge(status, m):
     return (lv or "unknown"), T.LEVEL_KO.get(lv or "unknown")
 
 
+# Windows 알림 (11-23 사용자 결정: 백그라운드에서 돌 때 '지금 인터넷이 느립니다' 같은 쉬운 말로)
+NOTICE_BODY = {
+    WEAK_SIGNAL: "Wi-Fi 신호가 평소보다 약합니다.",
+    CONGESTION: "노트북과 공유기 사이(Wi-Fi)가 평소보다 느립니다.",
+    OWN_TRAFFIC: "이 노트북의 사용량이 많아 느려졌습니다.",
+    ISP: "공유기 바깥 인터넷 회선이 평소보다 느립니다.",
+    DNS: "주소 찾기(DNS)가 평소보다 느립니다.",
+    UNCERTAIN: "여러 구간이 평소와 다릅니다.",
+}
+
+
+def verdict_notice(before, verdict):
+    """판정이 바뀌었을 때 Windows 알림 (제목, 본문, 문제인지). 알릴 필요 없으면 None (판정 중, 처음 정상, 정상 유지)."""
+    if verdict in (None, WARMUP):
+        return None
+    if verdict == NORMAL:
+        if before in (None, NORMAL, WARMUP):
+            return None
+        return "인터넷이 다시 정상입니다", "모든 구간이 평소 범위로 돌아왔습니다.", False
+    if verdict == DISCONNECTED:
+        return "인터넷 연결이 끊겼습니다", "공유기와의 연결이 끊겼습니다.", True
+    return "인터넷이 느립니다", f"{NOTICE_BODY.get(verdict, '평소와 다른 구간이 있습니다.')} 눌러서 자세히 보기", True
+
+
 SUMMARY_ORDER = ("gw_rtt_p90", "ext_rtt_p90", "rssi_med", "dns_med", "gw_jitter", "gw_loss_pct", "ext_loss_pct",
                  "tcp_med", "bg_mbps")
 

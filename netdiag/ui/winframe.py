@@ -160,6 +160,19 @@ def frame_thickness(hwnd):
         return 8
 
 
+WM_DEVICECHANGE, DBT_DEVNODES_CHANGED = 0x0219, 0x0007
+
+
+def is_device_change(msg_ptr):
+    """장치가 꽂히거나 빠졌다는 Windows 메시지인지 (모든 최상위 창에 옴, 드라이버가 없는 장치도)."""
+    try:
+        from ctypes import wintypes
+        m = wintypes.MSG.from_address(msg_ptr)
+        return m.message == WM_DEVICECHANGE and m.wParam == DBT_DEVNODES_CHANGED
+    except Exception:
+        return False
+
+
 def handle_message(addr, hit_test):
     """nativeEvent 의 메시지 주소 -> 답(정수) 또는 None(기본 처리). hit_test(): 지금 커서 위치의 HT* 값."""
     import ctypes

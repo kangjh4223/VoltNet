@@ -93,6 +93,7 @@ class WifiService:
 
     def __init__(self, switch_config=None):
         self.switch_config = switch_config
+        self._last_rows = None                   # 마지막 스캔 행 (같은 공유기 다른 대역 찾기에 씀)
 
     # ------------------------------------------------------------------ 어댑터
     def adapters(self):
@@ -124,6 +125,11 @@ class WifiService:
                         "ssid": st.get("ssid") if st.get("connected") else None, "guid": it["guid_str"]}
         return None
 
+    def driverless(self):
+        """외장이 안 보일 때: 드라이버가 없는 USB 장치 (설정 화면 안내, 11-23)."""
+        from netdiag.experimental import probe_live as pl
+        return pl.driverless_usb()
+
     def helper_status(self, guid=None):
         """UAC 없이 쓰기(작업 스케줄러 도우미) 상태: {installed, current, allowed}."""
         from netdiag.experimental import taskhelper
@@ -143,6 +149,25 @@ class WifiService:
         ok, why = taskhelper.remove()
         return {"ok": ok, "why": why}
 
+    # ------------------------------------------------------------------ 못 되돌린 설정 정리
+    def cleanup(self, progress=None):
+        """지난번에 외장이 뽑혀 못 되돌린 우선순위·못 지운 임시 프로필을 정리 (cli.cleanup_leftovers 그대로, 11-23).
+        화면이 앱을 켤 때·외장을 다시 꽂았을 때·갈아타기 전에 부름. 반환 {metrics, profiles: 되돌린/지운 개수,
+        left_metrics, left_profiles: 아직 남은 개수(그 어댑터가 없어서)}. 남은 게 없으면 아무것도 안 함 (관리자 권한도 안 부름)."""
+        from netdiag.experimental import pending
+        from netdiag.experimental.cli import cleanup_leftovers
+        before = pending.load()
+        out = {"metrics": 0, "profiles": 0, "left_metrics": 0, "left_profiles": 0}
+        if not before["metrics"] and not before["profiles"]:
+            return out
+        with _captured(progress):
+            cleanup_leftovers()
+        after = pending.load()
+        out.update(metrics=len(before["metrics"]) - len(after["metrics"]),
+                   profiles=len(before["profiles"]) - len(after["profiles"]),
+                   left_metrics=len(after["metrics"]), left_profiles=len(after["profiles"]))
+        return out
+
     # ------------------------------------------------------------------ 스캔
     def scan(self):
         """주변 네트워크. 반환 {iface, external, current(지금 연결 상태), rows(cli 의 후보 행, 연결 전 점수 순)}."""
@@ -154,13 +179,32 @@ class WifiService:
         cur = pl.wifi_state(iface)
         _, rows = _scan_rows(cur.get("description"), cfg, True)
         remember_scan(_args(iface), rows)
-        return {"iface": iface, "external": ext, "current": cur, "rows": rows, "time": time.time()}
+        self._last_rows = rows
+        return {"iface": iface, "external": ext, "current": cur, "rows": rows, "time": time.time(),
+                "saved_psk": self._saved_psk(iface)}
+
+    def _saved_psk(self, iface):
+        """비밀번호 하나로 붙는 저장된 Wi-Fi 프로필 이름 (다른 Wi-Fi 에 같은 비밀번호 쓰기 목록). 못 읽으면 []."""
+        from netdiag.experimental import creds
+        from netdiag.experimental import probe_live as pl
+        out = []
+        try:
+            for n in pl.profile_names(iface):
+                try:
+                    if creds.has_shared_key(pl.profile_xml(iface, n)):
+                        out.append(n)
+                except Exception:
+                    continue
+        except Exception:
+            return []
+        return out
 
     # ------------------------------------------------------------------ 측정
-    def measure(self, verdict=None, act=None, use_external=True, progress=None):
+    def measure(self, verdict=None, act=None, use_external=True, progress=None, share_password=False):
         """후보를 짧게 재서 점수 (cli wifi-probe 와 같음) + 갈아탈지 판단 (choose_switch, 원인 규칙 반영).
         act: 메인 기능 상태 {kind, live, ext_target} (Engine 이 넘김). 반환 {results, decision, mode, external}.
-        못 하면 RuntimeError(이유)."""
+        share_password: 같은 공유기 다른 대역에 저장된 비밀번호로 시도 (설정, 11-23).
+        새로 만든 프로필(비밀번호 입력·다른 대역)은 붙으면 확인, 못 붙으면 지움 (_settle_added). 못 하면 RuntimeError(이유)."""
         from netdiag.experimental import cause
         from netdiag.experimental import probe_live as pl
         from netdiag.experimental.cli import (_band, _cleanup, _measure_phase, _prepare, _restore, cause_targets,
@@ -173,8 +217,10 @@ class WifiService:
         mode = cause.policy_for(verdict)[0] if verdict else cause.DEFAULT[0]
         if mode == cause.STAY:
             mode = cause.DEFAULT[0]
-        created, results = [], []
+        created, results, shared = [], [], []
         with _captured(progress):
+            if share_password:
+                shared = self._share_siblings(iface)
             try:
                 alias, orig_ssid, orig_profile, targets, _route = _prepare(args, cfg)
             except SystemExit as e:
@@ -190,9 +236,131 @@ class WifiService:
                 if not args.probe_iface:
                     _restore(alias, orig_profile, orig_ssid, cfg)
                 _cleanup(created)
+                self._settle_added(iface, results, shared)
             mark_cause_exclusions(results, mode, cur_router, cur_band)
         return {"results": results, "decision": choose_switch(results, cfg["switch"]), "mode": mode,
                 "external": args.probe_iface, "time": time.time()}
+
+    # ------------------------------------------------------------------ 연결 정보 입력 (11-23)
+    def add_password(self, ssid, auth, password):
+        """저장 안 된 Wi-Fi 에 비밀번호를 넣어 Windows 프로필로 등록 (이 사용자, 수동 연결). 비밀번호는 Windows 가 보관하고
+        여기서는 어디에도 남기지 않는다. 다음 빠른 측정에서 붙으면 확인, 못 붙으면 지운다. 반환 {ok, ssid}. 못 하면 RuntimeError."""
+        from netdiag.experimental import added, creds
+        from netdiag.experimental import probe_live as pl
+        kind = creds.password_kind(auth)
+        if kind == "enterprise":
+            raise RuntimeError("아이디·비밀번호로 로그인하는 Wi-Fi(학교·회사)는 아직 입력할 수 없습니다.")
+        if kind == "open":
+            raise RuntimeError("비밀번호가 없는 Wi-Fi 입니다.")
+        if kind != "psk":
+            raise RuntimeError("이 Wi-Fi 의 보안 방식은 아직 지원하지 않습니다.")
+        why = creds.password_problem(password)
+        if why:
+            raise RuntimeError(why)
+        iface, _ext = self.adapters()
+        ok, why = pl.set_profile_xml(iface, creds.psk_profile_xml(ssid, auth, password))
+        if not ok:
+            raise RuntimeError(f"Windows 가 이 정보를 저장하지 않았습니다 ({why})")
+        added.add(ssid, ssid, pl.wifi_state(iface).get("guid"), "password")
+        return {"ok": True, "ssid": ssid}
+
+    def add_login(self, ssid, auth, username, password):
+        """아이디·비밀번호로 로그인하는 Wi-Fi(학교·회사, PEAP)를 Windows 프로필로 (이 사용자, 수동 연결). 아이디·비밀번호는
+        Windows 가 보관하고 여기서는 남기지 않는다. 확인·삭제는 비밀번호와 같음. 반환 {ok, ssid}. 못 하면 RuntimeError."""
+        from netdiag.experimental import added, creds
+        from netdiag.experimental import probe_live as pl
+        if creds.password_kind(auth) != "enterprise":
+            raise RuntimeError("아이디가 필요 없는 Wi-Fi 입니다. 비밀번호만 입력하세요.")
+        why = creds.login_problem(username, password)
+        if why:
+            raise RuntimeError(why)
+        iface, _ext = self.adapters()
+        ok, why = pl.set_profile_xml(iface, creds.peap_profile_xml(ssid, auth))
+        if not ok:
+            raise RuntimeError(f"Windows 가 이 정보를 저장하지 않았습니다 ({why})")
+        ok, why = pl.set_login(iface, ssid, creds.eap_user_xml(username, password))
+        if not ok:
+            pl.delete_profile(iface, ssid)
+            raise RuntimeError(f"Windows 가 아이디·비밀번호를 저장하지 않았습니다 ({why})")
+        added.add(ssid, ssid, pl.wifi_state(iface).get("guid"), "login")
+        return {"ok": True, "ssid": ssid}
+
+    def copy_password(self, ssid, auth, source):
+        """저장된 Wi-Fi(source 프로필)와 같은 비밀번호로 ssid 프로필을 만든다 (암호화된 키를 그대로 옮김, 평문을 안 봄).
+        다음 빠른 측정에서 붙으면 확인, 못 붙으면 지운다. 반환 {ok, ssid, source}. 못 하면 RuntimeError."""
+        from netdiag.experimental import added, creds
+        from netdiag.experimental import probe_live as pl
+        if creds.password_kind(auth) == "enterprise":
+            raise RuntimeError("아이디·비밀번호로 로그인하는 Wi-Fi(학교·회사)는 아직 입력할 수 없습니다.")
+        iface, _ext = self.adapters()
+        try:
+            xml = creds.retarget_profile_xml(pl.profile_xml(iface, source), ssid, auth)
+        except Exception:
+            xml = None
+        if not xml:
+            raise RuntimeError(f"‘{source}’ 의 비밀번호를 읽지 못했습니다.")
+        ok, why = pl.set_profile_xml(iface, xml)
+        if not ok:
+            raise RuntimeError(f"Windows 가 이 정보를 저장하지 않았습니다 ({why})")
+        added.add(ssid, ssid, pl.wifi_state(iface).get("guid"), f"sibling:{source}")
+        return {"ok": True, "ssid": ssid, "source": source}
+
+    def _share_siblings(self, iface):
+        """같은 공유기 다른 대역: 저장된 프로필의 암호화된 비밀번호를 옮겨 새 프로필 (확인 전). 반환 만든 SSID 목록."""
+        from netdiag.experimental import added, creds
+        from netdiag.experimental import probe_live as pl
+        rows = self._last_rows
+        if rows is None:
+            try:
+                rows = self.scan()["rows"]
+            except Exception:
+                return []
+        made = []
+        for ssid, src in creds.siblings(rows).items():
+            try:
+                xml = creds.retarget_profile_xml(pl.profile_xml(iface, src), ssid)
+            except Exception:
+                xml = None
+            if not xml:
+                continue
+            ok, _why = pl.set_profile_xml(iface, xml)
+            if ok:
+                added.add(ssid, ssid, pl.wifi_state(iface).get("guid"), f"sibling:{src}")
+                made.append(ssid)
+                print(f"  {ssid}: '{src}' 와 같은 비밀번호로 시도합니다")
+        return made
+
+    def _settle_added(self, iface, results, shared=()):
+        """새로 만든 프로필 정리: 붙었으면 확인(기록에서 뺌), 비밀번호 탓으로 못 붙었으면 지우고 결과에 이유.
+        이번에 다른 대역용으로 만들었는데 재지 않은 것도 지운다 (확인 안 된 프로필을 남기지 않게).
+        외장 어댑터가 보안 방식을 지원하지 않는 등 어댑터 탓이면 그대로 둔다 (내장으로는 될 수 있음)."""
+        from netdiag.experimental import added
+        from netdiag.experimental import probe_live as pl
+        seen = set()
+        for rec in results:
+            a = added.get(rec.get("ssid"))
+            if not a:
+                continue
+            seen.add(rec["ssid"])
+            if rec.get("connect_ok"):
+                added.drop(rec["ssid"])
+                continue
+            note = str(rec.get("note") or "")
+            if rec.get("invalid") or rec.get("from_memo") or "지원하지 않" in note or "Enterprise" in note \
+                    or "로그인하는" in note or "사라짐" in note:
+                continue
+            pl.delete_profile(iface, a["profile"])
+            added.drop(rec["ssid"])
+            src = a.get("source", "")
+            rec["note"] = (f"'{src.split(':', 1)[1]}' 와 같은 비밀번호로는 연결되지 않았습니다" if src.startswith("sibling:")
+                           else "연결하지 못해 입력한 아이디·비밀번호를 지웠습니다. 확인하고 다시 입력하세요" if src == "login"
+                           else "연결하지 못해 입력한 비밀번호를 지웠습니다. 비밀번호를 확인하고 다시 입력하세요")
+            rec["password_removed"] = True
+        for ssid in shared:
+            a = added.get(ssid)
+            if ssid not in seen and a:
+                pl.delete_profile(iface, a["profile"])
+                added.drop(ssid)
 
     # ------------------------------------------------------------------ 예비 자동 전환 (이중 연결)
     def run_dual(self, stop_event, on_event=None, progress=None, db=None):
@@ -225,6 +393,7 @@ class WifiService:
         busy = main_conflict(args, cfg, act=act)
         if busy:
             raise RuntimeError(busy)
+        self.cleanup(progress)                   # 측정을 안 거치는 경로라 여기서도 (지난번에 못 되돌린 우선순위 등)
         w0 = pl.wifi_state(iface)
         orig = (w0.get("profile"), w0.get("ssid") if w0.get("connected") else None)
         created, st = [], {"ok": False, "seamless": None}
@@ -258,8 +427,17 @@ class SimWifiService:
          "profile": "SIM_Hotspot", "reason": "", "best": {"rssi_dbm": -40, "band": "5", "channel": 36}},
         {"ssid": "Cafe_Free", "prescore": 30.1, "connected": False, "eligible": False, "open": True,
          "profile": None, "reason": "저장된 비밀번호 없음", "best": {"rssi_dbm": -78, "band": "2.4", "channel": 1}},
+        {"ssid": "Neighbor_WiFi", "prescore": 44.0, "connected": False, "eligible": False, "open": False,
+         "auth": "rsna_psk", "profile": None, "reason": "저장된 비밀번호 없음",
+         "best": {"rssi_dbm": -60, "band": "5", "channel": 44}},
+        {"ssid": "Shop_WiFi", "prescore": 35.0, "connected": False, "eligible": False, "open": False,
+         "auth": "rsna_psk", "profile": None, "reason": "저장된 비밀번호 없음",
+         "best": {"rssi_dbm": -66, "band": "2.4", "channel": 11}},
+        {"ssid": "School", "prescore": 33.0, "connected": False, "eligible": False, "open": False,
+         "auth": "wpa3_ent", "profile": None, "reason": "저장된 비밀번호 없음",
+         "best": {"rssi_dbm": -70, "band": "5", "channel": 100}},
     ]
-    SCORES = {"SIM_WiFi": 70.5, "SIM_WiFi_5G": 88.9, "SIM_Hotspot": 72.8}
+    SCORES = {"SIM_WiFi": 70.5, "SIM_WiFi_5G": 88.9, "SIM_Hotspot": 72.8, "Neighbor_WiFi": 80.0, "Shop_WiFi": 60.0, "School": 55.0}
 
     def __init__(self, delay=0.3, external=None):
         self.delay, self.external, self.current, self.helper = delay, external, "SIM_WiFi", False
@@ -267,12 +445,29 @@ class SimWifiService:
     def adapters(self):
         return "Wi-Fi", self.external
 
+    pending = None                               # 테스트: {"metrics": 1, ...} 처럼 정리 결과를 흉내
+
+    def cleanup(self, progress=None):
+        out = {"metrics": 0, "profiles": 0, "left_metrics": 0, "left_profiles": 0}
+        if self.pending:
+            if self.external:
+                out.update(metrics=self.pending.get("metrics", 0), profiles=self.pending.get("profiles", 0))
+                self.pending = None
+            else:
+                out.update(left_metrics=self.pending.get("metrics", 0), left_profiles=self.pending.get("profiles", 0))
+        return out
+
     def adapter_info(self):
         return ({"name": self.external, "description": "SIM USB Wi-Fi", "state": "connected", "ssid": None,
                  "guid": "00000000-0000-0000-0000-000000000002"} if self.external else None)
 
     def helper_status(self, guid=None):
         return {"installed": self.helper, "current": self.helper, "allowed": self.helper and bool(guid)}
+
+    problems = ()                                # 시뮬레이션: 드라이버 없는 USB 장치
+
+    def driverless(self):
+        return list(self.problems)
 
     def helper_install(self, guid):
         time.sleep(self.delay)
@@ -290,14 +485,65 @@ class SimWifiService:
     def scan(self):
         time.sleep(self.delay)
         return {"iface": "Wi-Fi", "external": self.external, "current": {"ssid": self.current, "connected": True,
-                "band": "2.4GHz", "signal_pct": 90}, "rows": self._rows(), "time": time.time()}
+                "band": "2.4GHz", "signal_pct": 90}, "rows": self._rows_now(), "time": time.time(),
+                "saved_psk": sorted(self.SIM_PASSWORDS)}
 
-    def measure(self, verdict=None, act=None, use_external=True, progress=None):
+    passwords = None                             # 시뮬레이션: 입력한 비밀번호가 맞는지 {ssid: 맞는 비밀번호}
+
+    def add_password(self, ssid, auth, password):
+        from netdiag.experimental import creds
+        time.sleep(self.delay)
+        if creds.password_kind(auth) == "enterprise":
+            raise RuntimeError("아이디·비밀번호로 로그인하는 Wi-Fi(학교·회사)는 아직 입력할 수 없습니다.")
+        why = creds.password_problem(password)
+        if why:
+            raise RuntimeError(why)
+        self.entered = dict(getattr(self, "entered", {}), **{ssid: password})
+        return {"ok": True, "ssid": ssid}
+
+    logins = None                                # 시뮬레이션: 맞는 아이디·비밀번호 {ssid: (아이디, 비밀번호)}
+
+    def add_login(self, ssid, auth, username, password):
+        from netdiag.experimental import creds
+        time.sleep(self.delay)
+        why = creds.login_problem(username, password)
+        if why:
+            raise RuntimeError(why)
+        self.entered = dict(getattr(self, "entered", {}), **{ssid: (username, password)})
+        return {"ok": True, "ssid": ssid}
+
+    SIM_PASSWORDS = {"SIM_WiFi": "sim-home-pw", "SIM_WiFi_5G": "sim-home-pw", "SIM_Hotspot": "sim-phone-pw"}
+
+    def copy_password(self, ssid, auth, source):
+        time.sleep(self.delay)
+        if source not in self.SIM_PASSWORDS:
+            raise RuntimeError(f"‘{source}’ 의 비밀번호를 읽지 못했습니다.")
+        self.entered = dict(getattr(self, "entered", {}), **{ssid: self.SIM_PASSWORDS[source]})
+        return {"ok": True, "ssid": ssid, "source": source}
+
+    def _rows_now(self):
+        rows = self._rows()
+        for r in rows:
+            if r["ssid"] in getattr(self, "entered", {}):
+                r.update(profile=r["ssid"], eligible=True, reason="")
+        return rows
+
+    def measure(self, verdict=None, act=None, use_external=True, progress=None, share_password=False):
         if act and act.get("live") and act.get("kind") == "baseline":
             raise RuntimeError("메인 기능이 기준점을 측정하는 중이에요. 기준점 측정이 끝난 뒤에 실행해 주세요")
         results = []
-        for r in self._rows():
+        for r in self._rows_now():
             if not r["eligible"]:
+                continue
+            entered = getattr(self, "entered", {})
+            want = {**(self.passwords or {}), **(self.logins or {})}
+            if r["ssid"] in entered and want.get(r["ssid"]) != entered[r["ssid"]]:
+                was = entered.pop(r["ssid"])
+                results.append({"ssid": r["ssid"], "profile": r["ssid"], "was_connected": False, "connect_ok": False,
+                                "postscore": None, "password_removed": True,
+                                "note": ("연결하지 못해 입력한 아이디·비밀번호를 지웠습니다. 확인하고 다시 입력하세요"
+                                         if isinstance(was, tuple) else
+                                         "연결하지 못해 입력한 비밀번호를 지웠습니다. 비밀번호를 확인하고 다시 입력하세요")})
                 continue
             time.sleep(self.delay)
             if progress:

@@ -44,6 +44,8 @@ class SettingsScreen(QWidget):
         super().__init__()
         self.prefs, self.wifi = prefs, wifi
         self.adapter, self.helper = None, None
+        self.pending_left = 0                    # 외장이 없어서 못 되돌린 설정 개수 (지난번에 뽑혀서)
+        self.problems = []                       # 드라이버가 없는 USB 장치 (꽂았는데 인식 안 될 때 안내, 11-23)
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
         self.area = area = QScrollArea()
@@ -75,6 +77,9 @@ class SettingsScreen(QWidget):
         self.bg = ToggleSwitch(prefs.get("run/background"))
         self.bg.toggled.connect(lambda on: self._set("run/background", on))
         col.addWidget(_row("백그라운드 실행", "창을 닫아도 알림 영역에서 측정을 계속합니다.", self.bg))
+        self.notify = ToggleSwitch(prefs.get("run/notify"))
+        self.notify.toggled.connect(lambda on: self._set("run/notify", on))
+        col.addWidget(_row("Windows 알림", "창을 보고 있지 않을 때 인터넷이 느려지거나 Wi-Fi 를 바꾸면 알립니다.", self.notify))
 
         if wifi:
             # ---------------- 외장 어댑터
@@ -108,6 +113,11 @@ class SettingsScreen(QWidget):
             self.auto = ToggleSwitch(prefs.get("switch/auto_after_measure"))
             self.auto.toggled.connect(lambda on: self._set("switch/auto_after_measure", on))
             col.addWidget(_row("측정 후 자동 전환", "측정 결과 더 나은 Wi-Fi 가 있으면 확인 없이 전환합니다.", self.auto))
+            self.share = ToggleSwitch(prefs.get("switch/share_band_password"))
+            self.share.toggled.connect(lambda on: self._set("switch/share_band_password", on))
+            col.addWidget(_row("다른 대역에 같은 비밀번호 시도",
+                               "이름이 대역 표시(_5G 등)만 다른 Wi-Fi 는 저장된 비밀번호로 연결해 봅니다. 연결되지 않으면 지웁니다.",
+                               self.share))
         col.addStretch(1)
         self.set_adapter(None, None, checking=True)
 
@@ -124,10 +134,12 @@ class SettingsScreen(QWidget):
         self.prefChanged.emit(key, value)
 
     # ------------------------------------------------------------------ 외장 어댑터
-    def set_adapter(self, adapter, helper, checking=False, error=None):
+    def set_adapter(self, adapter, helper, checking=False, error=None, problems=None):
         if not self.wifi:
             return
         self.adapter, self.helper = adapter, helper
+        if problems is not None:
+            self.problems = list(problems)
         d = self.adapter_row.desc
         if checking:
             d.setText("확인하는 중…")
@@ -136,9 +148,14 @@ class SettingsScreen(QWidget):
         elif adapter:
             conn = f" · {adapter['ssid']} 연결됨" if adapter.get("ssid") else ""
             d.setText(f"인식됨 · {adapter['name']} ({adapter['description']}){conn}")
+        elif self.problems:
+            from netdiag.experimental.devices import problem_text
+            d.setText("인식되지 않음 · " + problem_text(self.problems))
+        elif self.pending_left:
+            d.setText("인식되지 않음 · 지난번에 외장 어댑터가 빠져 못 되돌린 설정이 있습니다. 다시 꽂으면 원래대로 돌립니다.")
         else:
             d.setText("인식되지 않음 · 외장 Wi-Fi 어댑터를 꽂으면 자동으로 인식합니다.")
-        d.setStyleSheet(f"color: {theme.BLUE if adapter and not checking else theme.MUTED};")
+        d.setStyleSheet(f"color: {theme.BLUE if adapter and not checking else theme.ORANGE if self.problems and not adapter and not checking else theme.MUTED};")
         h = helper or {}
         hd = self.helper_row.desc
         if checking or helper is None:

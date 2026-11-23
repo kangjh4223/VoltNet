@@ -288,12 +288,24 @@ class Engine:
             try:
                 ad = self.wifi.adapter_info()
                 helper = self.wifi.helper_status(ad["guid"] if ad else None)
-                self._emit("wifi_adapter", adapter=ad, helper=helper, error=None)
+                problems = []
+                if ad is None:                       # 외장이 안 보이면: 꽂았는데 드라이버가 없는지 (11-23)
+                    try:
+                        problems = self.wifi.driverless()
+                    except Exception:
+                        problems = []
+                self._emit("wifi_adapter", adapter=ad, helper=helper, error=None, problems=problems)
             except Exception as e:
                 self._emit("wifi_adapter", adapter=None, helper=None, error=str(e) or repr(e))
 
         threading.Thread(target=run, daemon=True, name="wifi-adapter").start()
         return True
+
+    def request_wifi_cleanup(self):
+        """못 되돌린 외장 설정 정리 (앱을 켤 때·외장을 다시 꽂았을 때, 11-23). 결과는 wifi_cleanup 이벤트. 측정 중이면 거기서 함."""
+        if self.wifi is None or self.dual_running():
+            return False
+        return self._wifi_job("cleanup", lambda p: self.wifi.cleanup(p), "wifi_cleanup")
 
     def request_wifi_helper(self, action, guid=None):
         """UAC 없이 쓰기 설치('install', guid 필요) / 제거('remove'). 결과는 wifi_helper 이벤트 (UAC 창이 한 번 뜸)."""
@@ -342,12 +354,37 @@ class Engine:
     def request_wifi_scan(self):
         return self._wifi_job("scan", lambda _p: self.wifi.scan(), "wifi_scan")
 
-    def request_wifi_measure(self, use_external=True):
+    def request_wifi_passwords(self, items, password=None, source=None, username=None):
+        """고른 Wi-Fi 여러 개에 같은 비밀번호 (11-23). items: [(SSID, 인증 방식)]. password(입력한 것) 또는
+        source(저장된 Wi-Fi 이름: 그 암호화된 비밀번호를 옮김) 중 하나. username 을 주면 아이디·비밀번호 Wi-Fi(학교·회사).
+        결과는 wifi_password 이벤트
+        {data: {ssids: 저장한 것, failed: [(SSID, 이유)], source}} (비밀번호는 이벤트·DB 에 안 넣음)."""
+        items = list(items)
+
+        def work(_p):
+            done, failed = [], []
+            for ssid, auth in items:
+                try:
+                    if username is not None:
+                        self.wifi.add_login(ssid, auth, username, password)
+                    elif source:
+                        self.wifi.copy_password(ssid, auth, source)
+                    else:
+                        self.wifi.add_password(ssid, auth, password)
+                    done.append(ssid)
+                except Exception as e:
+                    failed.append((ssid, str(e) or repr(e)))
+            return {"ssids": done, "failed": failed, "source": source, "login": username is not None}
+
+        return self._wifi_job("password", work, "wifi_password")
+
+    def request_wifi_measure(self, use_external=True, share_password=False):
         if self.dual_running():                    # 외장 어댑터를 예비 자동 전환이 쓰는 중
             self._emit("wifi_measured", data=None, error="예비 연결이 켜져 있어 측정할 수 없습니다. 설정에서 끈 뒤 측정하세요.")
             return False
         act, verdict = self.main_activity(), self.current_verdict if self.state == DIAGNOSIS else None
-        return self._wifi_job("measure", lambda p: self.wifi.measure(verdict, act, use_external, p), "wifi_measured")
+        return self._wifi_job("measure", lambda p: self.wifi.measure(verdict, act, use_external, p,
+                                                                     share_password=share_password), "wifi_measured")
 
     def request_wifi_switch(self, best):
         if self.dual_running():

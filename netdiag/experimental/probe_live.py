@@ -419,6 +419,14 @@ def problem_net_devices():
     return [x.strip() for x in out.splitlines() if x.strip()]
 
 
+def driverless_usb():
+    """드라이버가 없는 USB 장치 [{name, vendor, vid_pid}] (devices.parse_devices). 못 읽으면 []."""
+    from netdiag.experimental.devices import parse_devices
+    script = ("Get-PnpDevice -PresentOnly -ErrorAction SilentlyContinue | Where-Object { $_.InstanceId -like 'USB\\VID*' "
+              "-and $_.Status -ne 'OK' } | ForEach-Object { \"$($_.Status)|$($_.Class)|$($_.FriendlyName)|$($_.InstanceId)\" }")
+    return parse_devices(run(["powershell", "-NoProfile", "-NonInteractive", "-Command", script], timeout=20).splitlines())
+
+
 def ip_config(alias):
     """(ipv4, gateway, dns_server) — 그 인터페이스 것만 (기본 경로와 무관)."""
     script = (f"$c = Get-NetIPConfiguration -InterfaceAlias '{alias}' -ErrorAction SilentlyContinue; "
@@ -470,6 +478,35 @@ def profile_names(alias):
         except Exception:
             pass
     return parse_profile_names(run(["netsh", "wlan", "show", "profiles", f"interface={alias}"]))
+
+
+def _on_iface(alias, fn):
+    """alias 인터페이스의 GUID 로 fn(wlan, guid) (WLAN API). 어댑터가 없으면 RuntimeError."""
+    from netdiag.experimental import wlanapi
+    desc = wifi_state(alias).get("description")
+    with wlanapi.Wlan() as w:
+        for it in w.interfaces():
+            if desc and it["description"] == desc:
+                return fn(w, it["guid"])
+    raise RuntimeError("Wi-Fi 어댑터를 찾지 못했습니다")
+
+
+def set_profile_xml(alias, xml):
+    """프로필 XML 을 alias 에 등록 (파일 없이, 이 사용자에게만). 반환 (성공, 실패 이유)."""
+    from netdiag.experimental import wlanapi
+    return _on_iface(alias, lambda w, g: wlanapi.set_profile(w, g, xml))
+
+
+def set_login(alias, name, user_xml):
+    """Enterprise 프로필에 아이디·비밀번호 넣기 (WLAN API). 반환 (성공, 실패 이유)."""
+    from netdiag.experimental import wlanapi
+    return _on_iface(alias, lambda w, g: wlanapi.set_eap_user_data(w, g, name, user_xml))
+
+
+def profile_xml(alias, name):
+    """저장된 프로필 XML (비밀번호는 암호화된 채)."""
+    from netdiag.experimental import wlanapi
+    return _on_iface(alias, lambda w, g: wlanapi.get_profile(w, g, name))
 
 
 def copy_profile(src_alias, dst_alias, name):
