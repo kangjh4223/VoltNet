@@ -365,6 +365,9 @@ class MainWindow(QMainWindow):
     def _on_dual(self, t, d):
         s = self.settings_scr
         if t == "dual_state":
+            running = bool(d.get("running"))      # 도는 동안 갈아타기 설정·탐색 측정은 끔, 멈추면 원래대로 (11-23)
+            self.settings_scr.set_dual_lock(running)
+            self.scan.set_locked(running)
             if d.get("running"):
                 self._dual_backup = None
                 s.set_dual_status("켜짐 · 예비를 찾는 중")
@@ -431,7 +434,8 @@ class MainWindow(QMainWindow):
         import time as _t
         from netdiag.analysis.rules import NORMAL, OWN_TRAFFIC, WARMUP
         from netdiag.engine import DIAGNOSIS as _D
-        if not self.scan or not self.prefs.get("switch/auto_search") or r.verdict in (NORMAL, OWN_TRAFFIC, WARMUP):
+        if not self.scan or not self.prefs.get("switch/auto_search") or r.verdict in (NORMAL, OWN_TRAFFIC, WARMUP) \
+                or self.scan.locked:
             return
         if self.engine.dual_running() or self.engine.wifi_busy or _t.time() - self._auto_last < self.AUTO_SEARCH_COOLDOWN_SEC:
             return
@@ -488,7 +492,8 @@ class MainWindow(QMainWindow):
             else:
                 self.scan.set_measured(d["data"])
                 dec = d["data"].get("decision") or {}
-                if self.prefs.get("switch/auto_after_measure") and dec.get("switch") and dec.get("best"):
+                if self.prefs.get("switch/auto_after_measure") and not self.scan.locked and dec.get("switch") \
+                        and dec.get("best"):
                     self._pending_switch = dec["best"]      # 측정 작업이 끝나면(wifi_idle) 바로 갈아타기
         elif t == "wifi_switched":
             data = d.get("data") or {}

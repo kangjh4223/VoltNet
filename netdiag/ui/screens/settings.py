@@ -170,6 +170,20 @@ class SettingsScreen(QWidget):
         d.setText(text or DUAL_DESC)
         d.setStyleSheet(f"color: {dict(ok=theme.BLUE, warn=theme.ORANGE).get(tone, theme.MUTED)};")
 
+    def set_dual_lock(self, locked):
+        """예비 연결이 도는 동안 갈아타기 두 항목을 끔 (11-23 사용자 결정): 회색 꺼짐 + 못 누름. 저장된 값(prefs)은 그대로라
+        예비 연결이 멈추면(끄거나 외장을 뽑음) 원래 값으로 다시 보임. 실제 동작도 메인 창이 같은 조건으로 막음."""
+        if not self.wifi:
+            return
+        tip = "예비 연결이 켜져 있는 동안은 쓰지 않습니다." if locked else ""
+        for sw, key in ((self.search, "switch/auto_search"), (self.auto, "switch/auto_after_measure")):
+            sw.blockSignals(True)
+            sw.setChecked(False if locked else self.prefs.get(key))
+            sw.blockSignals(False)
+            sw.setEnabled(not locked)
+            sw.setToolTip(tip)
+            sw.update()
+
     def set_helper_busy(self, busy):
         if self.wifi:
             self.helper_btn.setEnabled(not busy)

@@ -225,3 +225,25 @@ def test_adapter_auto_refresh_and_dual_follows_plug():
     eng.stop_dual(wait=2)
     win._closing = True
     win.close()
+
+
+def test_dual_locks_scan_features_and_restores_on_unplug():
+    """예비 연결이 도는 동안 갈아타기 설정·탐색 측정은 자동으로 꺼짐, 저장값은 그대로라 외장을 뽑으면(예비 연결 멈춤) 원래대로 (11-23)."""
+    svc = SimWifiService(delay=0.02, external="Wi-Fi 2")
+    app, eng, win = _scan_window(svc)
+    s = win.settings_scr
+    win.prefs.set("switch/auto_search", True)
+    s.search.setChecked(True)
+    win.rail.settings.click()
+    assert _pump(app, 10, lambda: s.dual.isEnabled())
+    s.dual.click()
+    assert _pump(app, 10, lambda: eng.dual_running() and win.scan.locked)
+    assert not s.search.isChecked() and not s.search.isEnabled() and not s.auto.isEnabled()
+    assert win.prefs.get("switch/auto_search")                       # 저장값은 그대로
+    assert not win.scan.measure_btn.isEnabled() and win.scan.lock_note.isVisibleTo(win.scan)
+    svc.external = None                                              # 외장을 뽑음 -> 예비 연결 멈춤 -> 원래대로
+    win.ctl._mark_adapter_dirty()
+    assert _pump(app, 10, lambda: not eng.dual_running() and not win.scan.locked)
+    assert s.search.isChecked() and s.search.isEnabled() and s.auto.isEnabled()
+    win._closing = True
+    win.close()
