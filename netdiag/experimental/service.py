@@ -125,6 +125,11 @@ class WifiService:
                         "ssid": st.get("ssid") if st.get("connected") else None, "guid": it["guid_str"]}
         return None
 
+    def driverless(self):
+        """외장이 안 보일 때: 드라이버가 없는 USB 장치 (설정 화면 안내, 11-23)."""
+        from netdiag.experimental import probe_live as pl
+        return pl.driverless_usb()
+
     def helper_status(self, guid=None):
         """UAC 없이 쓰기(작업 스케줄러 도우미) 상태: {installed, current, allowed}."""
         from netdiag.experimental import taskhelper
@@ -175,7 +180,24 @@ class WifiService:
         _, rows = _scan_rows(cur.get("description"), cfg, True)
         remember_scan(_args(iface), rows)
         self._last_rows = rows
-        return {"iface": iface, "external": ext, "current": cur, "rows": rows, "time": time.time()}
+        return {"iface": iface, "external": ext, "current": cur, "rows": rows, "time": time.time(),
+                "saved_psk": self._saved_psk(iface)}
+
+    def _saved_psk(self, iface):
+        """비밀번호 하나로 붙는 저장된 Wi-Fi 프로필 이름 (다른 Wi-Fi 에 같은 비밀번호 쓰기 목록). 못 읽으면 []."""
+        from netdiag.experimental import creds
+        from netdiag.experimental import probe_live as pl
+        out = []
+        try:
+            for n in pl.profile_names(iface):
+                try:
+                    if creds.has_shared_key(pl.profile_xml(iface, n)):
+                        out.append(n)
+                except Exception:
+                    continue
+        except Exception:
+            return []
+        return out
 
     # ------------------------------------------------------------------ 측정
     def measure(self, verdict=None, act=None, use_external=True, progress=None, share_password=False):
@@ -242,6 +264,47 @@ class WifiService:
         added.add(ssid, ssid, pl.wifi_state(iface).get("guid"), "password")
         return {"ok": True, "ssid": ssid}
 
+    def add_login(self, ssid, auth, username, password):
+        """아이디·비밀번호로 로그인하는 Wi-Fi(학교·회사, PEAP)를 Windows 프로필로 (이 사용자, 수동 연결). 아이디·비밀번호는
+        Windows 가 보관하고 여기서는 남기지 않는다. 확인·삭제는 비밀번호와 같음. 반환 {ok, ssid}. 못 하면 RuntimeError."""
+        from netdiag.experimental import added, creds
+        from netdiag.experimental import probe_live as pl
+        if creds.password_kind(auth) != "enterprise":
+            raise RuntimeError("아이디가 필요 없는 Wi-Fi 입니다. 비밀번호만 입력하세요.")
+        why = creds.login_problem(username, password)
+        if why:
+            raise RuntimeError(why)
+        iface, _ext = self.adapters()
+        ok, why = pl.set_profile_xml(iface, creds.peap_profile_xml(ssid, auth))
+        if not ok:
+            raise RuntimeError(f"Windows 가 이 정보를 저장하지 않았습니다 ({why})")
+        ok, why = pl.set_login(iface, ssid, creds.eap_user_xml(username, password))
+        if not ok:
+            pl.delete_profile(iface, ssid)
+            raise RuntimeError(f"Windows 가 아이디·비밀번호를 저장하지 않았습니다 ({why})")
+        added.add(ssid, ssid, pl.wifi_state(iface).get("guid"), "login")
+        return {"ok": True, "ssid": ssid}
+
+    def copy_password(self, ssid, auth, source):
+        """저장된 Wi-Fi(source 프로필)와 같은 비밀번호로 ssid 프로필을 만든다 (암호화된 키를 그대로 옮김, 평문을 안 봄).
+        다음 빠른 측정에서 붙으면 확인, 못 붙으면 지운다. 반환 {ok, ssid, source}. 못 하면 RuntimeError."""
+        from netdiag.experimental import added, creds
+        from netdiag.experimental import probe_live as pl
+        if creds.password_kind(auth) == "enterprise":
+            raise RuntimeError("아이디·비밀번호로 로그인하는 Wi-Fi(학교·회사)는 아직 입력할 수 없습니다.")
+        iface, _ext = self.adapters()
+        try:
+            xml = creds.retarget_profile_xml(pl.profile_xml(iface, source), ssid, auth)
+        except Exception:
+            xml = None
+        if not xml:
+            raise RuntimeError(f"‘{source}’ 의 비밀번호를 읽지 못했습니다.")
+        ok, why = pl.set_profile_xml(iface, xml)
+        if not ok:
+            raise RuntimeError(f"Windows 가 이 정보를 저장하지 않았습니다 ({why})")
+        added.add(ssid, ssid, pl.wifi_state(iface).get("guid"), f"sibling:{source}")
+        return {"ok": True, "ssid": ssid, "source": source}
+
     def _share_siblings(self, iface):
         """같은 공유기 다른 대역: 저장된 프로필의 암호화된 비밀번호를 옮겨 새 프로필 (확인 전). 반환 만든 SSID 목록."""
         from netdiag.experimental import added, creds
@@ -290,6 +353,7 @@ class WifiService:
             added.drop(rec["ssid"])
             src = a.get("source", "")
             rec["note"] = (f"'{src.split(':', 1)[1]}' 와 같은 비밀번호로는 연결되지 않았습니다" if src.startswith("sibling:")
+                           else "연결하지 못해 입력한 아이디·비밀번호를 지웠습니다. 확인하고 다시 입력하세요" if src == "login"
                            else "연결하지 못해 입력한 비밀번호를 지웠습니다. 비밀번호를 확인하고 다시 입력하세요")
             rec["password_removed"] = True
         for ssid in shared:
@@ -366,8 +430,14 @@ class SimWifiService:
         {"ssid": "Neighbor_WiFi", "prescore": 44.0, "connected": False, "eligible": False, "open": False,
          "auth": "rsna_psk", "profile": None, "reason": "저장된 비밀번호 없음",
          "best": {"rssi_dbm": -60, "band": "5", "channel": 44}},
+        {"ssid": "Shop_WiFi", "prescore": 35.0, "connected": False, "eligible": False, "open": False,
+         "auth": "rsna_psk", "profile": None, "reason": "저장된 비밀번호 없음",
+         "best": {"rssi_dbm": -66, "band": "2.4", "channel": 11}},
+        {"ssid": "School", "prescore": 33.0, "connected": False, "eligible": False, "open": False,
+         "auth": "wpa3_ent", "profile": None, "reason": "저장된 비밀번호 없음",
+         "best": {"rssi_dbm": -70, "band": "5", "channel": 100}},
     ]
-    SCORES = {"SIM_WiFi": 70.5, "SIM_WiFi_5G": 88.9, "SIM_Hotspot": 72.8, "Neighbor_WiFi": 80.0}
+    SCORES = {"SIM_WiFi": 70.5, "SIM_WiFi_5G": 88.9, "SIM_Hotspot": 72.8, "Neighbor_WiFi": 80.0, "Shop_WiFi": 60.0, "School": 55.0}
 
     def __init__(self, delay=0.3, external=None):
         self.delay, self.external, self.current, self.helper = delay, external, "SIM_WiFi", False
@@ -394,6 +464,11 @@ class SimWifiService:
     def helper_status(self, guid=None):
         return {"installed": self.helper, "current": self.helper, "allowed": self.helper and bool(guid)}
 
+    problems = ()                                # 시뮬레이션: 드라이버 없는 USB 장치
+
+    def driverless(self):
+        return list(self.problems)
+
     def helper_install(self, guid):
         time.sleep(self.delay)
         self.helper = True
@@ -410,7 +485,8 @@ class SimWifiService:
     def scan(self):
         time.sleep(self.delay)
         return {"iface": "Wi-Fi", "external": self.external, "current": {"ssid": self.current, "connected": True,
-                "band": "2.4GHz", "signal_pct": 90}, "rows": self._rows_now(), "time": time.time()}
+                "band": "2.4GHz", "signal_pct": 90}, "rows": self._rows_now(), "time": time.time(),
+                "saved_psk": sorted(self.SIM_PASSWORDS)}
 
     passwords = None                             # 시뮬레이션: 입력한 비밀번호가 맞는지 {ssid: 맞는 비밀번호}
 
@@ -424,6 +500,26 @@ class SimWifiService:
             raise RuntimeError(why)
         self.entered = dict(getattr(self, "entered", {}), **{ssid: password})
         return {"ok": True, "ssid": ssid}
+
+    logins = None                                # 시뮬레이션: 맞는 아이디·비밀번호 {ssid: (아이디, 비밀번호)}
+
+    def add_login(self, ssid, auth, username, password):
+        from netdiag.experimental import creds
+        time.sleep(self.delay)
+        why = creds.login_problem(username, password)
+        if why:
+            raise RuntimeError(why)
+        self.entered = dict(getattr(self, "entered", {}), **{ssid: (username, password)})
+        return {"ok": True, "ssid": ssid}
+
+    SIM_PASSWORDS = {"SIM_WiFi": "sim-home-pw", "SIM_WiFi_5G": "sim-home-pw", "SIM_Hotspot": "sim-phone-pw"}
+
+    def copy_password(self, ssid, auth, source):
+        time.sleep(self.delay)
+        if source not in self.SIM_PASSWORDS:
+            raise RuntimeError(f"‘{source}’ 의 비밀번호를 읽지 못했습니다.")
+        self.entered = dict(getattr(self, "entered", {}), **{ssid: self.SIM_PASSWORDS[source]})
+        return {"ok": True, "ssid": ssid, "source": source}
 
     def _rows_now(self):
         rows = self._rows()
@@ -440,11 +536,14 @@ class SimWifiService:
             if not r["eligible"]:
                 continue
             entered = getattr(self, "entered", {})
-            if r["ssid"] in entered and (self.passwords or {}).get(r["ssid"]) != entered[r["ssid"]]:
-                entered.pop(r["ssid"])
+            want = {**(self.passwords or {}), **(self.logins or {})}
+            if r["ssid"] in entered and want.get(r["ssid"]) != entered[r["ssid"]]:
+                was = entered.pop(r["ssid"])
                 results.append({"ssid": r["ssid"], "profile": r["ssid"], "was_connected": False, "connect_ok": False,
                                 "postscore": None, "password_removed": True,
-                                "note": "연결하지 못해 입력한 비밀번호를 지웠습니다. 비밀번호를 확인하고 다시 입력하세요"})
+                                "note": ("연결하지 못해 입력한 아이디·비밀번호를 지웠습니다. 확인하고 다시 입력하세요"
+                                         if isinstance(was, tuple) else
+                                         "연결하지 못해 입력한 비밀번호를 지웠습니다. 비밀번호를 확인하고 다시 입력하세요")})
                 continue
             time.sleep(self.delay)
             if progress:

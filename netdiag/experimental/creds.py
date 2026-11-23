@@ -6,7 +6,9 @@
    저장된 프로필의 **암호화된 비밀번호를 그대로** 옮겨 새 프로필을 만든다 (평문을 보지 않음).
 두 경우 모두 처음 만든 프로필은 '확인 전'으로 기억해 두고(added.py), 측정에서 붙으면 확인, 못 붙으면 지운다.
 
-아이디·비밀번호가 필요한 Wi-Fi(Enterprise)는 아직 안 함 (학교 Wi-Fi 는 WPA3-Enterprise 라 외장 어댑터가 지원도 안 함).
+3. 아이디·비밀번호 (학교·회사 Enterprise, 11-23): PEAP(MSCHAPv2) 프로필 + 사용자 정보(WlanSetProfileEapXmlUserData).
+   서버 인증서 확인은 켠 채 (끄면 가짜 Wi-Fi 가 아이디·비밀번호를 가로챌 수 있음) → 처음 연결 때 Windows 가 인증서를 물을 수 있다.
+   학교 Wi-Fi 는 WPA3-Enterprise 라 외장 어댑터가 지원하지 않아 내장으로만 쓸 수 있다.
 """
 import re
 from xml.sax.saxutils import escape
@@ -16,6 +18,9 @@ from netdiag.experimental.scan import router_key
 # WlanGetAvailableNetworkList 의 기본 인증 방식 (wlanapi.AUTH_ALGOS) → 프로필 XML (authentication, encryption)
 PSK_AUTH = {"rsna_psk": ("WPA2PSK", "AES"), "wpa3_sae": ("WPA3SAE", "AES"), "wpa_psk": ("WPAPSK", "TKIP")}
 ENTERPRISE_AUTH = {"rsna", "wpa", "wpa3", "wpa3_ent"}
+# 기본 인증 방식 → 프로필 (authentication, encryption). wpa3 = 192비트 모드, wpa3_ent = 보통 WPA3-Enterprise (학교)
+ENT_AUTH = {"rsna": ("WPA2", "AES"), "wpa": ("WPA", "TKIP"), "wpa3_ent": ("WPA3ENT", "AES"),
+            "wpa3": ("WPA3ENT192", "GCMP256")}
 NO_PASSWORD_AUTH = {"open", "owe"}
 
 
@@ -43,6 +48,74 @@ def password_problem(password):
     if any(ord(c) < 32 or ord(c) > 126 for c in password):
         return "Wi-Fi 비밀번호에는 영문·숫자·기호만 쓸 수 있습니다."
     return None
+
+
+def login_problem(username, password):
+    """아이디·비밀번호 형식 확인 (비어 있지만 않으면 됨. 맞는지는 연결해 봐야 앎)."""
+    if not (username or "").strip():
+        return "아이디를 입력하세요."
+    if not password:
+        return "비밀번호를 입력하세요."
+    return None
+
+
+def peap_profile_xml(ssid, auth):
+    """아이디·비밀번호 Wi-Fi(PEAP-MSCHAPv2) 프로필. 아이디·비밀번호는 여기 안 들어가고 따로(eap_user_xml) 넣는다.
+    서버 인증서 확인은 켜 둔다 (신뢰할 루트 인증서는 비워 둠 → 처음 연결 때 Windows 가 사용자에게 물음). 수동 연결."""
+    a, e = ENT_AUTH.get(auth, ENT_AUTH["rsna"])
+    s = escape(ssid)
+    return ('<?xml version="1.0"?>\n'
+            '<WLANProfile xmlns="http://www.microsoft.com/networking/WLAN/profile/v1">'
+            f'<name>{s}</name><SSIDConfig><SSID><name>{s}</name></SSID></SSIDConfig>'
+            '<connectionType>ESS</connectionType><connectionMode>manual</connectionMode>'
+            f'<MSM><security><authEncryption><authentication>{a}</authentication><encryption>{e}</encryption>'
+            '<useOneX>true</useOneX></authEncryption>'
+            '<OneX xmlns="http://www.microsoft.com/networking/OneX/v1"><authMode>user</authMode><EAPConfig>'
+            '<EapHostConfig xmlns="http://www.microsoft.com/provisioning/EapHostConfig"><EapMethod>'
+            '<Type xmlns="http://www.microsoft.com/provisioning/EapCommon">25</Type>'
+            '<VendorId xmlns="http://www.microsoft.com/provisioning/EapCommon">0</VendorId>'
+            '<VendorType xmlns="http://www.microsoft.com/provisioning/EapCommon">0</VendorType>'
+            '<AuthorId xmlns="http://www.microsoft.com/provisioning/EapCommon">0</AuthorId></EapMethod>'
+            '<Config xmlns="http://www.microsoft.com/provisioning/EapHostConfig">'
+            '<Eap xmlns="http://www.microsoft.com/provisioning/BaseEapConnectionPropertiesV1"><Type>25</Type>'
+            '<EapType xmlns="http://www.microsoft.com/provisioning/MsPeapConnectionPropertiesV1">'
+            '<ServerValidation><DisableUserPromptForServerValidation>false</DisableUserPromptForServerValidation>'
+            '<ServerNames></ServerNames></ServerValidation><FastReconnect>true</FastReconnect>'
+            '<InnerEapOptional>false</InnerEapOptional>'
+            '<Eap xmlns="http://www.microsoft.com/provisioning/BaseEapConnectionPropertiesV1"><Type>26</Type>'
+            '<EapType xmlns="http://www.microsoft.com/provisioning/MsChapV2ConnectionPropertiesV1">'
+            '<UseWinLogonCredentials>false</UseWinLogonCredentials></EapType></Eap>'
+            '<EnableQuarantineChecks>false</EnableQuarantineChecks><RequireCryptoBinding>false</RequireCryptoBinding>'
+            '<PeapExtensions><PerformServerValidation xmlns="http://www.microsoft.com/provisioning/'
+            'MsPeapConnectionPropertiesV2">true</PerformServerValidation><AcceptServerName xmlns="http://'
+            'www.microsoft.com/provisioning/MsPeapConnectionPropertiesV2">false</AcceptServerName></PeapExtensions>'
+            '</EapType></Eap></Config></EapHostConfig></EAPConfig></OneX></security></MSM></WLANProfile>')
+
+
+def eap_user_xml(username, password):
+    """PEAP-MSCHAPv2 사용자 정보 (WlanSetProfileEapXmlUserData 로 넘김, Windows 가 암호화해 보관). 'DOMAIN\\id' 면 도메인을 나눔."""
+    user = username.strip()
+    domain = ""
+    if "\\" in user:
+        domain, user = user.split("\\", 1)
+    u, p, d = escape(user), escape(password), escape(domain)
+    return ('<?xml version="1.0"?>'
+            '<EapHostUserCredentials xmlns="http://www.microsoft.com/provisioning/EapHostUserCredentials" '
+            'xmlns:eapCommon="http://www.microsoft.com/provisioning/EapCommon" '
+            'xmlns:baseEap="http://www.microsoft.com/provisioning/BaseEapMethodUserCredentials">'
+            '<EapMethod><eapCommon:Type>25</eapCommon:Type><eapCommon:AuthorId>0</eapCommon:AuthorId></EapMethod>'
+            '<Credentials xmlns:eapUser="http://www.microsoft.com/provisioning/EapUserPropertiesV1" '
+            'xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" '
+            'xmlns:baseEap="http://www.microsoft.com/provisioning/BaseEapUserPropertiesV1" '
+            'xmlns:MsPeap="http://www.microsoft.com/provisioning/MsPeapUserPropertiesV1" '
+            'xmlns:MsChapV2="http://www.microsoft.com/provisioning/MsChapV2UserPropertiesV1">'
+            '<baseEap:Eap><baseEap:Type>25</baseEap:Type><MsPeap:EapType>'
+            f'<MsPeap:RoutingIdentity>{u}</MsPeap:RoutingIdentity>'
+            '<baseEap:Eap><baseEap:Type>26</baseEap:Type><MsChapV2:EapType>'
+            f'<MsChapV2:Username>{u}</MsChapV2:Username><MsChapV2:Password>{p}</MsChapV2:Password>'
+            f'<MsChapV2:LogonDomain>{d}</MsChapV2:LogonDomain>'
+            '</MsChapV2:EapType></baseEap:Eap></MsPeap:EapType></baseEap:Eap></Credentials>'
+            '</EapHostUserCredentials>')
 
 
 def psk_profile_xml(ssid, auth, password):
@@ -101,8 +174,14 @@ def siblings(rows):
     return out
 
 
-def retarget_profile_xml(xml, ssid):
+def has_shared_key(xml):
+    """비밀번호 하나로 붙는(개인용) 프로필인지 (Enterprise·열린 Wi-Fi 는 False)."""
+    return bool(xml) and "<sharedKey>" in xml and not re.search(r"<useOneX>\s*true\s*</useOneX>", xml, re.I)
+
+
+def retarget_profile_xml(xml, ssid, auth=None):
     """저장된 프로필 XML(내보낸 것, 비밀번호는 암호화된 채)을 다른 SSID 용으로. 이름·SSID 를 바꾸고 수동 연결로.
+    auth(대상 Wi-Fi 의 인증 방식, 'wpa3_sae' 등)를 주면 인증·암호화 방식도 대상에 맞춤 (다른 Wi-Fi 의 비밀번호를 쓸 때).
     Enterprise(useOneX)면 None (로그인 정보는 프로필 밖에 있어서 못 옮김)."""
     if re.search(r"<useOneX>\s*true\s*</useOneX>", xml, re.I) or "<sharedKey>" not in xml:
         return None
@@ -113,6 +192,14 @@ def retarget_profile_xml(xml, ssid):
         out = re.sub(r"<connectionMode>\s*\w+\s*</connectionMode>", "<connectionMode>manual</connectionMode>", out)
     else:
         out = out.replace("</SSIDConfig>", "</SSIDConfig><connectionMode>manual</connectionMode>", 1)
+    if auth in PSK_AUTH:
+        a, e = PSK_AUTH[auth]
+        out = re.sub(r"<authentication>\s*\w+\s*</authentication>", f"<authentication>{a}</authentication>", out)
+        out = re.sub(r"<encryption>\s*\w+\s*</encryption>", f"<encryption>{e}</encryption>", out)
+        out = re.sub(r"<transitionMode[^>]*>.*?</transitionMode>", "", out, flags=re.S)
+        if a == "WPA3SAE":
+            out = out.replace("</authEncryption>", '<transitionMode xmlns="http://www.microsoft.com/networking/WLAN/'
+                                                   'profile/v4">true</transitionMode></authEncryption>', 1)
     return out
 
 

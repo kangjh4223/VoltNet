@@ -419,6 +419,14 @@ def problem_net_devices():
     return [x.strip() for x in out.splitlines() if x.strip()]
 
 
+def driverless_usb():
+    """드라이버가 없는 USB 장치 [{name, vendor, vid_pid}] (devices.parse_devices). 못 읽으면 []."""
+    from netdiag.experimental.devices import parse_devices
+    script = ("Get-PnpDevice -PresentOnly -ErrorAction SilentlyContinue | Where-Object { $_.InstanceId -like 'USB\\VID*' "
+              "-and $_.Status -ne 'OK' } | ForEach-Object { \"$($_.Status)|$($_.Class)|$($_.FriendlyName)|$($_.InstanceId)\" }")
+    return parse_devices(run(["powershell", "-NoProfile", "-NonInteractive", "-Command", script], timeout=20).splitlines())
+
+
 def ip_config(alias):
     """(ipv4, gateway, dns_server) — 그 인터페이스 것만 (기본 경로와 무관)."""
     script = (f"$c = Get-NetIPConfiguration -InterfaceAlias '{alias}' -ErrorAction SilentlyContinue; "
@@ -487,6 +495,12 @@ def set_profile_xml(alias, xml):
     """프로필 XML 을 alias 에 등록 (파일 없이, 이 사용자에게만). 반환 (성공, 실패 이유)."""
     from netdiag.experimental import wlanapi
     return _on_iface(alias, lambda w, g: wlanapi.set_profile(w, g, xml))
+
+
+def set_login(alias, name, user_xml):
+    """Enterprise 프로필에 아이디·비밀번호 넣기 (WLAN API). 반환 (성공, 실패 이유)."""
+    from netdiag.experimental import wlanapi
+    return _on_iface(alias, lambda w, g: wlanapi.set_eap_user_data(w, g, name, user_xml))
 
 
 def profile_xml(alias, name):

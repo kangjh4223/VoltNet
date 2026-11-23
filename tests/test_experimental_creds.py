@@ -81,3 +81,23 @@ def test_settle_added(monkeypatch, tmp_path):
     assert [x["ssid"] for x in added.load()] == ["hw"]
     assert results[1]["password_removed"] and "다시 입력" in results[1]["note"]
     assert "'home' 와 같은 비밀번호로는" in results[2]["note"]
+
+
+def test_retarget_to_other_auth():
+    src = creds.psk_profile_xml("Home", "rsna_psk", "12345678").replace("<protected>false", "<protected>true")
+    w = creds.retarget_profile_xml(src, "Cafe", "wpa3_sae")
+    assert "<name>Cafe</name>" in w and "WPA3SAE" in w and w.count("transitionMode") == 2
+    back = creds.retarget_profile_xml(w, "Old", "rsna_psk")
+    assert "WPA2PSK" in back and "transitionMode" not in back
+    assert creds.has_shared_key(src) and not creds.has_shared_key(src.replace("<useOneX>false", "<useOneX>true"))
+
+
+def test_login_xml():
+    p = creds.peap_profile_xml("School <A>", "wpa3_ent")
+    assert "<name>School &lt;A&gt;</name>" in p and "<authentication>WPA3ENT</authentication>" in p
+    assert "<useOneX>true</useOneX>" in p and ">true</PerformServerValidation>" in p      # 서버 확인은 켬
+    assert "WPA2</authentication>" in creds.peap_profile_xml("x", "rsna")
+    u = creds.eap_user_xml("DOM" + chr(92) + "kim", "p<w>")
+    assert "<MsChapV2:Username>kim</MsChapV2:Username>" in u and "<MsChapV2:LogonDomain>DOM<" in u
+    assert "<MsChapV2:Password>p&lt;w&gt;</MsChapV2:Password>" in u
+    assert creds.login_problem("", "x") and creds.login_problem("id", "") and creds.login_problem("id", "x") is None

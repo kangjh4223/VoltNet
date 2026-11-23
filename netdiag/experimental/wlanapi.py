@@ -273,6 +273,15 @@ def set_profile(wlan, guid, xml, overwrite=True):
     return False, reason_text(wlan, reason.value) if reason.value else f"코드 {rc}"
 
 
+def set_eap_user_data(wlan, guid, name, xml):
+    """Enterprise 프로필에 아이디·비밀번호 (이 사용자 것). 반환 (성공, 실패 이유)."""
+    rc = wlan.dll.WlanSetProfileEapXmlUserData(wlan.handle, ctypes.byref(guid), ctypes.c_wchar_p(name), 0,
+                                               ctypes.c_wchar_p(xml), None)
+    if rc == ERROR_SUCCESS:
+        return True, ""
+    return False, f"코드 {rc}"
+
+
 def get_profile(wlan, guid, name):
     """저장된 프로필 XML. 비밀번호는 암호화된 채(protected=true)로 온다 (평문 키 플래그를 안 줌)."""
     xml = ctypes.c_wchar_p()

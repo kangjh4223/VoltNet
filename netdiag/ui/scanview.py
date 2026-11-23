@@ -24,7 +24,7 @@ def _status(row, rec, measured, share_from=None):
         if not row.get("eligible") and not row.get("connected"):
             if row.get("reason") == "저장된 비밀번호 없음":
                 if password_kind(row.get("auth")) == "enterprise":
-                    return "로그인 Wi-Fi · 입력 미지원", "muted"
+                    return "아이디·비밀번호 필요", "muted"
                 return "비밀번호 필요", "muted"
             return row.get("reason") or "연결 불가", "muted"
         return ("측정 안 함", "muted") if measured else ("지금 연결" if row.get("connected") else "후보", "plain")
@@ -33,7 +33,9 @@ def _status(row, rec, measured, share_from=None):
     if rec.get("excluded"):
         return f"제외: {rec['excluded']}", "muted"
     if rec.get("password_removed"):
-        return ("다른 대역 비밀번호로 연결 안 됨" if "같은 비밀번호로는" in str(rec.get("note"))
+        note = str(rec.get("note"))
+        return ("다른 대역 비밀번호로 연결 안 됨" if "같은 비밀번호로는" in note
+                else "연결 안 됨 · 입력한 아이디·비밀번호를 지웠습니다" if "아이디" in note
                 else "연결 안 됨 · 입력한 비밀번호를 지웠습니다"), "warn"
     if rec.get("connect_ok") is False:
         return short_fail(rec.get("note")), "warn"
@@ -75,6 +77,8 @@ def table(scan, measured=None, share=False):
                     "pick": bool(pick and pick.get("ssid") == r["ssid"]), "rec": rec,
                     "usable": bool(r.get("connected") or r.get("eligible") or r["ssid"] in sib),
                     "enter": not r.get("profile") and not r.get("connected") and password_kind(r.get("auth")) == "psk",
+                    "login": not r.get("profile") and not r.get("connected")
+                    and password_kind(r.get("auth")) == "enterprise",
                     "auth": r.get("auth"), "_sort": sort})
     out.sort(key=lambda x: (not x["current"], not x["usable"], -x["_sort"]))
     for x in out:
