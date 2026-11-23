@@ -461,6 +461,8 @@ class MainWindow(QMainWindow):
             return
         if self.engine.dual_running() or self.engine.wifi_busy or _t.time() - self._auto_last < self.AUTO_SEARCH_COOLDOWN_SEC:
             return
+        if self.engine.experiment_running():     # 다른 창에서 실험 중이면 진단을 멈추거나 Wi-Fi 를 바꾸지 않음 (11-23)
+            return
         self._auto_last = _t.time()
         from netdiag.ui import text as T
         msg = f"{T.verdict_name(r.verdict)} · 주변 Wi-Fi 를 측정합니다."

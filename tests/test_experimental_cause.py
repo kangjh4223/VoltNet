@@ -1,5 +1,6 @@
 """진단 판정에 따라 갈아탈 후보 고르기 (실험, cause.py). 실제 네트워크 X."""
 import sqlite3
+import time
 import types
 
 import pytest
@@ -226,3 +227,41 @@ def test_main_conflict_switches_probe_target(capsys):
     assert cfg["probe"]["ext_host"] == "8.8.8.8"                                                 # 진단이 꺼져 있으면 그대로
     args.probe_iface = None
     assert xcli.main_conflict(args, cfg, act={"kind": "diagnosis", "live": True, "ext_target": "8.8.8.8"})
+
+
+def test_live_experiment(tmp_path):
+    """실험 세션 보호 (11-23): 메모가 '실험: …'/'N차(config-…)' 이고 진행 중(최근 ping)인 진단 세션만."""
+    now = time.time()
+    assert cause.is_experiment_note("실험: own_download / 4차(config-v4) @ abc")
+    assert cause.is_experiment_note("4차(config-v4) @ abc") and not cause.is_experiment_note("비정상 종료")
+    assert not cause.is_experiment_note(None)
+    p = _main_db(tmp_path, "diagnosis", "running", now - 300, now - 2)
+    assert cause.live_experiment(p, now) is None                                  # 메모 없음 = 보통 진단
+    con = sqlite3.connect(p)
+    con.execute("UPDATE sessions SET note = '실험: home_congestion / 4차(config-v4) @ abc' WHERE id = 1")
+    con.execute("INSERT INTO sessions (id, kind, config_json, started_at, status) VALUES (2, 'diagnosis', '{}', ?, "
+                "'running')", (int((now - 10) * 1000),))                            # 화면에서 나중에 켠 보통 진단
+    con.commit()
+    con.close()
+    assert cause.live_experiment(p, now) == 1                                     # 가장 최근 세션이 아니어도 찾음
+    assert cause.live_experiment(p, now + 600) is None                            # 비정상 종료로 남은 것은 빠짐
+    assert cause.live_experiment(str(tmp_path / "none.db"), now) is None
+
+
+def test_main_conflict_refuses_during_experiment(monkeypatch):
+    args = types.SimpleNamespace(probe_iface="Wi-Fi 2", db=None)
+    monkeypatch.setattr(cause, "live_experiment", lambda db, now=None, fresh_sec=30: 7)
+    assert xcli.main_conflict(args, {"probe": {"ext_host": "8.8.8.8"}}, act=None) == cause.EXPERIMENT_BUSY
+    monkeypatch.setattr(cause, "live_experiment", lambda db, now=None, fresh_sec=30: None)
+    assert xcli.main_conflict(args, {"probe": {"ext_host": "8.8.8.8"}}, act={"live": False}) is None
+
+
+def test_heartbeat(tmp_path):
+    from netdiag.experimental import heartbeat
+    p = str(tmp_path / "hb.json")
+    assert not heartbeat.fresh(p)
+    heartbeat._last["t"] = 0
+    heartbeat.beat(p, now=1000.0)
+    assert heartbeat.fresh(p, now=1010.0) and not heartbeat.fresh(p, now=1100.0)
+    heartbeat.beat(p, now=1002.0)                                                 # 5초 안에는 다시 안 씀
+    assert heartbeat.fresh(p, now=1029.0) and not heartbeat.fresh(p, now=1031.0)

@@ -450,6 +450,18 @@ python -m netdiag wifi-dual --probe-iface "Wi-Fi 2" [--backup 프로필] [--minu
         `wifi_adapter` 이벤트 `problems` 로. 설정 연결 상태 줄(주황) '인식되지 않음 · 드라이버가 없는 USB 장치가 꽂혀 있습니다:
         UB91 (Qualcomm Atheros). Wi-Fi 어댑터라면 제조사 드라이버를 설치하세요.' + 새 장치면 알림 한 번(창을 안 보면 Windows 알림),
         뽑으면 잊음 (`devices.py`: 제조사 번호 → 이름 표). 한계: 드라이버 설치용 가상 CD 로 먼저 잡히는 어댑터(상태 정상)는 못 찾음
+      - **실험 세션 보호** (11-23): 콘솔 `experiment`(4차)는 실험 기능을 확인하지 않았고, 화면의 예비 연결은 같은 DB 의 진단 판정을
+        읽어서 화면을 켜 둔 채 실험하면 실험 세션의 판정(예: 회선 문제)을 보고 **실험 도중 Wi-Fi 를 바꿀 수 있었음**.
+        - `cause.live_experiment(db)`: 'running' 진단 세션 중 메모가 실험 표시(`is_experiment_note`: '실험: …' — experiment 가 시작하자마자
+          남김 — 또는 'N차(config-…)')이고 최근 30초 안에 ping 이 있는 것. 가장 최근 세션만 보지 않음 (실험 중 화면에서 진단을 따로 켜도)
+        - 예비 연결 루프: 실험 중이면 기준점 측정 때처럼 'hold' — 예비 사용 중이면 원래 네트워크로 되돌리고, 미리 붙여 둔 예비(Ready)도
+          떼어 외장을 쉬게. 끝나면 '실험이 끝나서 다시 지켜봐요'(예비는 다시 찾기 주기에 맞춰 다시 붙음)
+        - `main_conflict`(빠른 측정·갈아타기·예비 연결 시작): 실험 중이면 거절 (`cause.EXPERIMENT_BUSY`). 화면 Engine 은 다른 창의 실험을
+          모르므로 Engine 이 넘긴 상태와 별도로 DB 를 봄. 화면의 자동 탐색은 `Engine.experiment_running()` 이면 아무것도 안 함
+          (진단을 멈추지도 않음)
+        - 반대 방향: 예비 연결 루프가 5초마다 `heartbeat.py`(%LOCALAPPDATA%\netdiag\experimental_dual.json)에 시각을 적고,
+          `experiment` 는 시작할 때 30초 안이면 경고 + 세션 메모 '예비 연결 켜져 있었음(실험 중 대기)' (실험 기록 기능, 동결 규칙상 허용).
+          판정·측정·정답 평가(동결 대상)는 그대로 (`git diff config-v4` 비어 있음)
     - **학교·회사 로그인 Wi-Fi(Enterprise)를 외장으로 재기**: 지금은 이유를 알려 주고 건너뜀
       (`probe.profile_copy_problem`/`add_profile_problem`). 사용자 선호: **내장 저장소의 로그인 정보를 외장 프로필로
       직접 옮기기** (레지스트리의 사용자별 EAP 데이터, 공개 안 된 구조라 업데이트에 깨질 수 있음). 대안:

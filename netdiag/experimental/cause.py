@@ -139,6 +139,45 @@ def main_activity(db_path, now=None, fresh_sec=30):
         con.close()
 
 
+def is_experiment_note(note):
+    """세션 메모가 실험 세션 표시인지 (순수 함수). experiment 명령은 시작하자마자 '실험: <계획 이름>' 을 남기고,
+    동결 실험이면 'N차(config-vX)' 도 남긴다 (cli.cmd_experiment, tools/experiment.phase_note)."""
+    import re
+    n = note or ""
+    return "실험:" in n or bool(re.search(r"[1-9]차\(config-", n))
+
+
+def live_experiment(db_path, now=None, fresh_sec=30):
+    """메인 기능 DB 에 지금 진행 중인 실험 세션이 있으면 그 세션 id, 없으면 None (읽기 전용, 2026-11-23).
+    가장 최근 세션만 보지 않는다: 실험 중에 화면에서 진단을 따로 켜도 실험이 진행 중인 것은 그대로라서.
+    'running' 이고 마지막 ping(없으면 시작 시각)이 fresh_sec 안인 것만 (비정상 종료로 남은 세션은 빠짐)."""
+    now = time.time() if now is None else now
+    if not db_path or not os.path.exists(db_path):
+        return None
+    try:
+        con = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True, timeout=2)
+    except sqlite3.Error:
+        return None
+    try:
+        rows = con.execute("SELECT id, note, started_at FROM sessions WHERE kind = 'diagnosis' AND status = 'running' "
+                           "ORDER BY started_at DESC").fetchall()
+        for sid, note, started in rows:
+            if not is_experiment_note(note):
+                continue
+            last = con.execute("SELECT MAX(ts) FROM ping_results WHERE session_id = ?", (sid,)).fetchone()[0]
+            if now - (last or started) / 1000.0 <= fresh_sec:
+                return sid
+        return None
+    except sqlite3.Error:
+        return None
+    finally:
+        con.close()
+
+
+EXPERIMENT_BUSY = ("메인 기능이 실험을 진행하는 중입니다. 실험이 끝난 뒤에 실행하세요 "
+                   "(실험 도중 Wi-Fi·연결이 바뀌면 실험 결과를 쓸 수 없습니다)")
+
+
 def busy_reason(act, uses_internal):
     """메인 기능과 겹쳐서 지금 실험 측정을 하면 안 되는 이유 (순수 함수, 2026-11-22). 없으면 None.
     - 기준점 측정 중: 무엇이든 안 함 (우선순위·연결이 바뀌거나 ping 이 겹치면 기준점에 다른 값이 섞임, 설계 결정 4 취지)
