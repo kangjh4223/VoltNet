@@ -4,7 +4,7 @@ import time
 from PySide6.QtCore import Qt, QTimer, Signal
 from PySide6.QtWidgets import QBoxLayout, QComboBox, QFrame, QHBoxLayout, QScrollArea, QVBoxLayout, QWidget
 
-from netdiag.analysis.rules import NORMAL, OWN_TRAFFIC, WARMUP
+from netdiag.analysis.rules import NORMAL, WARMUP
 from netdiag.config import measured_label
 from netdiag.explain.fallback import fallback_text
 from netdiag.models import PingResult
@@ -27,7 +27,6 @@ class DiagnosisScreen(QWidget):
     recheckRequested = Signal(object)          # 조치 전 판정 요약
     baselineChangeRequested = Signal(str)
     simScenario = Signal(str)
-    oneClickRequested = Signal()
 
     def __init__(self, cfg, sim_scenarios=None, settings=None):
         super().__init__()
@@ -81,8 +80,6 @@ class DiagnosisScreen(QWidget):
         brow.setSpacing(0)
         self.explain = ExplanationPanel()
         self.explain.recheck.connect(lambda: self.recheckRequested.emit(VM.snapshot(self.result)))
-        self.explain.oneClick.connect(self.oneClickRequested)
-        self.one_click = False                   # 설정 '원클릭 갈아타기' (메인 창이 켬)
         self.timeline = Timeline()
         for w in (self.explain, self.timeline):
             w.setObjectName("plainpanel")        # 카드 테두리 없이 흰 면
@@ -232,8 +229,6 @@ class DiagnosisScreen(QWidget):
         self.banner.set_banner(b, segs)
         warm = r is None or r.verdict == WARMUP
         self.explain.set_recheck_visible(not warm and r.verdict != NORMAL)     # 고칠 게 있을 때만
-        # 원클릭 갈아타기: 문제 판정 중 갈아타면 나아질 수 있는 것만 (내 트래픽 포화는 어디로 가도 비슷)
-        self.explain.btn_one.setVisible(self.one_click and not warm and r.verdict not in (NORMAL, OWN_TRAFFIC))
         base = info.get("baseline_stats") or {}
         for m, _ in GRAPHS:
             value, unit, badge, sub = VM.graph_header(m, r.stats if r else {}, r.status if r else {}, base, self.window_sec)

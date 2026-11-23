@@ -56,8 +56,8 @@ class MainWindow(QMainWindow):
         self.scan = ScanScreen() if getattr(self.engine, "wifi", None) is not None else None
         self.prefs = Prefs(settings)                 # 설정 탭 값 (11-22). settings=None(테스트·캡처)이면 메모리에만
         self.settings_scr = SettingsScreen(self.prefs, wifi=self.scan is not None)
-        self.diag.one_click = bool(self.scan) and self.prefs.get("switch/one_click")
-        self._auto_once = False                      # 이번 측정 뒤엔 확인 없이 갈아타기 (원클릭)
+        self._auto_last = 0.0                        # 문제 발견 시 자동 탐색: 마지막으로 시작한 시각 (연달아 돌지 않게)
+        self._auto_resume = False                    # 자동 탐색 때문에 멈춘 진단을 측정 뒤 다시 시작
         self._pending_switch = None
         self.screens = [w for w in (self.first, self.home, self.base_run, self.diag, self.idle, self.scan,
                                     self.settings_scr) if w]
@@ -112,7 +112,6 @@ class MainWindow(QMainWindow):
         self.diag.recheckRequested.connect(self._recheck)
         self.diag.baselineChangeRequested.connect(self._change_baseline)
         self.diag.simScenario.connect(self.ctl.set_sim_scenario)
-        self.diag.oneClickRequested.connect(self._one_click)
         if self.scan and self.prefs.get("switch/dual"):     # 지난번에 켜 둔 예비 자동 전환
             from PySide6.QtCore import QTimer
             QTimer.singleShot(1500, lambda: self._dual(True))
@@ -309,6 +308,8 @@ class MainWindow(QMainWindow):
         elif t == "network_change" and self.engine.state == DIAGNOSIS and d.get("new"):
             self._set_subtitle(f"Wi-Fi · {d['new']}")       # 진단 중 Wi-Fi 가 바뀌면 머리글도 (판정은 다시 시작)
         elif t in ("window", "verdict_change", "explanation"):
+            if t == "verdict_change":
+                self._maybe_auto_search(d["result"])
             self.diag.on_event(ev)
         elif t.startswith("dual_") and self.scan:
             self._on_dual(t, d)
@@ -334,9 +335,6 @@ class MainWindow(QMainWindow):
             self.toast.show_text("다시 시작하면 적용됩니다.")
         elif key == "switch/dual":
             self._dual(bool(value))
-        elif key == "switch/one_click":
-            self.diag.one_click = bool(value) and self.scan is not None
-            self.diag._render(self.diag.result)
 
     def _dual(self, on):
         """예비 자동 전환 켜기/끄기 (설정 스위치, 시작할 때 저장값)."""
@@ -352,14 +350,28 @@ class MainWindow(QMainWindow):
             self.engine.stop_dual()
             self.settings_scr.set_dual_status("끄는 중… (전환돼 있으면 원래 Wi-Fi 로 되돌립니다)")
 
+    def _dual_follow_adapter(self, adapter, error=None):
+        """외장 어댑터를 뽑으면 예비 자동 전환을 멈추고, 다시 꽂으면 (설정이 켜져 있으면) 다시 켬 (11-23 자동 인식)."""
+        if error or not self.prefs.get("switch/dual"):
+            return
+        if adapter is None and self.engine.dual_running():
+            self._dual_unplugged = True
+            self.engine.stop_dual()
+            self.settings_scr.set_dual_status("외장 어댑터가 빠져 멈췄습니다. 다시 꽂으면 켜집니다.", "warn")
+        elif adapter is not None and not self.engine.dual_running() and getattr(self, "_dual_unplugged", False):
+            self._dual_unplugged = False
+            self._dual(True)
+
     def _on_dual(self, t, d):
         s = self.settings_scr
         if t == "dual_state":
             if d.get("running"):
                 s.set_dual_status("켜짐 · 준비 중")
+            elif getattr(self, "_dual_unplugged", False):
+                s.set_dual_status("외장 어댑터가 빠져 멈췄습니다. 다시 꽂으면 켜집니다.", "warn")
             elif d.get("error"):
                 s.set_dual_status(f"멈춤 · {d['error']}", "warn")
-                self.toast.show_text(f"예비 자동 전환을 멈췄습니다: {d['error']}", "warn")
+                self.toast.show_text(f"예비 연결을 멈췄습니다: {d['error']}", "warn")
             else:
                 s.set_dual_status("")
             return
@@ -393,23 +405,34 @@ class MainWindow(QMainWindow):
             return
         if self.engine.request_wifi_helper(action, guid):
             self.settings_scr.set_helper_busy(True)
-            self.toast.show_text("관리자 권한 확인 창에서 '예'를 누르십시오.")
+            self.toast.show_text("관리자 권한 확인 창에서 '예'를 누르세요.")
 
     # ------------------------------------------------------------------ 탐색 (실험 기능)
     def _wifi_scan(self):
         if self.engine.request_wifi_scan():
             self.scan.set_busy("scan")
 
-    def _one_click(self):
-        """원클릭 갈아타기 (설정에서 켰을 때 진단 화면 버튼): 측정 → 더 나은 곳이 있으면 확인 없이 갈아타기.
-        외장이 없으면 진단을 멈춘 뒤 지금 어댑터로 잰다 (진단 중에는 지금 Wi-Fi 를 끊을 수 없음)."""
+    AUTO_SEARCH_COOLDOWN_SEC = 300               # 자동 탐색을 한 번 한 뒤 이만큼은 다시 안 함 (문제가 이어져도 측정을 반복하지 않게)
+
+    def _maybe_auto_search(self, r):
+        """문제 발견 시 자동 탐색 (설정, 11-23 사용자 결정. 원클릭 버튼 대신): 확정 판정이 문제로 바뀌면 바로 빠른 측정.
+        '측정 후 자동 전환'도 켜져 있으면 더 나은 곳으로 확인 없이 전환. 바꿔도 소용없는 판정(정상·내 트래픽 포화)은 빼고,
+        예비 연결이 켜져 있으면 그쪽이 맡음. 외장이 없으면 진단을 멈추고 지금 어댑터로 잰 뒤 진단을 다시 시작."""
+        import time as _t
+        from netdiag.analysis.rules import NORMAL, OWN_TRAFFIC, WARMUP
         from netdiag.engine import DIAGNOSIS as _D
-        if not self.scan:
+        if not self.scan or not self.prefs.get("switch/auto_search") or r.verdict in (NORMAL, OWN_TRAFFIC, WARMUP):
             return
-        self._auto_once = True
-        self._show(self.scan)
+        if self.engine.dual_running() or self.engine.wifi_busy or _t.time() - self._auto_last < self.AUTO_SEARCH_COOLDOWN_SEC:
+            return
+        self._auto_last = _t.time()
+        from netdiag.ui import text as T
+        msg = f"{T.verdict_name(r.verdict)} · 주변 Wi-Fi 를 측정합니다."
+        self.toast.show_text(msg)
+        if self.tray and not self.isVisible():
+            self.tray.notify("문제 발견", msg)
         if self.engine.wifi_external() is None and self.engine.state == _D:
-            self.toast.show_text("진단을 멈추고 측정합니다.")
+            self._auto_resume = True
             self.ctl.stop(then=lambda: self._wifi_measure(confirm=False))
             return
         self._wifi_measure(confirm=False)
@@ -422,7 +445,7 @@ class MainWindow(QMainWindow):
         ext = self.engine.wifi_external()            # 누를 때 확인 (스캔 뒤 외장을 뽑거나 꽂았을 수 있음)
         if not ext:
             if self.engine.state == _D:
-                self.toast.show_text("진단 중에는 외장 어댑터 없이 측정할 수 없습니다. 진단을 멈춘 뒤 측정하십시오.", "warn")
+                self.toast.show_text("진단 중에는 외장 어댑터 없이 측정할 수 없습니다. 진단을 멈춘 뒤 측정하세요.", "warn")
                 return
             if confirm and not self._ask("빠른 측정", "후보 Wi-Fi 에 잠깐씩 연결해 잽니다. 측정하는 동안 인터넷이 잠깐씩 끊깁니다.\n"
                              "측정하시겠습니까?", yes="측정"):
@@ -454,11 +477,9 @@ class MainWindow(QMainWindow):
                 self.scan.show_error(d["error"])
             else:
                 self.scan.set_measured(d["data"])
-                auto = self._auto_once or self.prefs.get("switch/auto_after_measure")
                 dec = d["data"].get("decision") or {}
-                if auto and dec.get("switch") and dec.get("best"):
+                if self.prefs.get("switch/auto_after_measure") and dec.get("switch") and dec.get("best"):
                     self._pending_switch = dec["best"]      # 측정 작업이 끝나면(wifi_idle) 바로 갈아타기
-            self._auto_once = False
         elif t == "wifi_switched":
             data = d.get("data") or {}
             if d.get("error") or not data.get("ok"):
@@ -470,6 +491,7 @@ class MainWindow(QMainWindow):
                 self.ctl.request_network_info()
         elif t == "wifi_adapter":
             self.settings_scr.set_adapter(d.get("adapter"), d.get("helper"), error=d.get("error"))
+            self._dual_follow_adapter(d.get("adapter"), d.get("error"))
         elif t == "wifi_helper":
             data = d.get("data") or {}
             ok = not d.get("error") and data.get("ok")
@@ -482,6 +504,9 @@ class MainWindow(QMainWindow):
             if best and self.engine.request_wifi_switch(best):
                 self.scan.set_busy("switch")
                 return
+            if self._auto_resume and d.get("kind") in ("measure", "switch"):   # 자동 탐색 때문에 멈춘 진단 다시 시작
+                self._auto_resume = False
+                self.ctl.start_diagnosis(None)
             if self._rescan:
                 self._rescan = False
                 self._wifi_scan()
@@ -645,7 +670,7 @@ class MainWindow(QMainWindow):
             event.ignore()
             return
         if self.engine.dual_running():           # 예비 자동 전환: 전환돼 있으면 되돌리고 우선순위를 원래대로 한 뒤 끝냄
-            self.toast.show_text("예비 자동 전환을 끄는 중…")
+            self.toast.show_text("예비 연결을 끄는 중…")
             QApplication.processEvents()
             self.engine.stop_dual(wait=20)
         event.accept()

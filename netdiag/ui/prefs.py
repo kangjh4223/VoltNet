@@ -4,9 +4,9 @@
 DEFAULTS = {
     "ui/theme": "light",            # 밝게 / 어둡게 (다시 시작하면 적용, theme.py 가 시작할 때 읽음)
     "run/background": True,         # 창을 닫아도 알림 영역에서 측정 계속 (끄면 닫기 = 측정 끝)
-    "switch/auto_after_measure": False,   # 탐색: 빠른 측정 뒤 확실히 나은 곳이 있으면 확인 없이 갈아타기
-    "switch/one_click": False,      # 진단 화면: [더 나은 Wi-Fi 로 갈아타기] 한 번에 측정 → 갈아타기
-    "switch/dual": False,           # 예비 자동 전환 (외장 어댑터가 인식될 때만)
+    "switch/auto_search": False,    # 문제 발견 시 자동 탐색: 진단이 문제를 확정하면 바로 빠른 측정 (11-23, 원클릭 버튼 대신)
+    "switch/auto_after_measure": False,   # 측정 후 자동 전환: 빠른 측정 뒤 확실히 나은 곳이 있으면 확인 없이 갈아타기
+    "switch/dual": False,           # 예비 연결 (예전 이름 '예비 자동 전환', 외장 어댑터가 인식될 때만)
 }
 
 

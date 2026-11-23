@@ -344,14 +344,14 @@ class Engine:
 
     def request_wifi_measure(self, use_external=True):
         if self.dual_running():                    # 외장 어댑터를 예비 자동 전환이 쓰는 중
-            self._emit("wifi_measured", data=None, error="예비 자동 전환이 켜져 있어 측정할 수 없습니다. 설정에서 끈 뒤 측정하십시오.")
+            self._emit("wifi_measured", data=None, error="예비 연결이 켜져 있어 측정할 수 없습니다. 설정에서 끈 뒤 측정하세요.")
             return False
         act, verdict = self.main_activity(), self.current_verdict if self.state == DIAGNOSIS else None
         return self._wifi_job("measure", lambda p: self.wifi.measure(verdict, act, use_external, p), "wifi_measured")
 
     def request_wifi_switch(self, best):
         if self.dual_running():
-            self._emit("wifi_switched", data=None, error="예비 자동 전환이 켜져 있어 갈아탈 수 없습니다. 설정에서 끈 뒤 하십시오.")
+            self._emit("wifi_switched", data=None, error="예비 연결이 켜져 있어 전환할 수 없습니다. 설정에서 끈 뒤 하세요.")
             return False
         act = self.main_activity()
         return self._wifi_job("switch", lambda p: self.wifi.switch(best, act, p), "wifi_switched")

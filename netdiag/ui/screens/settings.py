@@ -1,7 +1,7 @@
 """설정 화면 (왼쪽 아래 톱니바퀴, 2026-11-22 사용자 설계): 항목을 범주로 묶음.
 
-화면(테마) / 실행(백그라운드) / 외장 어댑터(인식 상태, UAC 없이 사용) / Wi-Fi 갈아타기(측정 후 바로, 원클릭, 예비 자동 전환).
-외장 어댑터·갈아타기 범주는 실험 기능 창구(Engine.wifi)가 있을 때만. 예비 자동 전환은 외장이 인식될 때만 켤 수 있음.
+화면(테마) / 실행(백그라운드) / 외장 어댑터(연결 상태, 권한 창 없이 사용, 예비 연결) / 갈아타기(문제 발견 시 자동 탐색, 측정 후 자동 전환).
+외장 어댑터·갈아타기 범주는 실험 기능 창구(Engine.wifi)가 있을 때만. 예비 연결은 외장이 인식될 때만 켤 수 있음.
 값 저장은 prefs.Prefs, 실제 동작은 메인 창이 읽음 (화면은 신호만 냄)."""
 from PySide6.QtCore import QSize, Qt, Signal
 from PySide6.QtWidgets import QComboBox, QFrame, QHBoxLayout, QScrollArea, QToolButton, QVBoxLayout, QWidget
@@ -11,7 +11,7 @@ from netdiag.ui.widgets.common import ToggleSwitch, button, hline, label, line_i
 
 PAD = 28
 THEME_ITEMS = (("light", "밝게"), ("dark", "어둡게"))
-DUAL_DESC = "문제가 확인되면 외장 어댑터로 더 나은 Wi-Fi 를 찾아 연결을 넘기고, 원래 Wi-Fi 가 회복되면 되돌립니다."
+DUAL_DESC = "문제가 생기면 외장 어댑터로 더 나은 Wi-Fi 에 연결을 넘기고, 회복되면 되돌립니다."
 
 
 def _row(title, desc, control):
@@ -88,25 +88,26 @@ class SettingsScreen(QWidget):
             self.refresh.setStyleSheet("QToolButton { border: none; background: transparent; padding: 4px; }"
                                        f"QToolButton:hover {{ background: {theme.GREY_SOFT}; border-radius: 6px; }}")
             self.refresh.clicked.connect(self.adapterRefresh)
-            self.adapter_row = _row("인식 상태", "확인하는 중…", self.refresh)
+            self.adapter_row = _row("연결 상태", "확인하는 중…", self.refresh)
             col.addWidget(self.adapter_row)
             self.helper_btn = button("설정", "secondary")
             self.helper_btn.clicked.connect(self._helper_clicked)
-            self.helper_row = _row("UAC 없이 사용", "", self.helper_btn)
+            self.helper_row = _row("권한 창 없이 사용", "", self.helper_btn)     # 11-23: 'UAC' 는 개발 용어라
             col.addWidget(self.helper_row)
-
-            # ---------------- Wi-Fi 갈아타기
-            self._section("Wi-Fi 갈아타기")
-            self.auto = ToggleSwitch(prefs.get("switch/auto_after_measure"))
-            self.auto.toggled.connect(lambda on: self._set("switch/auto_after_measure", on))
-            col.addWidget(_row("측정 후 바로 갈아타기", "빠른 측정 뒤 더 나은 Wi-Fi 가 있으면 확인 없이 갈아탑니다.", self.auto))
-            self.one = ToggleSwitch(prefs.get("switch/one_click"))
-            self.one.toggled.connect(lambda on: self._set("switch/one_click", on))
-            col.addWidget(_row("원클릭 갈아타기", "진단에서 문제가 확인되면 버튼 한 번으로 측정부터 갈아타기까지 진행합니다.", self.one))
+            # 예비 연결 (예전 '예비 자동 전환'): 켜 두면 뒤에서 계속 지켜보는 기능이고 외장이 있어야 해서 이 범주로 (11-23 사용자 결정)
             self.dual = ToggleSwitch(prefs.get("switch/dual"))
             self.dual.toggled.connect(lambda on: self._set("switch/dual", on))
-            self.dual_row = _row("예비 자동 전환", DUAL_DESC, self.dual)
+            self.dual_row = _row("예비 연결", DUAL_DESC, self.dual)
             col.addWidget(self.dual_row)
+
+            # ---------------- 갈아타기 (둘 다 켜면: 문제가 확정되는 즉시 측정하고, 더 나은 곳이 있으면 바로 전환)
+            self._section("갈아타기")
+            self.search = ToggleSwitch(prefs.get("switch/auto_search"))
+            self.search.toggled.connect(lambda on: self._set("switch/auto_search", on))
+            col.addWidget(_row("문제 발견 시 자동 탐색", "진단에서 문제가 확인되면 주변 Wi-Fi 를 바로 측정합니다.", self.search))
+            self.auto = ToggleSwitch(prefs.get("switch/auto_after_measure"))
+            self.auto.toggled.connect(lambda on: self._set("switch/auto_after_measure", on))
+            col.addWidget(_row("측정 후 자동 전환", "측정 결과 더 나은 Wi-Fi 가 있으면 확인 없이 전환합니다.", self.auto))
         col.addStretch(1)
         self.set_adapter(None, None, checking=True)
 
@@ -136,7 +137,7 @@ class SettingsScreen(QWidget):
             conn = f" · {adapter['ssid']} 연결됨" if adapter.get("ssid") else ""
             d.setText(f"인식됨 · {adapter['name']} ({adapter['description']}){conn}")
         else:
-            d.setText("인식되지 않음 · 외장 Wi-Fi 어댑터를 꽂은 뒤 다시 확인하십시오.")
+            d.setText("인식되지 않음 · 외장 Wi-Fi 어댑터를 꽂으면 자동으로 인식합니다.")
         d.setStyleSheet(f"color: {theme.BLUE if adapter and not checking else theme.MUTED};")
         h = helper or {}
         hd = self.helper_row.desc
@@ -156,7 +157,7 @@ class SettingsScreen(QWidget):
             hd.setText("설정 안 됨 · 외장 어댑터를 쓸 때마다 관리자 권한 창이 뜹니다. 설정할 때 한 번 뜹니다.")
             self.helper_btn.setText("설정")
             self.helper_btn.setEnabled(bool(adapter))
-        # 예비 자동 전환은 외장이 인식될 때만 (11-22 사용자 결정)
+        # 예비 연결은 외장이 인식될 때만 (11-22 사용자 결정)
         ok = bool(adapter) and not checking
         self.dual.setEnabled(ok)
         self.dual_row.setToolTip("" if ok else "외장 어댑터가 인식될 때만 켤 수 있습니다.")
