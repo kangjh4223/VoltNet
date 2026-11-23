@@ -44,6 +44,7 @@ class SettingsScreen(QWidget):
         super().__init__()
         self.prefs, self.wifi = prefs, wifi
         self.adapter, self.helper = None, None
+        self.pending_left = 0                    # 외장이 없어서 못 되돌린 설정 개수 (지난번에 뽑혀서)
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
         self.area = area = QScrollArea()
@@ -136,6 +137,8 @@ class SettingsScreen(QWidget):
         elif adapter:
             conn = f" · {adapter['ssid']} 연결됨" if adapter.get("ssid") else ""
             d.setText(f"인식됨 · {adapter['name']} ({adapter['description']}){conn}")
+        elif self.pending_left:
+            d.setText("인식되지 않음 · 지난번에 외장 어댑터가 빠져 못 되돌린 설정이 있습니다. 다시 꽂으면 원래대로 돌립니다.")
         else:
             d.setText("인식되지 않음 · 외장 Wi-Fi 어댑터를 꽂으면 자동으로 인식합니다.")
         d.setStyleSheet(f"color: {theme.BLUE if adapter and not checking else theme.MUTED};")

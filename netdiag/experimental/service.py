@@ -143,6 +143,25 @@ class WifiService:
         ok, why = taskhelper.remove()
         return {"ok": ok, "why": why}
 
+    # ------------------------------------------------------------------ 못 되돌린 설정 정리
+    def cleanup(self, progress=None):
+        """지난번에 외장이 뽑혀 못 되돌린 우선순위·못 지운 임시 프로필을 정리 (cli.cleanup_leftovers 그대로, 11-23).
+        화면이 앱을 켤 때·외장을 다시 꽂았을 때·갈아타기 전에 부름. 반환 {metrics, profiles: 되돌린/지운 개수,
+        left_metrics, left_profiles: 아직 남은 개수(그 어댑터가 없어서)}. 남은 게 없으면 아무것도 안 함 (관리자 권한도 안 부름)."""
+        from netdiag.experimental import pending
+        from netdiag.experimental.cli import cleanup_leftovers
+        before = pending.load()
+        out = {"metrics": 0, "profiles": 0, "left_metrics": 0, "left_profiles": 0}
+        if not before["metrics"] and not before["profiles"]:
+            return out
+        with _captured(progress):
+            cleanup_leftovers()
+        after = pending.load()
+        out.update(metrics=len(before["metrics"]) - len(after["metrics"]),
+                   profiles=len(before["profiles"]) - len(after["profiles"]),
+                   left_metrics=len(after["metrics"]), left_profiles=len(after["profiles"]))
+        return out
+
     # ------------------------------------------------------------------ 스캔
     def scan(self):
         """주변 네트워크. 반환 {iface, external, current(지금 연결 상태), rows(cli 의 후보 행, 연결 전 점수 순)}."""
@@ -225,6 +244,7 @@ class WifiService:
         busy = main_conflict(args, cfg, act=act)
         if busy:
             raise RuntimeError(busy)
+        self.cleanup(progress)                   # 측정을 안 거치는 경로라 여기서도 (지난번에 못 되돌린 우선순위 등)
         w0 = pl.wifi_state(iface)
         orig = (w0.get("profile"), w0.get("ssid") if w0.get("connected") else None)
         created, st = [], {"ok": False, "seamless": None}
@@ -266,6 +286,18 @@ class SimWifiService:
 
     def adapters(self):
         return "Wi-Fi", self.external
+
+    pending = None                               # 테스트: {"metrics": 1, ...} 처럼 정리 결과를 흉내
+
+    def cleanup(self, progress=None):
+        out = {"metrics": 0, "profiles": 0, "left_metrics": 0, "left_profiles": 0}
+        if self.pending:
+            if self.external:
+                out.update(metrics=self.pending.get("metrics", 0), profiles=self.pending.get("profiles", 0))
+                self.pending = None
+            else:
+                out.update(left_metrics=self.pending.get("metrics", 0), left_profiles=self.pending.get("profiles", 0))
+        return out
 
     def adapter_info(self):
         return ({"name": self.external, "description": "SIM USB Wi-Fi", "state": "connected", "ssid": None,

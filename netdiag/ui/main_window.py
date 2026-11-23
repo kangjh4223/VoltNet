@@ -112,6 +112,11 @@ class MainWindow(QMainWindow):
         self.diag.recheckRequested.connect(self._recheck)
         self.diag.baselineChangeRequested.connect(self._change_baseline)
         self.diag.simScenario.connect(self.ctl.set_sim_scenario)
+        self._adapter_seen = None                    # 마지막으로 본 외장 (다시 꽂힘 감지)
+        if self.scan:                                # 지난번에 외장이 뽑혀 못 되돌린 설정 정리 (11-23, 앱을 켤 때)
+            from PySide6.QtCore import QTimer
+            QTimer.singleShot(1000, self.engine.request_wifi_cleanup)
+            QTimer.singleShot(1500, self.engine.request_wifi_adapter)   # 외장 상태도 한 번 (뒤에 꽂히면 '다시 꽂힘'으로 알아보게)
         if self.scan and self.prefs.get("switch/dual"):     # 지난번에 켜 둔 예비 자동 전환
             from PySide6.QtCore import QTimer
             QTimer.singleShot(1500, lambda: self._dual(True))
@@ -507,6 +512,19 @@ class MainWindow(QMainWindow):
         elif t == "wifi_adapter":
             self.settings_scr.set_adapter(d.get("adapter"), d.get("helper"), error=d.get("error"))
             self._dual_follow_adapter(d.get("adapter"), d.get("error"))
+            if not d.get("error"):
+                now = (d.get("adapter") or {}).get("guid")
+                if now and self._adapter_seen is False:      # 다시 꽂힘 -> 못 되돌린 설정 정리
+                    self.engine.request_wifi_cleanup()
+                self._adapter_seen = bool(now)
+        elif t == "wifi_cleanup":
+            r = d.get("data") or {}
+            done = r.get("metrics", 0) + r.get("profiles", 0)
+            if done:
+                self.toast.show_text("지난번에 외장 어댑터가 빠져 못 되돌린 설정을 원래대로 돌렸습니다.")
+            self.settings_scr.pending_left = r.get("left_metrics", 0) + r.get("left_profiles", 0)
+            if self.settings_scr.adapter is None:
+                self.settings_scr.set_adapter(None, self.settings_scr.helper)
         elif t == "wifi_helper":
             data = d.get("data") or {}
             ok = not d.get("error") and data.get("ok")

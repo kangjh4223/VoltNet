@@ -247,3 +247,20 @@ def test_dual_locks_scan_features_and_restores_on_unplug():
     assert s.search.isChecked() and s.search.isEnabled() and s.auto.isEnabled()
     win._closing = True
     win.close()
+
+
+def test_leftover_cleanup_on_start_and_replug():
+    """지난번에 외장이 뽑혀 못 되돌린 설정: 앱을 켤 때 정리, 외장이 없으면 설정에 안내, 다시 꽂으면 정리 + 알림 (11-23)."""
+    svc = SimWifiService(delay=0.02, external=None)
+    svc.pending = {"metrics": 1, "profiles": 1}
+    app, eng, win = _scan_window(svc)
+    s = win.settings_scr
+    assert _pump(app, 10, lambda: s.pending_left == 2 and win._adapter_seen is False)
+    win.rail.settings.click()
+    assert _pump(app, 10, lambda: "다시 꽂으면 원래대로" in s.adapter_row.desc.text())
+    svc.external = "Wi-Fi 2"                                         # 다시 꽂음
+    win.ctl._mark_adapter_dirty()
+    assert _pump(app, 10, lambda: s.pending_left == 0 and svc.pending is None)
+    assert "원래대로 돌렸습니다" in win.toast.text() and "인식됨" in s.adapter_row.desc.text()
+    win._closing = True
+    win.close()

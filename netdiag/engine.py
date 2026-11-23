@@ -295,6 +295,12 @@ class Engine:
         threading.Thread(target=run, daemon=True, name="wifi-adapter").start()
         return True
 
+    def request_wifi_cleanup(self):
+        """못 되돌린 외장 설정 정리 (앱을 켤 때·외장을 다시 꽂았을 때, 11-23). 결과는 wifi_cleanup 이벤트. 측정 중이면 거기서 함."""
+        if self.wifi is None or self.dual_running():
+            return False
+        return self._wifi_job("cleanup", lambda p: self.wifi.cleanup(p), "wifi_cleanup")
+
     def request_wifi_helper(self, action, guid=None):
         """UAC 없이 쓰기 설치('install', guid 필요) / 제거('remove'). 결과는 wifi_helper 이벤트 (UAC 창이 한 번 뜸)."""
         if action == "install":
