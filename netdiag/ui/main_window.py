@@ -124,6 +124,8 @@ class MainWindow(QMainWindow):
             self.scan.refreshRequested.connect(self._wifi_scan)
             self.scan.measureRequested.connect(self._wifi_measure)
             self.scan.switchRequested.connect(self._wifi_switch)
+            self.scan.passwordRequested.connect(self._wifi_password)
+            self.scan.set_share(self.prefs.get("switch/share_band_password"))
 
         # controller -> 화면
         self.ctl.event.connect(self.on_event)
@@ -340,6 +342,8 @@ class MainWindow(QMainWindow):
             self.toast.show_text("다시 시작하면 적용됩니다.")
         elif key == "switch/dual":
             self._dual(bool(value))
+        elif key == "switch/share_band_password" and self.scan:
+            self.scan.set_share(bool(value))
 
     def _dual(self, on):
         """예비 자동 전환 켜기/끄기 (설정 스위치, 시작할 때 저장값)."""
@@ -481,8 +485,25 @@ class MainWindow(QMainWindow):
                              "측정하시겠습니까?", yes="측정"):
                 return
         self.scan.clear_measured()
-        if self.engine.request_wifi_measure():
+        if self.engine.request_wifi_measure(share_password=self.prefs.get("switch/share_band_password")):
             self.scan.set_busy("measure")
+
+    def _ask_password(self, ssid):
+        """비밀번호 입력 창. 저장을 누르면 비밀번호, 취소면 None (테스트는 바꿔 끼움)."""
+        from netdiag.ui.screens.scan import PasswordDialog
+        dlg = PasswordDialog(ssid, self)
+        return dlg.password() if dlg.exec() else None
+
+    def _wifi_password(self, ssid, auth):
+        from netdiag.experimental.creds import password_kind
+        if password_kind(auth) == "enterprise":
+            self.toast.show_text("아이디·비밀번호로 로그인하는 Wi-Fi(학교·회사)는 아직 입력할 수 없습니다.", "warn")
+            return
+        pw = self._ask_password(ssid)
+        if pw is None:
+            return
+        if self.engine.request_wifi_password(ssid, auth, pw):
+            self.scan.set_busy("password")
 
     def _wifi_switch(self, best):
         if not best:
@@ -507,6 +528,8 @@ class MainWindow(QMainWindow):
                 self.scan.show_error(d["error"])
             else:
                 self.scan.set_measured(d["data"])
+                if any(r.get("password_removed") for r in d["data"].get("results") or []):
+                    self._rescan = True           # 지운 비밀번호 -> 목록에서 다시 '비밀번호 필요'
                 dec = d["data"].get("decision") or {}
                 if self.prefs.get("switch/auto_after_measure") and not self.scan.locked and dec.get("switch") \
                         and dec.get("best"):
@@ -519,6 +542,13 @@ class MainWindow(QMainWindow):
                         self.notify("더 나은 Wi-Fi 를 찾지 못했습니다", "지금 Wi-Fi 를 그대로 씁니다.")
             if d.get("error"):
                 self._auto_flow = False
+        elif t == "wifi_password":
+            if d.get("error"):
+                self.scan.show_error(d["error"])
+            else:
+                ssid = (d.get("data") or {}).get("ssid")
+                self.toast.show_text(f"‘{ssid}’ 비밀번호를 저장했습니다. 빠른 측정에서 연결을 확인합니다.")
+                self._rescan = True               # 끝나면(wifi_idle) 목록을 새로 (이제 후보)
         elif t == "wifi_switched":
             data = d.get("data") or {}
             auto, self._auto_flow = getattr(self, "_auto_flow", False), False

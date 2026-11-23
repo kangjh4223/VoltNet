@@ -7,6 +7,7 @@ DEFAULTS = {
     "run/notify": True,             # 창을 안 보고 있을 때 Windows 알림 (판정 변화·자동 전환 결과, 11-23)
     "switch/auto_search": False,    # 문제 발견 시 자동 탐색: 진단이 문제를 확정하면 바로 빠른 측정 (11-23, 원클릭 버튼 대신)
     "switch/auto_after_measure": False,   # 측정 후 자동 전환: 빠른 측정 뒤 확실히 나은 곳이 있으면 확인 없이 갈아타기
+    "switch/share_band_password": False,  # 같은 공유기 다른 대역('_5G' 등)에 저장된 비밀번호로 시도 (11-23)
     "switch/dual": False,           # 예비 연결 (예전 이름 '예비 자동 전환', 외장 어댑터가 인식될 때만)
 }
 

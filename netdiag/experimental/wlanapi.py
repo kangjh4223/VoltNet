@@ -250,6 +250,47 @@ def profile_list(wlan, guid):
         wlan._free(p)
 
 
+WLAN_PROFILE_USER = 0x2            # 이 사용자에게만 (netsh user=current 와 같음)
+
+
+def reason_text(wlan, code):
+    """WLAN 사유 코드를 Windows 가 주는 문장으로 (못 읽으면 코드 숫자)."""
+    buf = ctypes.create_unicode_buffer(256)
+    try:
+        wlan.dll.WlanReasonCodeToString(wintypes.DWORD(code), 256, buf, None)
+        return buf.value or str(code)
+    except Exception:
+        return str(code)
+
+
+def set_profile(wlan, guid, xml, overwrite=True):
+    """프로필 추가 (파일을 거치지 않아 비밀번호가 디스크에 안 남음). 반환 (성공, 실패 이유 문장)."""
+    reason = wintypes.DWORD()
+    rc = wlan.dll.WlanSetProfile(wlan.handle, ctypes.byref(guid), WLAN_PROFILE_USER, ctypes.c_wchar_p(xml), None,
+                                 bool(overwrite), None, ctypes.byref(reason))
+    if rc == ERROR_SUCCESS:
+        return True, ""
+    return False, reason_text(wlan, reason.value) if reason.value else f"코드 {rc}"
+
+
+def get_profile(wlan, guid, name):
+    """저장된 프로필 XML. 비밀번호는 암호화된 채(protected=true)로 온다 (평문 키 플래그를 안 줌)."""
+    xml = ctypes.c_wchar_p()
+    flags, access = wintypes.DWORD(0), wintypes.DWORD()
+    rc = wlan.dll.WlanGetProfile(wlan.handle, ctypes.byref(guid), ctypes.c_wchar_p(name), None, ctypes.byref(xml),
+                                 ctypes.byref(flags), ctypes.byref(access))
+    if rc != ERROR_SUCCESS:
+        raise WlanError("WlanGetProfile", rc)
+    try:
+        return xml.value
+    finally:
+        wlan._free(xml)
+
+
+def delete_profile(wlan, guid, name):
+    return wlan.dll.WlanDeleteProfile(wlan.handle, ctypes.byref(guid), ctypes.c_wchar_p(name), None) == ERROR_SUCCESS
+
+
 WLAN_INTF_OPCODE_RADIO_STATE = 4
 DOT11_RADIO_ON, DOT11_RADIO_OFF = 1, 2
 

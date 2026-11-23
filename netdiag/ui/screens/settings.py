@@ -112,6 +112,11 @@ class SettingsScreen(QWidget):
             self.auto = ToggleSwitch(prefs.get("switch/auto_after_measure"))
             self.auto.toggled.connect(lambda on: self._set("switch/auto_after_measure", on))
             col.addWidget(_row("측정 후 자동 전환", "측정 결과 더 나은 Wi-Fi 가 있으면 확인 없이 전환합니다.", self.auto))
+            self.share = ToggleSwitch(prefs.get("switch/share_band_password"))
+            self.share.toggled.connect(lambda on: self._set("switch/share_band_password", on))
+            col.addWidget(_row("다른 대역에 같은 비밀번호 시도",
+                               "이름이 대역 표시(_5G 등)만 다른 Wi-Fi 는 저장된 비밀번호로 연결해 봅니다. 연결되지 않으면 지웁니다.",
+                               self.share))
         col.addStretch(1)
         self.set_adapter(None, None, checking=True)
 

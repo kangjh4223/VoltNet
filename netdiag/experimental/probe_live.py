@@ -472,6 +472,29 @@ def profile_names(alias):
     return parse_profile_names(run(["netsh", "wlan", "show", "profiles", f"interface={alias}"]))
 
 
+def _on_iface(alias, fn):
+    """alias 인터페이스의 GUID 로 fn(wlan, guid) (WLAN API). 어댑터가 없으면 RuntimeError."""
+    from netdiag.experimental import wlanapi
+    desc = wifi_state(alias).get("description")
+    with wlanapi.Wlan() as w:
+        for it in w.interfaces():
+            if desc and it["description"] == desc:
+                return fn(w, it["guid"])
+    raise RuntimeError("Wi-Fi 어댑터를 찾지 못했습니다")
+
+
+def set_profile_xml(alias, xml):
+    """프로필 XML 을 alias 에 등록 (파일 없이, 이 사용자에게만). 반환 (성공, 실패 이유)."""
+    from netdiag.experimental import wlanapi
+    return _on_iface(alias, lambda w, g: wlanapi.set_profile(w, g, xml))
+
+
+def profile_xml(alias, name):
+    """저장된 프로필 XML (비밀번호는 암호화된 채)."""
+    from netdiag.experimental import wlanapi
+    return _on_iface(alias, lambda w, g: wlanapi.get_profile(w, g, name))
+
+
 def copy_profile(src_alias, dst_alias, name):
     """src 인터페이스의 저장된 프로필을 dst 에 임시로 복사 (비밀번호는 암호화된 채로, 수동 연결).
     반환: (프로필 이름 또는 None, 못 쓰는 이유 또는 "").

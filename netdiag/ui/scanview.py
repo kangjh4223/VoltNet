@@ -15,16 +15,28 @@ def band_text(band):
     return f"{b}GHz" if b else "-"
 
 
-def _status(row, rec, measured):
+def _status(row, rec, measured, share_from=None):
     """(글, 색 종류 ok/warn/muted/plain)."""
+    from netdiag.experimental.creds import password_kind, short_fail
     if rec is None:
+        if share_from and not row.get("connected"):
+            return f"'{share_from}' 비밀번호로 시도", "plain"
         if not row.get("eligible") and not row.get("connected"):
+            if row.get("reason") == "저장된 비밀번호 없음":
+                if password_kind(row.get("auth")) == "enterprise":
+                    return "로그인 Wi-Fi · 입력 미지원", "muted"
+                return "비밀번호 필요", "muted"
             return row.get("reason") or "연결 불가", "muted"
         return ("측정 안 함", "muted") if measured else ("지금 연결" if row.get("connected") else "후보", "plain")
     if rec.get("invalid"):
         return f"측정 실패: {rec['invalid']}", "warn"
     if rec.get("excluded"):
         return f"제외: {rec['excluded']}", "muted"
+    if rec.get("password_removed"):
+        return ("다른 대역 비밀번호로 연결 안 됨" if "같은 비밀번호로는" in str(rec.get("note"))
+                else "연결 안 됨 · 입력한 비밀번호를 지웠습니다"), "warn"
+    if rec.get("connect_ok") is False:
+        return short_fail(rec.get("note")), "warn"
     if rec.get("postscore") is None:
         return "인터넷 안 됨", "warn"
     same = (rec.get("line") or {}).get("same_as_current")
@@ -33,10 +45,14 @@ def _status(row, rec, measured):
     return {False: ("다른 회선", "ok"), True: ("같은 회선", "plain")}.get(same, ("측정됨", "plain"))
 
 
-def table(scan, measured=None):
+def table(scan, measured=None, share=False):
     """목록 줄들. scan: WifiService.scan() 결과, measured: measure() 결과(없으면 None).
+    share: 설정 '다른 대역에 같은 비밀번호 시도'가 켜져 있으면 해당 줄을 후보로 보여 줌.
+    enter: 비밀번호를 입력할 수 있는 줄 (저장 안 된 개인용 비밀번호 Wi-Fi, 11-23).
     순서: 지금 연결 → 후보(측정했으면 측정 점수 순, 아니면 추정 점수 순) → 연결할 수 없는 것."""
+    from netdiag.experimental.creds import password_kind, siblings
     rows = (scan or {}).get("rows") or []
+    sib = siblings(rows) if share else {}
     recs = {r["ssid"]: r for r in ((measured or {}).get("results") or [])}
     dec = (measured or {}).get("decision") or {}
     pick = dec.get("best") if dec.get("switch") else None
@@ -47,7 +63,7 @@ def table(scan, measured=None):
         b = r.get("best") or {}
         if r.get("connected") and cur_bssid:     # 같은 이름이 두 대역이면 대표는 신호 센 쪽 -> 지금 줄은 실제로 붙은 공유기 값으로
             b = next((e for e in r.get("bssids") or [] if str(e.get("bssid") or "").lower() == cur_bssid), b)
-        st, tone = _status(r, rec, measured is not None)
+        st, tone = _status(r, rec, measured is not None, sib.get(r["ssid"]))
         if rec is not None and rec.get("postscore") is not None:
             score, score_kind, sort = f"{rec['postscore']:.0f}점", "measured", rec["postscore"]
         else:
@@ -57,7 +73,9 @@ def table(scan, measured=None):
                     "dbm": b.get("rssi_dbm"), "band": band_text(b.get("band")), "score": score,
                     "score_kind": score_kind, "status": st, "tone": tone,
                     "pick": bool(pick and pick.get("ssid") == r["ssid"]), "rec": rec,
-                    "usable": bool(r.get("connected") or r.get("eligible")), "_sort": sort})
+                    "usable": bool(r.get("connected") or r.get("eligible") or r["ssid"] in sib),
+                    "enter": not r.get("profile") and not r.get("connected") and password_kind(r.get("auth")) == "psk",
+                    "auth": r.get("auth"), "_sort": sort})
     out.sort(key=lambda x: (not x["current"], not x["usable"], -x["_sort"]))
     for x in out:
         x.pop("_sort")

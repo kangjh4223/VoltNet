@@ -5,7 +5,8 @@
 측정 후 바로 갈아타기·원클릭 옵션은 설정 화면에 (나중).
 화면은 Engine 만 부른다 (설계 결정 11): request_wifi_scan / request_wifi_measure / request_wifi_switch → 이벤트."""
 from PySide6.QtCore import QSize, Qt, Signal
-from PySide6.QtWidgets import QFrame, QGridLayout, QHBoxLayout, QScrollArea, QToolButton, QVBoxLayout, QWidget
+from PySide6.QtWidgets import (QCheckBox, QDialog, QFrame, QGridLayout, QHBoxLayout, QLineEdit, QScrollArea,
+                               QToolButton, QVBoxLayout, QWidget)
 
 from netdiag.ui import scanview as SV
 from netdiag.ui import theme
@@ -20,11 +21,13 @@ class ScanScreen(QWidget):
     refreshRequested = Signal()
     measureRequested = Signal()
     switchRequested = Signal(object)         # 갈아탈 측정 결과 행
+    passwordRequested = Signal(str, str)     # (SSID, 인증 방식): 비밀번호 입력 (11-23)
 
     def __init__(self):
         super().__init__()
         self.scan, self.measured, self.busy = None, None, None
         self.locked = False                      # 예비 연결이 도는 중 (외장을 그쪽이 씀): 측정·갈아타기 막음 (11-23)
+        self.share = False                       # 설정 '다른 대역에 같은 비밀번호 시도' (11-23)
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
         self.area = area = QScrollArea()
@@ -89,6 +92,7 @@ class ScanScreen(QWidget):
         col.addLayout(brow)
         col.addStretch(1)
         self._target = None
+        self._error = ""                         # 마지막 오류 (다음 작업을 시작할 때까지 남김. 끝나고 다시 그려도 안 사라지게)
         self.render()
 
     # ------------------------------------------------------------------ 상태
@@ -109,6 +113,8 @@ class ScanScreen(QWidget):
     def set_busy(self, kind):
         """kind: 'scan' / 'measure' / 'switch' / None."""
         self.busy = kind
+        if kind is not None:
+            self._error = ""
         self.refresh.setEnabled(kind is None)
         self.measure_btn.setEnabled(kind is None and bool(self.scan) and not self.locked)
         self.measure_btn.setText("측정 중…" if kind == "measure" else "빠른 측정")
@@ -120,6 +126,10 @@ class ScanScreen(QWidget):
         if kind is None:
             self.render()
 
+    def set_share(self, on):
+        self.share = bool(on)
+        self.render()
+
     def set_locked(self, locked):
         self.locked = bool(locked)
         self.render()
@@ -129,6 +139,7 @@ class ScanScreen(QWidget):
         self.progress.setVisible(bool(text))
 
     def show_error(self, text):
+        self._error = text
         self.reason.setText(text)
         self.reason.setStyleSheet(f"color: {theme.ORANGE}; font-weight: 700;")
         self.reason.show()
@@ -136,7 +147,7 @@ class ScanScreen(QWidget):
     # ------------------------------------------------------------------ 그리기
     def render(self):
         self.current.setText(f"지금 연결: {SV.current_line(self.scan)}" if self.scan else "")
-        rows = SV.table(self.scan, self.measured) if self.scan else []
+        rows = SV.table(self.scan, self.measured, self.share) if self.scan else []
         self._fill(rows)
         self.empty.setVisible(not rows)
         if self.scan and not rows:
@@ -145,6 +156,8 @@ class ScanScreen(QWidget):
         self.reason.setText(text)
         self.reason.setStyleSheet(f"color: {theme.TEXT}; font-weight: {700 if best else 400};")
         self.reason.setVisible(bool(text))
+        if self._error:
+            self.show_error(self._error)
         self._target = best
         self.switch_btn.setVisible(best is not None)
         if best is not None:
@@ -184,6 +197,81 @@ class ScanScreen(QWidget):
                 w.setStyleSheet(f"{style} background: {bg}; padding: 10px 12px; "
                                 f"border-bottom: 1px solid {theme.BORDER};"
                                 + ("" if r["usable"] else f"color: {theme.FAINT};"))
+                if c == 4 and r.get("enter"):
+                    w = self._with_enter(w, r, bg)
                 self.grid.addWidget(w, i, c)
         for c, st in enumerate((4, 2, 1, 1, 3)):
             self.grid.setColumnStretch(c, st)
+
+    def _with_enter(self, status, r, bg):
+        """상태 칸 + '비밀번호 입력' 글자 버튼 (저장 안 된 비밀번호 Wi-Fi)."""
+        box = QWidget()
+        box.setObjectName("entercell")
+        box.setStyleSheet(f"#entercell {{ background: {bg}; border-bottom: 1px solid {theme.BORDER}; }}")
+        h = QHBoxLayout(box)
+        h.setContentsMargins(0, 0, 8, 0)
+        h.setSpacing(0)
+        status.setStyleSheet(status.styleSheet().replace(f"border-bottom: 1px solid {theme.BORDER};", ""))
+        h.addWidget(status, 1)
+        b = QToolButton()
+        b.setText("비밀번호 입력")
+        b.setCursor(Qt.PointingHandCursor)
+        b.setEnabled(self.busy is None)
+        b.setStyleSheet(f"QToolButton {{ border: none; background: transparent; color: {theme.ACCENT}; "
+                        f"font-weight: 700; padding: 4px 6px; }} QToolButton:hover {{ text-decoration: underline; }}"
+                        f"QToolButton:disabled {{ color: {theme.FAINT}; }}")
+        b.clicked.connect(lambda _=False, s=r["ssid"], a=r.get("auth") or "": self.passwordRequested.emit(s, a))
+        h.addWidget(b)
+        return box
+
+
+class PasswordDialog(QDialog):
+    """Wi-Fi 비밀번호 입력 (11-23). 형식만 여기서 확인하고(8~63자), 맞는지는 다음 빠른 측정에서 연결해 봐야 안다.
+    비밀번호는 Engine → Windows 프로필로만 가고 이 프로그램에는 남지 않는다."""
+
+    def __init__(self, ssid, parent=None):
+        super().__init__(parent)
+        from netdiag.experimental.creds import password_problem
+        self._problem = password_problem
+        self.setWindowTitle("Wi-Fi 비밀번호")
+        self.setMinimumWidth(380)
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(22, 20, 22, 18)
+        lay.setSpacing(10)
+        name = label(ssid)
+        name.setStyleSheet("font-size: 16px; font-weight: 800;")
+        lay.addWidget(name)
+        lay.addWidget(label("비밀번호는 Windows 에 저장되며 이 프로그램에는 남지 않습니다. "
+                            "다음 빠른 측정에서 연결되지 않으면 지웁니다.", "muted", wrap=True))
+        self.edit = QLineEdit()
+        self.edit.setEchoMode(QLineEdit.Password)
+        self.edit.setPlaceholderText("비밀번호")
+        self.edit.returnPressed.connect(self._save)
+        lay.addWidget(self.edit)
+        self.show_pw = QCheckBox("비밀번호 표시")
+        self.show_pw.toggled.connect(lambda on: self.edit.setEchoMode(QLineEdit.Normal if on else QLineEdit.Password))
+        lay.addWidget(self.show_pw)
+        self.err = label("", wrap=True)
+        self.err.setStyleSheet(f"color: {theme.ORANGE}; font-weight: 700;")
+        self.err.hide()
+        lay.addWidget(self.err)
+        row = QHBoxLayout()
+        row.addStretch(1)
+        cancel = button("취소", "secondary")
+        cancel.clicked.connect(self.reject)
+        row.addWidget(cancel)
+        ok = button("저장", "primary")
+        ok.clicked.connect(self._save)
+        row.addWidget(ok)
+        lay.addLayout(row)
+
+    def _save(self):
+        why = self._problem(self.edit.text())
+        if why:
+            self.err.setText(why)
+            self.err.show()
+            return
+        self.accept()
+
+    def password(self):
+        return self.edit.text()
