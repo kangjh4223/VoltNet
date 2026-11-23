@@ -683,7 +683,7 @@ def test_tray_hides_window_while_measuring_and_quits_from_menu(app, tmp_path):
     assert sum(t == "백그라운드에서 측정을 계속합니다" for t, _ in notes) == 1   # 안내는 처음 한 번만
 
     ctl.set_sim_scenario("dns")                        # 숨은 동안 판정이 바뀌면 알림
-    assert _pump(app, 120, lambda: any(t == "판정이 변경되었습니다" and "DNS" in m for t, m in notes))
+    assert _pump(app, 120, lambda: any(t == "인터넷이 느립니다" and "DNS" in m for t, m in notes))
     assert "DNS" in tray.icon.toolTip()
 
     tray.show_window()                                 # 더블클릭·'창 열기'
@@ -733,4 +733,39 @@ def test_narrow_window_stacks_and_folds_metrics(app):
     _pump(app, 0.3)
     assert win.compact and not d.metrics.body.isVisibleTo(d)
     assert len([c for c in range(win.home.grid.columnCount()) if win.home.grid.itemAtPosition(0, c)]) == 3   # 표 칸 줄임
+    win.close()
+
+
+def test_verdict_notice_text():
+    """Windows 알림 문구 (11-23): 쉬운 말, 처음 정상·정상 유지·판정 중은 안 알림, 문제 뒤 정상은 '다시 정상'."""
+    from netdiag.analysis.rules import DISCONNECTED, DNS, ISP, NORMAL, WARMUP
+    from netdiag.ui import viewmodel as VM
+    assert VM.verdict_notice(None, NORMAL) is None and VM.verdict_notice(WARMUP, NORMAL) is None
+    assert VM.verdict_notice(NORMAL, NORMAL) is None and VM.verdict_notice(NORMAL, WARMUP) is None
+    t, body, warn = VM.verdict_notice(NORMAL, ISP)
+    assert t == "인터넷이 느립니다" and "인터넷 회선" in body and warn
+    assert VM.verdict_notice(None, DNS)[0] == "인터넷이 느립니다"
+    assert VM.verdict_notice(ISP, NORMAL) == ("인터넷이 다시 정상입니다", "모든 구간이 평소 범위로 돌아왔습니다.", False)
+    assert VM.verdict_notice(NORMAL, DISCONNECTED)[0] == "인터넷 연결이 끊겼습니다"
+    for v in (NORMAL, ISP, DNS, DISCONNECTED):
+        n = VM.verdict_notice(ISP if v == NORMAL else NORMAL, v)
+        assert "요" not in n[0] + n[1]                      # 문체: ~합니다
+
+
+def test_window_notify_only_when_not_looking(app, tmp_path):
+    """창을 보고 있으면 Windows 알림 안 함, 숨었거나 최소화면 알림, 설정 'Windows 알림'을 끄면 안 함."""
+    from netdiag.ui.tray import Tray
+    st = Storage(str(tmp_path / "t.db"))
+    eng, ctl, win = _window(app, st)
+    tray = Tray(win, app.windowIcon())
+    win.attach_tray(tray)
+    notes = []
+    tray.notify = lambda title, msg, kind=None: notes.append(title)
+    win.should_notify = lambda: False
+    assert not win.notify("a", "b") and not notes
+    win.should_notify = lambda: True
+    assert win.notify("a", "b") and notes == ["a"]
+    win.prefs.set("run/notify", False)
+    assert not win.notify("c", "d") and notes == ["a"]
+    tray.remove()
     win.close()

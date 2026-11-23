@@ -410,12 +410,23 @@ class MainWindow(QMainWindow):
         elif kind == "hold":
             s.set_dual_status("기준점 측정 중이라 멈춤")
 
+    def should_notify(self):
+        """Windows 알림을 보낼 때인지: 창이 숨었거나 최소화됐거나 다른 창을 보고 있을 때 (11-23)."""
+        return self.isHidden() or self.isMinimized() or not self.isActiveWindow()
+
+    def notify(self, title, text, warn=False):
+        """창을 안 보고 있을 때 Windows 알림 (설정 'Windows 알림'이 켜져 있고 알림 영역 아이콘이 있을 때). 보냈으면 True."""
+        if not self.tray or not self.prefs.get("run/notify") or not self.should_notify():
+            return False
+        from PySide6.QtWidgets import QSystemTrayIcon
+        self.tray.notify(title, text, QSystemTrayIcon.Warning if warn else QSystemTrayIcon.Information)
+        return True
+
     def _dual_notice(self, title, text):
-        """전환·복귀: 알림 + 판정 기록 한 줄 (창이 숨어 있으면 Windows 알림)."""
+        """전환·복귀: 알림 + 판정 기록 한 줄 (창을 안 보고 있으면 Windows 알림)."""
         self.toast.show_text(f"{title}: {text}")
         self.diag.timeline.add(title, text)
-        if self.tray and not self.isVisible():
-            self.tray.notify(title, text)
+        self.notify(title, text)
 
     def _helper_action(self, action):
         guid = (self.settings_scr.adapter or {}).get("guid")
@@ -448,8 +459,8 @@ class MainWindow(QMainWindow):
         from netdiag.ui import text as T
         msg = f"{T.verdict_name(r.verdict)} · 주변 Wi-Fi 를 측정합니다."
         self.toast.show_text(msg)
-        if self.tray and not self.isVisible():
-            self.tray.notify("문제 발견", msg)
+        self._auto_flow = True                   # 이 자동 탐색의 결과도 Windows 알림으로
+        self.notify("더 나은 Wi-Fi 를 찾는 중", msg)
         if self.engine.wifi_external() is None and self.engine.state == _D:
             self._auto_resume = True
             self.ctl.stop(then=lambda: self._wifi_measure(confirm=False))
@@ -500,12 +511,25 @@ class MainWindow(QMainWindow):
                 if self.prefs.get("switch/auto_after_measure") and not self.scan.locked and dec.get("switch") \
                         and dec.get("best"):
                     self._pending_switch = dec["best"]      # 측정 작업이 끝나면(wifi_idle) 바로 갈아타기
+                elif getattr(self, "_auto_flow", False):    # 자동 탐색 결과 (전환은 안 함)
+                    self._auto_flow = False
+                    if dec.get("switch") and dec.get("best"):
+                        self.notify("더 나은 Wi-Fi 가 있습니다", f"{dec['best']['ssid']} · 탐색에서 전환할 수 있습니다.")
+                    else:
+                        self.notify("더 나은 Wi-Fi 를 찾지 못했습니다", "지금 Wi-Fi 를 그대로 씁니다.")
+            if d.get("error"):
+                self._auto_flow = False
         elif t == "wifi_switched":
             data = d.get("data") or {}
+            auto, self._auto_flow = getattr(self, "_auto_flow", False), False
             if d.get("error") or not data.get("ok"):
                 self.scan.show_error(d.get("error") or f"{data.get('ssid')}(으)로 갈아타지 못했습니다. 원래 네트워크로 돌아왔습니다.")
+                if auto:
+                    self.notify("Wi-Fi 를 바꾸지 못했습니다", "원래 Wi-Fi 로 돌아왔습니다.", warn=True)
             else:
                 self.toast.show_text(f"{data['ssid']}(으)로 갈아탔습니다.")
+                if auto:
+                    self.notify("더 나은 Wi-Fi 로 전환했습니다", data["ssid"])
                 self.scan.clear_measured()
                 self._rescan = True               # 끝나면(wifi_idle) 목록을 새로
                 self.ctl.request_network_info()

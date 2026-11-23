@@ -76,6 +76,9 @@ class SettingsScreen(QWidget):
         self.bg = ToggleSwitch(prefs.get("run/background"))
         self.bg.toggled.connect(lambda on: self._set("run/background", on))
         col.addWidget(_row("백그라운드 실행", "창을 닫아도 알림 영역에서 측정을 계속합니다.", self.bg))
+        self.notify = ToggleSwitch(prefs.get("run/notify"))
+        self.notify.toggled.connect(lambda on: self._set("run/notify", on))
+        col.addWidget(_row("Windows 알림", "창을 보고 있지 않을 때 인터넷이 느려지거나 Wi-Fi 를 바꾸면 알립니다.", self.notify))
 
         if wifi:
             # ---------------- 외장 어댑터
