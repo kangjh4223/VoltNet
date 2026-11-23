@@ -203,8 +203,8 @@ class WifiService:
         iface, ext = self.adapters()
         if not ext:
             raise RuntimeError("외장 어댑터가 인식되지 않았습니다")
-        args = _args(iface, ext, backup=None, minutes=None, standby=False, no_download=True, db=db,
-                     stop_event=stop_event, on_event=on_event)
+        args = _args(iface, ext, backup=None, minutes=None, standby=False, ready=True, no_download=True, db=db,
+                     stop_event=stop_event, on_event=on_event)   # 화면은 미리 붙여 두기 + 보완 (11-23 사용자 결정)
         with _captured(progress):
             try:
                 cmd_wifi_dual(args)

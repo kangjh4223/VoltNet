@@ -1048,7 +1048,8 @@ def cmd_wifi_dual(args):
     cfg = load_switch_config(args.switch_config)
     main_cfg = load_config()
     dcfg = dict(dual.DEFAULT, **cfg.get("dual", {}))
-    standby = args.standby
+    ready = bool(getattr(args, "ready", False))     # 미리 붙여 두기 + 보완 (화면의 '예비 연결', dual.Ready)
+    standby = args.standby or ready
     if args.backup:
         args.profile = [args.backup]
     # 외장 평소 우선순위는 내장보다 확실히 낮게 (같은 값이면 어느 쪽으로 갈지 애매). 이중 연결은 도중에 우선순위를 바꿔야 해서
@@ -1065,10 +1066,11 @@ def cmd_wifi_dual(args):
     else:
         print("진단 DB 를 못 찾았어요 → 원래 네트워크를 직접 재서 일반 기준값(thresholds.json default_baseline)으로 판정해요"
               " (진단 화면 DB 가 다른 곳이면 --db)")
-    print("방식: " + ("예비를 미리 붙여 두고 늘 재요 (--standby, 전환이 빠름)" if standby
+    print("방식: " + ("예비를 미리 붙여 두고, 문제인데 예비로 안 되거나 예비가 나빠지면 다시 찾아요 (--ready)" if ready
+                     else "예비를 미리 붙여 두고 늘 재요 (--standby, 전환이 빠름)" if standby
                      else "평소엔 외장을 쉬게 두고, 문제가 확정되면 그때 외장으로 나은 곳을 찾아요"))
     log = {"time": time.time(), "interface": alias, "probe_interface": args.probe_iface, "dry_run": args.dry_run,
-           "mode": "standby" if standby else "on_demand", "config": dcfg, "primary": orig_ssid, "backup": None,
+           "mode": "ready" if ready else "standby" if standby else "on_demand", "config": dcfg, "primary": orig_ssid, "backup": None,
            "events": [], "searches": []}
     created, st = [], {"results": []}
     t_start = time.perf_counter()
@@ -1099,8 +1101,16 @@ def cmd_wifi_dual(args):
             p.start()
         bk = {"rec": None, "info": None}                          # 지금 붙어 있는 예비
 
+        def drop_backup_ping():
+            """예비 ping 만 멈춤 (외장 연결은 그대로: 다음 측정이 어차피 다시 붙임)."""
+            p = pingers.pop("b_ext", None)
+            if p:
+                p.stop()
+            bk.update(rec=None, info=None)
+
         def attach(best):
             """외장을 예비에 붙이고 예비 ping 시작. 붙으면 True."""
+            drop_backup_ping()
             ok, csec, (bip, _, _), note = pl.connect(meas, best["profile"], best["ssid"], cfg["probe"]["connect_timeout_sec"])
             if not ok or not bip:
                 print(f"  예비({best['ssid']})에 붙지 못했어요: {note}")
@@ -1111,7 +1121,52 @@ def cmd_wifi_dual(args):
             info = dual.backup_info(best, primary_radio)
             bk.update(rec=best, info=info)
             log["backup"] = {"ssid": best["ssid"], **info}
+            ev("backup", ssid=best["ssid"], same_line=info["same_line"], same_router=info["same_router"])
             return True
+
+        def quiet(on):
+            """찾는 동안(스캔 + 후보 측정) 원래 네트워크의 가벼운 측정은 따로 담았다가 버림 (판정에 안 씀).
+            - 후보 측정이 같은 1.1.1.1 을 쳐서 겹침: 11/22 실기에서 찾은 뒤 원래 쪽 손실 5~6%
+            - 스캔하는 4초 동안 무선이 바빠 공유기 응답이 튐: 11/23 학교 실측 중앙값 3 -> 8~23ms, 최대 67~94ms (외장으로 스캔해도
+              16~29ms 로 비슷해서 외장 스캔은 안 함) -> 예비 다시 고르기 직후 직접 판정이 외부 정상인데 '혼잡'으로 오판했음"""
+            for k in ("p_ext", "p_gw"):
+                if k in pingers:
+                    pingers[k].tag = "search" if on else "idle"
+                    if not on:
+                        pingers[k].samples.pop("search", None)
+
+        def probe_quietly(cands):
+            quiet(True)
+            try:
+                return _run_probes(alias, cands, cfg, args, time.perf_counter(), created)
+            finally:
+                quiet(False)
+
+        def refresh():
+            """미리 붙여 두기: 예비를 다시 고름 (원인과 상관없이 다른 공유기·회선 우선, choose_backup). 못 고르면 예전 예비로."""
+            prev = bk["rec"]
+            drop_backup_ping()
+            print(f"\n[{time.strftime('%H:%M:%S')}] 예비를 다시 골라요…")
+            if main_conflict(args, cfg):
+                return prev is not None and attach(prev)
+            quiet(True)                                   # 스캔부터 (스캔 중 공유기 응답이 튐)
+            try:
+                cands, _skipped, _rows = _targets(args, cfg, alias, w0)
+            except Exception:
+                quiet(False)
+                return prev is not None and attach(prev)
+            res = probe_quietly(cands)
+            log["searches"].append({"t": time.time(), "verdict": None, "refresh": True, "results": res})
+            best = dual.choose_backup(res, primary_radio)
+            if best is not None:
+                describe(best, dual.backup_info(best, primary_radio))
+                if attach(best):
+                    return True
+            if prev is not None:
+                print("  새 예비를 못 찾아서 예전 예비에 다시 붙어요")
+                return attach(prev)
+            print("  예비로 쓸 곳이 없어요")
+            return False
 
         def detach():
             """예비 ping 을 멈추고 외장을 원래 상태로 (문제 때만 방식: 평소엔 외장을 쉬게)."""
@@ -1132,39 +1187,39 @@ def cmd_wifi_dual(args):
             """문제 때만 방식: 외장으로 원인에 맞는 후보를 재서 예비를 고르고 붙여서 잠깐 잰다. 반환: (예비 측정값 또는 None, 이유)."""
             print(f"\n[{time.strftime('%H:%M:%S')}] {verdict} 확정 → 외장({meas})으로 나은 곳을 찾아요 "
                   f"({cause.policy_for(verdict)[1]})")
+            prev = bk["rec"]
+
+            def keep_prev():                              # 미리 붙여 두기: 못 찾으면 예전 예비에 다시 붙여 둠
+                if ready and prev is not None:
+                    attach(prev)
+                else:
+                    _restore(meas, ctx.get("p_prof"), ctx.get("p_ssid"), cfg)
             busy = main_conflict(args, cfg)
             if busy:
                 return None, busy
+            drop_backup_ping()
+            quiet(True)                                   # 스캔부터 (스캔 중 공유기 응답이 튐)
             try:
                 cands, _skipped, _rows = _targets(args, cfg, alias, w0)
             except Exception as e:                                # 스캔 실패 등: 이번엔 못 찾음
+                quiet(False)
+                keep_prev()
                 return None, f"후보를 못 읽었어요 ({type(e).__name__})"
             cands, dropped = cause_targets(cands, mode, *primary_radio)
             for r, why in dropped:
                 print(f"  (뺌) {r['ssid']}: {why}")
-            # 후보 측정(외장, 0.25초마다 외부 ping)이 원래 네트워크의 가벼운 측정과 같은 대상을 쳐서 겹치면 손실이 생긴다
-            # (11/22 실기: 찾은 뒤 원래 쪽 손실 5~6%) → 찾는 동안 원래 쪽 측정은 따로 담았다가 버림 (판정에 안 씀)
-            for k in ("p_ext", "p_gw"):
-                if k in pingers:
-                    pingers[k].tag = "search"
-            try:
-                res = _run_probes(alias, cands, cfg, args, time.perf_counter(), created)
-            finally:
-                for k in ("p_ext", "p_gw"):
-                    if k in pingers:
-                        pingers[k].tag = "idle"
-                        pingers[k].samples.pop("search", None)
+            res = probe_quietly(cands)
             mark_cause_exclusions(res, mode, *primary_radio)
             log["searches"].append({"t": time.time(), "verdict": verdict, "results": res})
             fit = [r for r in res if not r.get("excluded")
                    and dual.backup_fits(mode, dual.backup_info(r, primary_radio))]
             best = dual.choose_backup(fit, primary_radio)
             if best is None:
-                _restore(meas, ctx.get("p_prof"), ctx.get("p_ssid"), cfg)
+                keep_prev()
                 return None, "이 원인에 효과 있는 후보가 없어요"
             describe(best, dual.backup_info(best, primary_radio))
             if not attach(best):
-                _restore(meas, ctx.get("p_prof"), ctx.get("p_ssid"), cfg)
+                keep_prev()
                 return None, "예비에 붙지 못했어요"
             print(f"  예비를 {dcfg['confirm_sec']}초 재서 지금보다 확실히 나은지 봐요…", flush=True)
             time.sleep(dcfg["confirm_sec"])
@@ -1218,20 +1273,23 @@ def cmd_wifi_dual(args):
 
         if standby:
             best = dual.choose_backup(results, primary_radio)
-            if best is None:
+            if best is None and not ready:
                 print("\n예비로 쓸 후보가 없어요 (지금과 다른 공유기·대역에서 인터넷 되는 곳이 없음).")
                 for p in pingers.values():
                     p.stop()
                 return
-            print()
-            describe(best, dual.backup_info(best, primary_radio))
-            if dual.backup_info(best, primary_radio)["same_line"] is True:
-                print("  ※ 예비가 지금과 같은 회선이라 회선 문제일 때는 바꾸지 않아요 (혼잡·신호 문제에만)")
-            if not attach(best):
-                for p in pingers.values():
-                    p.stop()
-                return
-        ctl = dual.Controller(dcfg) if standby else dual.OnDemand(dcfg)
+            if best is None:                              # 미리 붙여 두기: 예비 없이 시작, 문제가 생기거나 10분 뒤 다시 찾음
+                print("\n지금은 예비로 쓸 곳이 없어요. 문제가 생기면 다시 찾아요.")
+            else:
+                print()
+                describe(best, dual.backup_info(best, primary_radio))
+                if dual.backup_info(best, primary_radio)["same_line"] is True:
+                    print("  ※ 예비가 지금과 같은 회선이라 회선 문제일 때는 바꾸지 않아요 (혼잡·신호 문제에만)")
+                if not attach(best) and not ready:
+                    for p in pingers.values():
+                        p.stop()
+                    return
+        ctl = dual.Ready(dcfg) if ready else dual.Controller(dcfg) if standby else dual.OnDemand(dcfg)
         traffic, last_b, last_t, last_src = [], nic_bytes(), time.time(), None
         last_print, held = 0.0, False
         end = time.time() + args.minutes * 60 if args.minutes else None
@@ -1310,9 +1368,12 @@ def cmd_wifi_dual(args):
                         do_switch(verdict, src, vwhy, why, ps, bs)
                     else:
                         print(f"  바꾸지 않아요: {why} ({dcfg['search_cooldown_sec'] // 60}분 동안 다시 안 찾음)")
-                        if bk["rec"]:
+                        if bk["rec"] and not standby:
                             detach()
                     ctl.found(time.time(), ok)
+                elif action == dual.REFRESH:
+                    ev("refresh", reason=reason)
+                    refresh()
                 elif action == "switch":
                     do_switch(verdict, src, vwhy, reason, ps, bs)
                 elif action == "return":
@@ -1391,6 +1452,8 @@ def add_parsers(sub):
     s.add_argument("--dry-run", action="store_true", help="판단만 하고 우선순위는 안 바꿈")
     s.add_argument("--standby", action="store_true",
                    help="예비를 미리 붙여 두고 늘 잼 (전환이 빠름). 기본은 문제가 확정될 때만 외장으로 찾음")
+    s.add_argument("--ready", action="store_true",
+                   help="미리 붙여 두기 + 보완 (화면의 '예비 연결'): 문제인데 예비로 안 되거나 예비가 나빠지면 다시 찾음")
     s.add_argument("--db", default=None, help="진단 판정을 읽을 메인 기능 DB (기본: 이 폴더 data/netdiag.db, 없으면 git 메인 체크아웃의 것)")
     s.set_defaults(func=cmd_wifi_dual)
 

@@ -146,21 +146,30 @@ def test_auto_switch_after_measure():
     win.close()
 
 
-def test_one_click_measures_then_switches():
+def test_auto_search_then_auto_switch():
+    """문제 발견 시 자동 탐색 + 측정 후 자동 전환 (11-23, 원클릭 버튼 대신): 문제 판정이 확정되면 확인 없이 측정 → 전환.
+    정상·내 트래픽 포화는 안 함, 한 번 한 뒤 5분은 다시 안 함."""
+    import types
+    from netdiag.analysis.rules import CONGESTION, NORMAL, OWN_TRAFFIC
     svc = SimWifiService(delay=0.01, external="Wi-Fi 2")
     app, eng, win = _scan_window(svc)
-    win._ask = lambda *a, **k: pytest.fail("원클릭은 묻지 않아야 함")
-    win.prefs.set("switch/one_click", True)
-    win._pref_changed("switch/one_click", True)
-    assert win.diag.one_click
-    win.rail.btns["scan"].click()
-    assert _pump(app, 5, lambda: win.scan.scan is not None and eng.wifi_busy is None)
-    win._one_click()
-    assert win.stack.currentWidget() is win.scan
-    assert _pump(app, 8, lambda: svc.current == "SIM_WiFi_5G" and eng.wifi_busy is None)
+    win._ask = lambda *a, **k: pytest.fail("자동 탐색·전환은 묻지 않아야 함")
+    for v in (NORMAL, OWN_TRAFFIC):                                  # 설정이 꺼져 있거나 바꿀 이유 없는 판정
+        win._maybe_auto_search(types.SimpleNamespace(verdict=CONGESTION))
+        assert eng.wifi_busy is None
+        win.prefs.set("switch/auto_search", True)
+        win._maybe_auto_search(types.SimpleNamespace(verdict=v))
+        assert eng.wifi_busy is None
+        win.prefs.set("switch/auto_search", False)
+    win.prefs.set("switch/auto_search", True)
+    win.prefs.set("switch/auto_after_measure", True)
+    win._maybe_auto_search(types.SimpleNamespace(verdict=CONGESTION))
+    assert _pump(app, 10, lambda: svc.current == "SIM_WiFi_5G" and eng.wifi_busy is None)
+    svc.current = "SIM_WiFi"
+    win._maybe_auto_search(types.SimpleNamespace(verdict=CONGESTION))   # 5분 안이라 다시 안 함
+    assert eng.wifi_busy is None and svc.current == "SIM_WiFi"
     win._closing = True
     win.close()
-
 
 def test_dual_toggle_runs_and_reports():
     """예비 자동 전환 (설정 스위치): 켜면 백그라운드에서 돌고, 전환·복귀를 알림 + 판정 기록, 도는 동안 탐색 측정은 막음, 끄면 멈춤."""
@@ -187,5 +196,54 @@ def test_dual_refuses_without_external():
     app, eng, win = _scan_window(svc)
     win._dual(True)
     assert not eng.dual_running() and "인식되지 않아" in win.settings_scr.dual_row.desc.text()
+    win._closing = True
+    win.close()
+
+
+def test_adapter_notifications():
+    from netdiag import netwatch
+    assert netwatch.is_adapter_change(netwatch.SOURCE_ACM, 13) and netwatch.is_adapter_change(netwatch.SOURCE_ACM, 14)
+    assert not netwatch.is_adapter_change(netwatch.SOURCE_ACM, 10) and not netwatch.is_adapter_change(netwatch.SOURCE_MSM, 13)
+
+
+def test_adapter_auto_refresh_and_dual_follows_plug():
+    """외장 자동 인식 (11-23): 꽂기·뽑기 알림 → 설정 화면 상태가 저절로 바뀌고, 예비 자동 전환은 뽑으면 멈췄다가 다시 꽂으면 켜짐."""
+    svc = SimWifiService(delay=0.02, external="Wi-Fi 2")
+    app, eng, win = _scan_window(svc)
+    ctl, s = win.ctl, win.settings_scr
+    win.rail.settings.click()
+    assert _pump(app, 10, lambda: s.dual.isEnabled())
+    s.dual.click()
+    assert _pump(app, 10, eng.dual_running)
+    svc.external = None                                              # 뽑음 -> WLAN 알림 (서비스 스레드에서 오는 것처럼)
+    ctl._mark_adapter_dirty()
+    assert _pump(app, 10, lambda: "인식되지 않음" in s.adapter_row.desc.text() and not eng.dual_running())
+    assert "빠져 멈췄습니다" in s.dual_row.desc.text() and not s.dual.isEnabled()
+    svc.external = "Wi-Fi 2"                                         # 다시 꽂음
+    ctl._mark_adapter_dirty()
+    assert _pump(app, 10, lambda: "인식됨" in s.adapter_row.desc.text() and eng.dual_running())
+    eng.stop_dual(wait=2)
+    win._closing = True
+    win.close()
+
+
+def test_dual_locks_scan_features_and_restores_on_unplug():
+    """예비 연결이 도는 동안 갈아타기 설정·탐색 측정은 자동으로 꺼짐, 저장값은 그대로라 외장을 뽑으면(예비 연결 멈춤) 원래대로 (11-23)."""
+    svc = SimWifiService(delay=0.02, external="Wi-Fi 2")
+    app, eng, win = _scan_window(svc)
+    s = win.settings_scr
+    win.prefs.set("switch/auto_search", True)
+    s.search.setChecked(True)
+    win.rail.settings.click()
+    assert _pump(app, 10, lambda: s.dual.isEnabled())
+    s.dual.click()
+    assert _pump(app, 10, lambda: eng.dual_running() and win.scan.locked)
+    assert not s.search.isChecked() and not s.search.isEnabled() and not s.auto.isEnabled()
+    assert win.prefs.get("switch/auto_search")                       # 저장값은 그대로
+    assert not win.scan.measure_btn.isEnabled() and win.scan.lock_note.isVisibleTo(win.scan)
+    svc.external = None                                              # 외장을 뽑음 -> 예비 연결 멈춤 -> 원래대로
+    win.ctl._mark_adapter_dirty()
+    assert _pump(app, 10, lambda: not eng.dual_running() and not win.scan.locked)
+    assert s.search.isChecked() and s.search.isEnabled() and s.auto.isEnabled()
     win._closing = True
     win.close()

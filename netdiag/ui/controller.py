@@ -14,6 +14,7 @@ from netdiag.engine import BASELINE, DIAGNOSIS, IDLE
 PUMP_MS = 200
 
 
+ADAPTER_RECHECK_SEC = 3.0     # 어댑터 알림 뒤 한 번 더 확인 (장치 인식이 늦을 때)
 NET_POLL_SEC = 30            # 알림이 될 때 주기 확인 (같은 Wi-Fi 의 신호 세기 표시)
 NET_POLL_FALLBACK_SEC = 5    # 알림을 못 쓸 때 (Windows 아님·WLAN 서비스 없음)
 NET_SETTLE_SEC = 12          # 알림 뒤 이만큼은 NET_SETTLE_STEP 마다 다시 읽음: 알림이 새 연결의 주소·경로가 잡히기 전에 와서
@@ -41,6 +42,8 @@ class AppController(QObject):
         # Wi-Fi 정보 다시 읽기 (11-22): Windows 알림이 오면 바로, 그 밖에는 NET_POLL_SEC 마다 (신호 세기 표시용).
         # 측정 중이 아닐 때만 (측정 중 Wi-Fi 변경은 Engine 이 측정값으로 감지). start_net_watch() 를 불러야 켜짐 (실제 실행만)
         self.watcher, self._net_dirty, self._net_last, self.net_poll_sec = None, False, time.time(), None
+        # 외장 어댑터 다시 읽기 (11-23): 꽂기·뽑기·연결 변화 알림이 오면 바로 + 3초 뒤 한 번 더 (장치 인식이 늦을 때)
+        self._adapter_due = []
         self._settle_until = 0.0
 
     # ------------------------------------------------------------------ 상태
@@ -55,7 +58,7 @@ class AppController(QObject):
     def start_net_watch(self):
         """Wi-Fi 변경 알림 등록 + 주기 확인 켜기. 알림을 못 쓰면 짧은 주기로만. -> 알림 사용 여부."""
         from netdiag.netwatch import WlanWatcher
-        self.watcher = WlanWatcher(self._mark_net_dirty)
+        self.watcher = WlanWatcher(self._mark_net_dirty, self._mark_adapter_dirty)
         ok = self.watcher.start()
         self.net_poll_sec = NET_POLL_SEC if ok else NET_POLL_FALLBACK_SEC
         return ok
@@ -64,6 +67,22 @@ class AppController(QObject):
         if self.watcher:
             self.watcher.stop()
         self.net_poll_sec = None
+
+    def _mark_adapter_dirty(self):
+        now = time.time()                        # WLAN 서비스 스레드: 목록에 시각만 넣음 (pump 가 처리)
+        self._adapter_due = [now, now + ADAPTER_RECHECK_SEC]
+
+    def _check_adapter(self, now=None):
+        """pump 에서: 예정된 시각이 지났으면 외장 어댑터 상태를 다시 요청 (실험 기능 창구가 있을 때만, 측정 중에도)."""
+        if not self._adapter_due or getattr(self.engine, "wifi", None) is None:
+            return False
+        now = now or time.time()
+        due = [t for t in self._adapter_due if t > now]
+        if len(due) == len(self._adapter_due):
+            return False
+        self._adapter_due = due
+        self.engine.request_wifi_adapter()
+        return True
 
     def _mark_net_dirty(self):
         self._net_dirty = True                   # WLAN 서비스 스레드에서 옴: 깃발만 (화면 스레드의 pump 가 처리)
@@ -90,6 +109,7 @@ class AppController(QObject):
 
     def pump(self):
         self._check_network()
+        self._check_adapter()
         while True:
             try:
                 fn = self._posts.get_nowait()

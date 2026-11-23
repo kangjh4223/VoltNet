@@ -11,6 +11,8 @@ import sys
 SOURCE_ACM, SOURCE_MSM = 0x08, 0x10
 # ACM: connection_complete=10, disconnected=21 / MSM: connected=4, roaming_end=6, disconnected=10
 TRIGGERS = {SOURCE_ACM: {10, 21}, SOURCE_MSM: {4, 6, 10}}
+# ACM: interface_arrival=13, interface_removal=14 (무선 어댑터를 꽂거나 뽑음, 11-23 설정 화면 외장 어댑터 자동 인식)
+ADAPTER_CODES = {SOURCE_ACM: {13, 14}}
 
 
 def is_trigger(source, code):
@@ -18,9 +20,15 @@ def is_trigger(source, code):
     return code in TRIGGERS.get(source, ())
 
 
+def is_adapter_change(source, code):
+    """무선 어댑터를 꽂거나 뽑았는지."""
+    return code in ADAPTER_CODES.get(source, ())
+
+
 class WlanWatcher:
-    def __init__(self, on_change):
-        self.on_change = on_change
+    def __init__(self, on_change, on_adapter=None):
+        """on_adapter: 어댑터를 꽂거나 뽑았을 때, 또는 어느 어댑터든 연결이 바뀌었을 때 (외장 상태 다시 읽기, 가볍게)."""
+        self.on_change, self.on_adapter = on_change, on_adapter
         self._handle = None
         self._cb = None                          # ctypes 콜백 참조를 붙잡아 둠 (풀리면 Windows 가 죽은 주소를 부름)
 
@@ -44,8 +52,11 @@ class WlanWatcher:
             def cb(p, _ctx):
                 try:
                     n = p.contents
-                    if is_trigger(n.source, n.code):
+                    adapter = is_adapter_change(n.source, n.code)
+                    if is_trigger(n.source, n.code) or adapter:
                         self.on_change()
+                        if self.on_adapter:
+                            self.on_adapter()
                 except Exception:                # 서비스 스레드에서 예외가 나면 안 됨
                     pass
 

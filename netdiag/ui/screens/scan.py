@@ -24,6 +24,7 @@ class ScanScreen(QWidget):
     def __init__(self):
         super().__init__()
         self.scan, self.measured, self.busy = None, None, None
+        self.locked = False                      # 예비 연결이 도는 중 (외장을 그쪽이 씀): 측정·갈아타기 막음 (11-23)
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
         self.area = area = QScrollArea()
@@ -72,6 +73,9 @@ class ScanScreen(QWidget):
         col.addWidget(self.progress)
         self.reason = label("", wrap=True)                # 측정 뒤 판단
         col.addWidget(self.reason)
+        self.lock_note = label("예비 연결이 켜져 있는 동안은 측정·전환을 하지 않습니다.", "muted", wrap=True)
+        self.lock_note.hide()
+        col.addWidget(self.lock_note)
         brow = QHBoxLayout()
         self.measure_btn = button("빠른 측정", "primary")   # 11-22 사용자: '후보 재 보기' 는 길어서
         self.measure_btn.setToolTip("후보 Wi-Fi 에 잠깐씩 연결해 실제 속도·응답을 잽니다 (약 1분)")
@@ -106,15 +110,19 @@ class ScanScreen(QWidget):
         """kind: 'scan' / 'measure' / 'switch' / None."""
         self.busy = kind
         self.refresh.setEnabled(kind is None)
-        self.measure_btn.setEnabled(kind is None and bool(self.scan))
+        self.measure_btn.setEnabled(kind is None and bool(self.scan) and not self.locked)
         self.measure_btn.setText("측정 중…" if kind == "measure" else "빠른 측정")
-        self.switch_btn.setEnabled(kind is None)
+        self.switch_btn.setEnabled(kind is None and not self.locked)
         if kind == "switch":
             self.switch_btn.setText("갈아타는 중…")
         if kind == "scan" and not self.scan:
             self.empty.setText("주변 Wi-Fi 를 찾는 중…")
         if kind is None:
             self.render()
+
+    def set_locked(self, locked):
+        self.locked = bool(locked)
+        self.render()
 
     def set_progress(self, text):
         self.progress.setText(text)
@@ -141,7 +149,9 @@ class ScanScreen(QWidget):
         self.switch_btn.setVisible(best is not None)
         if best is not None:
             self.switch_btn.setText(f"갈아타기: {best['ssid']}")
-        self.measure_btn.setEnabled(self.busy is None and bool(self.scan))
+        self.measure_btn.setEnabled(self.busy is None and bool(self.scan) and not self.locked)
+        self.switch_btn.setEnabled(self.busy is None and not self.locked)
+        self.lock_note.setVisible(self.locked)
         if self.busy is None:
             self.set_progress("")
 
