@@ -130,6 +130,70 @@ def _med(vals):
     return statistics.median(v) if v else None
 
 
+# ---------- 짧은 측정의 튐 막기 (2026-11-24) ----------
+# 3초 평소 구간은 잠깐 튄 값(스캔 직후, 연결 직후, 옆 기기 트래픽)에 점수가 크게 흔들린다.
+# ① 튐이 생기는 때를 피하고(settle_wait) ② 그래도 평소 구간이 의심스러우면 평소 구간을 한 번 더 잰다(idle_suspect).
+# 연장 여부는 결과가 바뀔지가 아니라 측정값만 보고 정한다 (점수가 틀렸으면 '결과가 바뀔지'도 믿을 수 없어서).
+EXTEND_DEFAULT = {"sec": 5, "spike_ratio": 3.0, "spike_min_ms": 20, "gw_loss_pct": 5, "ext_loss_n": 1,
+                  "min_ext_frac": 0.5, "est_connect_sec": 10}
+
+
+def extend_cfg(pc):
+    return {**EXTEND_DEFAULT, **(pc.get("extend") or {})}
+
+
+def settle_wait(now, last_scan_at, fresh, pc):
+    """측정을 시작하기 전에 쉴 초. 스캔이 끝난 뒤 scan_settle_sec, 새로 연결했으면 connect_settle_sec 이 지나도록."""
+    w = 0.0
+    if last_scan_at is not None:
+        w = max(w, last_scan_at + pc.get("scan_settle_sec", 2) - now)
+    if fresh:
+        w = max(w, pc.get("connect_settle_sec", 1))
+    return max(0.0, w)
+
+
+def _spike(samples, ec):
+    rtts = [r for _, r in samples if r is not None]
+    if len(rtts) < 5:
+        return None
+    p50, p90 = _pct(rtts, 50), _pct(rtts, 90)
+    if p90 >= ec["spike_ratio"] * max(p50, 1) and p90 - p50 >= ec["spike_min_ms"]:
+        return p50, p90
+    return None
+
+
+def idle_suspect(raw, pc):
+    """평소 구간(gw_idle·ext_idle·dns)이 잠깐 튄 것처럼 보이면 이유 문구, 아니면 None (순수 함수).
+    - 외부 ping 이 기대 개수의 절반도 안 옴 (응답 시간 초과가 몰림)
+    - 외부 ping 손실 / 공유기 ping 손실 5% 이상
+    - 몇 개만 튐: p90 이 p50 의 3배 이상이고 20ms 이상 차이
+    - DNS 질의 실패"""
+    ec = extend_cfg(pc)
+    gw, ex = raw.get("gw_idle") or [], raw.get("ext_idle") or []
+    expect = pc.get("idle_sec", 3) / pc["ext_interval_sec"] if pc.get("ext_interval_sec") else 0
+    if expect and len(ex) < ec["min_ext_frac"] * expect:
+        return f"외부 응답 {len(ex)}개뿐"
+    lost = sum(r is None for _, r in ex)
+    if lost >= ec["ext_loss_n"]:
+        return f"외부 손실 {lost}/{len(ex)}"
+    if gw and 100.0 * sum(r is None for _, r in gw) / len(gw) >= ec["gw_loss_pct"]:
+        return f"공유기 손실 {sum(r is None for _, r in gw)}/{len(gw)}"
+    for name, s in (("공유기", gw), ("외부", ex)):
+        sp = _spike(s, ec)
+        if sp:
+            return f"{name} 응답 튐 (중앙값 {sp[0]:.0f} · p90 {sp[1]:.0f}ms)"
+    if any(d is None for d in raw.get("dns") or []):
+        return "DNS 실패"
+    return None
+
+
+def extend_allowed(elapsed, n_left, pc):
+    """연장해도 남은 후보를 잴 시간이 남는지 (순수 함수). n_left: 이 후보 뒤에 남은 후보 수."""
+    ec = extend_cfg(pc)
+    per = pc.get("idle_sec", 3) + pc.get("dl_sec", 2) + ec["est_connect_sec"]
+    return pc.get("budget_sec", 120) - elapsed - n_left * per >= ec["sec"]
+
+
 def summarize(raw):
     """probe_live.measure() 의 원시 결과 -> 지표 dict.
     idle = 다운로드 전 구간, load = 다운로드 중 구간. bloat = 다운로드 중 RTT 중앙값 - 평소 중앙값."""

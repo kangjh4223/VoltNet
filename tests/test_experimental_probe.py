@@ -210,3 +210,63 @@ def test_default_min_gain_blocks_noise_but_keeps_real_switch():
     assert sw["min_gain_abs"] == 10
     assert choose_switch([_r("home", 70.5, True), _r("hotspot", 72.8)], sw)["switch"] is False
     assert choose_switch([_r("home", 57.3, True), _r("hotspot", 73.3)], sw)["switch"] is True
+
+
+# ---------- 짧은 측정의 튐 막기 (2026-11-24) ----------
+from netdiag.experimental.probe import extend_allowed, idle_suspect, settle_wait  # noqa: E402
+
+
+def _pc():
+    return load_switch_config()["probe"]
+
+
+def _pings(vals, step=0.05):
+    return [(i * step, v) for i, v in enumerate(vals)]
+
+
+def _idle(gw=None, ext=None, dns=None):
+    return {"gw_idle": _pings(gw if gw is not None else [3.0] * 60),
+            "ext_idle": _pings(ext if ext is not None else [30.0] * 12, 0.25),
+            "dns": dns if dns is not None else [10.0, 11.0, 9.0]}
+
+
+def test_idle_suspect_quiet_is_none():
+    assert idle_suspect(_idle(), _pc()) is None
+
+
+def test_idle_suspect_catches_scan_like_gateway_spike():
+    # 11/23 실측과 비슷: 평소 3ms 인데 몇 개만 100~246ms
+    gw = [3.0] * 50 + [120.0, 246.0, 90.0, 150.0, 80.0, 60.0, 40.0, 70.0, 3.0, 3.0]
+    why = idle_suspect(_idle(gw=gw), _pc())
+    assert why and why.startswith("공유기 응답 튐")
+
+
+def test_idle_suspect_small_ms_spread_is_not_spike():
+    # 1 → 4ms 는 배수로는 크지만 절대 차이가 작아서 튐이 아님
+    gw = [1.0] * 50 + [4.0] * 10
+    assert idle_suspect(_idle(gw=gw), _pc()) is None
+
+
+def test_idle_suspect_loss_and_few_replies_and_dns():
+    pc = _pc()
+    assert idle_suspect(_idle(ext=[30.0] * 10 + [None, None]), pc).startswith("외부 손실")
+    assert idle_suspect(_idle(ext=[30.0] * 4), pc).startswith("외부 응답 4개")
+    assert idle_suspect(_idle(gw=[3.0] * 55 + [None] * 5), pc).startswith("공유기 손실")
+    assert idle_suspect(_idle(dns=[10.0, None, 9.0]), pc) == "DNS 실패"
+
+
+def test_settle_wait_after_scan_and_connect():
+    pc = {"scan_settle_sec": 2, "connect_settle_sec": 1}
+    assert settle_wait(100.0, None, False, pc) == 0.0
+    assert settle_wait(100.0, 99.5, False, pc) == 1.5          # 스캔 끝나고 0.5초 → 1.5초 더
+    assert settle_wait(100.0, 90.0, False, pc) == 0.0          # 오래전 스캔
+    assert settle_wait(100.0, 90.0, True, pc) == 1.0           # 방금 연결
+    assert abs(settle_wait(100.0, 99.9, True, pc) - 1.9) < 1e-9
+
+
+def test_extend_allowed_keeps_time_for_remaining_candidates():
+    pc = _pc()   # budget 120, 후보마다 3 + 2 + 10 = 15초, 연장 5초
+    assert extend_allowed(0, 4, pc)                 # 120 - 60 >= 5
+    assert extend_allowed(100, 0, pc)               # 마지막 후보, 20초 남음
+    assert extend_allowed(100, 1, pc)               # 20 - 15 = 5 → 딱 됨
+    assert not extend_allowed(101, 1, pc)           # 19 - 15 = 4 < 5

@@ -190,7 +190,7 @@ def test_run_probes_stops_when_probe_adapter_disappears(monkeypatch):
         state["Wi-Fi 2"]["ssid"] = ssid
         return True, 1.0, ("10.0.0.2", "10.0.0.1", "10.0.0.1"), ""
 
-    def measure(ip, gw, dns, cfg, download=True):
+    def measure(ip, gw, dns, cfg, download=True, **kw):
         gone["now"] = True  # 첫 후보를 재는 도중에 뽑힘
         return {"internet": False, "gw_idle": [], "gw_load": [], "ext_idle": [], "ext_load": [], "dns": [],
                 "tcp": [], "dl_mbps": None}
