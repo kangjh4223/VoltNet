@@ -1,6 +1,6 @@
 """실험 기능 wifi-scan 의 순수 함수 (IE 파서, 후보 순위)."""
 from netdiag.experimental.ies import parse_ies
-from netdiag.experimental.scan import build_candidates, group_targets, router_key
+from netdiag.experimental.scan import build_candidates, group_targets, load_comparable, router_key
 
 CFG = {"min_rssi_dbm": -70, "client_streams": 2,
        "prescore": {"rssi_best": -50, "rssi_worst": -80, "w_signal": 50, "rate_ref_mbps": 1200, "w_rate": 20,
@@ -68,7 +68,9 @@ def test_candidates_filter_and_order():
     rows = build_candidates(bl, nets, CFG)
     by = {r["ssid"]: r for r in rows}
     assert rows[0]["ssid"] == "home"
-    assert [r["ssid"] for r in rows if r["eligible"] and not r["connected"]] == ["open", "good", "busy"]
+    # busy 만 BSS Load 가 있어서 BSS Load 는 모두 뺌 (load_comparable) → good·busy 는 신호·속도가 같아 순서 상관없음
+    elig = [r["ssid"] for r in rows if r["eligible"] and not r["connected"]]
+    assert elig[0] == "open" and set(elig[1:]) == {"good", "busy"}
     assert by["good"]["best"]["rssi_dbm"] == -55 and len(by["good"]["bssids"]) == 2
     assert by["busy"]["best"]["cochannel"] == 1                         # home 과 같은 채널
     assert by["good"]["best"]["cochannel"] == 1                         # 같은 SSID 라도 다른 공유기(메시)는 간섭
@@ -117,3 +119,28 @@ def test_group_targets_connected_dual_uses_current_band():
     targets, skipped = group_targets(rows, current_band="5")
     assert [r["ssid"] for r in targets] == ["dual", "r24"]
     assert [(r["ssid"], reps) for r, reps in skipped] == [("r5", ["dual"])]
+
+
+# ---------- BSS Load 가 있는 공유기만 깎이지 않게 (2026-11-24) ----------
+def test_bss_load_ignored_when_some_candidates_lack_it():
+    # 학교 AP(알려 줌, 사용률 90%)와 핫스팟(안 알려 줌). 예전엔 학교만 -27 -10 깎였다
+    bl = [bss("home", "aa:00:00:00:00:01", -50, ch=36),
+          bss("school", "bb:00:00:00:00:01", -55, ch=149, ies=ie(11, [20, 0, 230, 0, 0])),
+          bss("hotspot", "cc:00:00:00:00:01", -55, ch=44)]
+    rows = build_candidates(bl, [net("home", connected=True), net("school"), net("hotspot")], CFG)
+    by = {r["ssid"]: r for r in rows}
+    assert not load_comparable(rows)
+    assert "util" not in by["school"]["parts"] and "stations" not in by["school"]["parts"]
+    assert by["school"]["prescore"] == by["hotspot"]["prescore"]
+
+
+def test_bss_load_used_when_all_candidates_have_it():
+    bl = [bss("home", "aa:00:00:00:00:01", -50, ch=36, ies=ie(11, [2, 0, 25, 0, 0])),
+          bss("busy", "bb:00:00:00:00:01", -55, ch=149, ies=ie(11, [20, 0, 230, 0, 0])),
+          bss("calm", "cc:00:00:00:00:01", -55, ch=44, ies=ie(11, [1, 0, 10, 0, 0])),
+          bss("far", "dd:00:00:00:00:01", -78, ch=100)]           # 갈 수 없는 후보(신호 약함)는 비교에 안 셈
+    rows = build_candidates(bl, [net("home", connected=True), net("busy"), net("calm"), net("far")], CFG)
+    by = {r["ssid"]: r for r in rows}
+    assert load_comparable(rows)
+    assert by["busy"]["parts"]["util"] < by["calm"]["parts"]["util"] < 0
+    assert by["calm"]["prescore"] > by["busy"]["prescore"]

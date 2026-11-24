@@ -99,17 +99,34 @@ def enrich_bss(bss_list, client_streams=2):
     return out
 
 
-def prescore(e, cfg):
-    """연결 전 점수와 항목별 기여(설명용)."""
+def has_load(e):
+    """공유기가 BSS Load(접속 기기 수·채널 사용률)를 알려 줬는지."""
+    return e is not None and e.get("channel_util_pct") is not None
+
+
+def prescore(e, cfg, use_load=True):
+    """연결 전 점수와 항목별 기여(설명용).
+    use_load=False 거나 BSS Load 가 없으면 채널 사용률·기기 수 항목을 뺀다 (parts 에도 없음)."""
     p = cfg["prescore"]
     span = p["rssi_best"] - p["rssi_worst"]
     sig = min(max((e["rssi_dbm"] - p["rssi_worst"]) / span, 0.0), 1.0) * p["w_signal"]
     rate = min(e["max_rate_mbps"] / p["rate_ref_mbps"], 1.0) * p["w_rate"]
-    util = -(e["channel_util_pct"] or 0) / 100 * p["w_util"]
-    sta = -min(e["station_count"] or 0, p["max_stations"]) * p["w_stations"]
     co = -min(e["cochannel"], p["max_cochannel"]) * p["w_cochannel"]
-    parts = {"signal": sig, "rate": rate, "util": util, "stations": sta, "cochannel": co}
+    parts = {"signal": sig, "rate": rate}
+    if use_load and has_load(e):
+        parts["util"] = -e["channel_util_pct"] / 100 * p["w_util"]
+        parts["stations"] = -min(e["station_count"] or 0, p["max_stations"]) * p["w_stations"]
+    parts["cochannel"] = co
     return round(sum(parts.values()), 1), {k: round(v, 1) for k, v in parts.items()}
+
+
+def load_comparable(rows):
+    """후보끼리 BSS Load 를 공정하게 비교할 수 있는지 (순수 함수, 2026-11-24).
+    BSS Load 는 공유기가 알려 줄 때만 온다 (기업·학교 AP 는 보내고 가정용·핫스팟은 안 보내는 경우가 많음).
+    예전엔 없으면 사용률 0%·기기 0대로 계산해서, 알려 준 공유기만 최대 45점 깎여 오히려 불리했다.
+    → 비교 대상(갈 수 있는 후보 + 지금 연결) 모두에 있을 때만 쓰고, 하나라도 없으면 모두 뺀다 (probe.align_download 와 같은 방식)."""
+    have = [has_load(r["best"]) for r in rows if r["best"] is not None and r["eligible"]]
+    return bool(have) and all(have)
 
 
 def build_candidates(bss_list, networks, cfg):
@@ -141,12 +158,14 @@ def build_candidates(bss_list, networks, cfg):
         best = bsss[0] if bsss else None
         row = {"ssid": ssid, "profile": n.get("profile") or None, "connected": bool(n.get("connected")),
                "auth": n.get("auth"), "best": best, "bssids": bsss, "prescore": None, "parts": None}
-        if best:
-            row["prescore"], row["parts"] = prescore(best, cfg)
         row["reason"] = _ineligible_reason(row, n, cfg)
         row["eligible"] = row["reason"] is None
         row["open"] = bool(n) and not n.get("has_profile") and not n.get("security") and not row["connected"]
         rows.append(row)
+    use_load = load_comparable(rows)
+    for row in rows:
+        if row["best"]:
+            row["prescore"], row["parts"] = prescore(row["best"], cfg, use_load)
     rows.sort(key=lambda r: (not r["connected"], not r["eligible"], -(r["prescore"] or -999)))
     return rows
 
