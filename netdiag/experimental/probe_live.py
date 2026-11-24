@@ -610,27 +610,45 @@ def connect(alias, profile, ssid, timeout=20.0, retries=2, trace=None):
     return False, took, (None, None, None), f"시간 초과 (IP 를 못 받음{again})"
 
 
-def measure(src, gw, dns_server, cfg, download=True):
-    """지금 연결로 짧게 잰다. 원시 결과 dict (probe.summarize 로 요약)."""
+def measure(src, gw, dns_server, cfg, download=True, fresh=False, can_extend=False):
+    """지금 연결로 짧게 잰다. 원시 결과 dict (probe.summarize 로 요약).
+    fresh: 방금 연결함 (연결 직후 connect_settle_sec 쉼). 스캔 직후면 scan_settle_sec 쉼 (probe.settle_wait).
+    can_extend: 평소 구간이 의심스러우면(probe.idle_suspect) 평소 구간을 extend.sec 더 잰다 (한 번, 합친 구간으로 점수)."""
+    from netdiag.experimental import wlanapi
+    from netdiag.experimental.probe import extend_cfg, idle_suspect, settle_wait
     pc = cfg["probe"]
     raw = {"internet": internet_ok(src)}
     if not raw["internet"]:
         raw["internet_retry"] = True
         time.sleep(1.0)
         raw["internet"] = internet_ok(src)
+    wait = settle_wait(time.perf_counter(), wlanapi.LAST_SCAN_AT, fresh, pc)
+    if wait:
+        raw["settle_sec"] = round(wait, 2)
+        time.sleep(wait)
     gwp = Pinger(src, gw, pc["gw_interval_sec"])
     exp = Pinger(src, pc["ext_host"], pc["ext_interval_sec"])
     gwp.start()
     exp.start()
-    t_end = time.perf_counter() + pc["idle_sec"]
     dns, tcp = [], []
-    while time.perf_counter() < t_end:
-        dns.append(dns_query_ms(src, dns_server, pc["dns_name"]))
-        if raw["internet"]:
-            tcp.append(tcp_connect_ms(src, pc["tcp_host"]))
-        rest = t_end - time.perf_counter()
-        if rest > 0:
-            time.sleep(min(pc["idle_sec"] / pc["dns_count"], rest))
+
+    def idle_for(sec):
+        t_end = time.perf_counter() + sec
+        while time.perf_counter() < t_end:
+            dns.append(dns_query_ms(src, dns_server, pc["dns_name"]))
+            if raw["internet"]:
+                tcp.append(tcp_connect_ms(src, pc["tcp_host"]))
+            rest = t_end - time.perf_counter()
+            if rest > 0:
+                time.sleep(min(pc["idle_sec"] / pc["dns_count"], rest))
+
+    idle_for(pc["idle_sec"])
+    if can_extend:
+        why = idle_suspect({"gw_idle": list(gwp.samples.get("idle", [])),
+                            "ext_idle": list(exp.samples.get("idle", [])), "dns": dns}, pc)
+        if why:
+            raw["extended"] = why
+            idle_for(extend_cfg(pc)["sec"])
     raw["dl_mbps"], raw["dl_error"] = None, None
     if not download:
         raw["dl_error"] = "다운로드 안 함 (데이터 요금제 네트워크이거나 --no-download)"

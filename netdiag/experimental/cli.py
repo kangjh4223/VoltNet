@@ -372,7 +372,7 @@ def _run_probes(alias, targets, cfg, args, t_start, created):
     """후보마다 연결 → 측정. 원래 네트워크로 돌아가는 건 부르는 쪽에서.
     열린 Wi-Fi 는 임시 프로필을 만들고 created 에 넣는다 (부르는 쪽에서 지움)."""
     from netdiag.experimental import probe_live as pl
-    from netdiag.experimental.probe import align_download, summarize, postscore
+    from netdiag.experimental.probe import align_download, extend_allowed, extend_cfg, summarize, postscore
     pc = cfg["probe"]
     meas = args.probe_iface or alias
     have = set(pl.profile_names(meas)) if meas != alias else None
@@ -386,7 +386,7 @@ def _run_probes(alias, targets, cfg, args, t_start, created):
     memo = _memo(args)
     salt = memo["salt"] if memo else None
     adapter = pl.wifi_state(meas).get("description")
-    for r in targets:
+    for i_r, r in enumerate(targets):
         if time.perf_counter() - t_start > pc["budget_sec"]:
             print(f"  {r['ssid']}: 시간 제한({pc['budget_sec']}초)으로 건너뜀")
             continue
@@ -445,7 +445,9 @@ def _run_probes(alias, targets, cfg, args, t_start, created):
         metered = pl.is_metered(prof)
         t_m = time.perf_counter()
         portal = _try_portal(ip, cfg, args)
-        raw = pl.measure(ip, gw, dns, cfg, download=not args.no_download and not metered)
+        can_extend = extend_allowed(time.perf_counter() - t_start, len(targets) - i_r - 1, pc)
+        raw = pl.measure(ip, gw, dns, cfg, download=not args.no_download and not metered, fresh=not already,
+                         can_extend=can_extend)
         raw["wifi"] = pl.wifi_state(meas)
         raw["connect_sec"] = None if already else round(csec, 2)
         m = summarize(raw)
@@ -470,6 +472,8 @@ def _run_probes(alias, targets, cfg, args, t_start, created):
             print(f" {'이미 연결' if already else f'{csec:.1f}초'} · 점수 {score} · "
                   f"다운 {_fmt(m['dl_mbps'], 'Mbps')} · 외부 {_fmt(m['ext_p50'], 'ms')} · "
                   f"공유기 p90 {_fmt(m['gw_p90'], 'ms', 1)} · 사용 중 {_fmt(m.get('ext_load_p50'), 'ms')}")
+        if raw.get("extended"):
+            print(f"    ※ 평소 구간이 튀어서({raw['extended']}) {extend_cfg(pc)['sec']}초 더 측정했습니다 (점수는 합친 구간 기준)")
         if m["internet"]:
             rec["line"] = _line_of(ip, ref_ip, isp_cache, salt)
             ln = rec["line"]

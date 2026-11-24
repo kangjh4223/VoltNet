@@ -87,7 +87,7 @@ def test_run_probes_skips_known_unconnectable_and_remembers(monkeypatch):
         state["Wi-Fi 2"]["ssid"] = ssid
         return True, 1.0, ("172.20.10.2", "172.20.10.1", "172.20.10.1"), ""
 
-    def measure(ip, gw, dns, cfg, download=True):
+    def measure(ip, gw, dns, cfg, download=True, **kw):
         return {"internet": True, "gw_idle": [(0, 3.0)], "gw_load": [], "ext_idle": [(0, 40.0)], "ext_load": [],
                 "dns": [3.0], "tcp": [30.0], "dl_mbps": None}
 

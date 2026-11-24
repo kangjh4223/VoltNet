@@ -30,7 +30,15 @@
     "dl_host": "speed.cloudflare.com",
     "dl_path": "/__down?bytes=25000000",
     "max_networks": 5,
-    "budget_sec": 120
+    "budget_sec": 120,
+    "_comment_settle": "2026-11-24: 스캔이 끝난 뒤 scan_settle_sec, 새로 연결한 뒤 connect_settle_sec 쉬고 측정 시작 (스캔·연결 직후 공유기 응답이 튐)",
+    "scan_settle_sec": 2,
+    "connect_settle_sec": 1,
+    "extend": {
+      "_comment": "평소 구간이 의심스러우면(외부 응답이 기대의 절반 미만, 외부 손실 ext_loss_n 개 이상, 공유기 손실 gw_loss_pct 이상, p90 >= p50 x spike_ratio 이고 spike_min_ms 이상 차이, DNS 실패) 평소 구간을 sec 초 더 잼. 네트워크마다 한 번, 남은 후보를 잴 시간(후보마다 idle+dl+est_connect_sec)이 남을 때만. 점수는 합친 구간",
+      "sec": 5, "spike_ratio": 3.0, "spike_min_ms": 20, "gw_loss_pct": 5, "ext_loss_n": 1,
+      "min_ext_frac": 0.5, "est_connect_sec": 10
+    }
   },
   "portal": {
     "_comment": "로그인 페이지(캡티브 포털) 자동 동의. 동의 버튼만 있는 HTML form 만 제출 (사용자 입력 칸이 있으면 안 누름)",

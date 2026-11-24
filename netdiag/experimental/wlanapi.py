@@ -12,6 +12,9 @@ import time
 from ctypes import wintypes
 
 ERROR_SUCCESS = 0
+# 마지막 스캔이 끝나는 시각 (perf_counter). 스캔하는 동안·직후엔 같은 공간의 공유기 응답이 튀어서(11/23 실측: 중앙값 3 → 8~23ms,
+# 최대 246ms) 짧은 측정이 이 뒤 잠깐 쉬고 시작한다 (probe_live.measure, probe.scan_settle_sec)
+LAST_SCAN_AT = None
 ERROR_ACCESS_DENIED = 5
 
 WLAN_AVAILABLE_NETWORK_CONNECTED = 0x1
@@ -171,6 +174,9 @@ class Wlan:
     def scan(self, guid, wait_sec=4.0):
         """새 스캔을 요청하고 wait_sec 기다린다. 요청이 거절돼도 (예: 이미 스캔 중) 예외 없이 False."""
         rc = self.dll.WlanScan(self.handle, ctypes.byref(guid), None, None, None)
+        if rc == ERROR_SUCCESS:
+            global LAST_SCAN_AT
+            LAST_SCAN_AT = time.perf_counter() + (wait_sec or 0)   # 스캔이 끝나는 때 (측정은 이 뒤 잠깐 쉬고 시작)
         if rc == ERROR_SUCCESS and wait_sec:
             time.sleep(wait_sec)
         return rc == ERROR_SUCCESS
