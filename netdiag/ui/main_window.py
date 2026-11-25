@@ -67,6 +67,9 @@ class ScreenFade(QWidget):
         self.old_blur, self.new_blur = soft_blur(old_pm), soft_blur(new_pm)
         self.t = 0.0
         self.setAttribute(Qt.WA_TransparentForMouseEvents)
+        # 불투명: 장면마다 아래 진짜 화면까지 다시 그리지 않게 (안 그러면 진단 화면이 장면마다 30ms, 11-25 측정)
+        self.setAttribute(Qt.WA_OpaquePaintEvent)
+        self.setAttribute(Qt.WA_NoSystemBackground)
         self.setGeometry(parent.rect())
         self.anim = QVariantAnimation(self)
         self.anim.valueChanged.connect(self._step)
@@ -149,8 +152,8 @@ class ScreenFade(QWidget):
         self.anim.stop()
         if self._on_step:
             self._on_step(1.0)
-        self.close_now()
-        done(self)
+        done(self)                               # 멈춰 둔 진짜 화면을 먼저 깨우고(_thaw)
+        self.close_now()                         # 그다음 치움: 거꾸로면 한 장면 동안 빈 바탕이 번쩍였음 (11-25 '전환 직후 끊김')
 
     def close_now(self):
         self._then = None
@@ -968,7 +971,7 @@ class MainWindow(QMainWindow):
             fade = ScreenFade(self.stack, cur.grab(), target.grab(), direction, 0, None,
                               on_step=self.rail.follow_to, interactive=True)
             self._freeze(cur)                    # 끄는 동안 아래 진짜 화면은 안 그림
-            self._peek = {"tab": order[i], "fade": fade}
+            self._peek = {"tab": order[i], "fade": fade, "target": target}
             self.rail.peek(order[i])
         self._peek["fade"].set_t(t)
         if t >= 1.0:
@@ -985,6 +988,10 @@ class MainWindow(QMainWindow):
         go = self._drag.commit()
         pk["settling"] = True
         fade = pk["fade"]
+        if go:                                   # 넘어감: 진짜 화면을 지금 바꿔 두고(그림 아래에서), 끝나기 직전에 그림
+            self._thaw()
+            self.stack.setCurrentWidget(pk["target"])
+            self._freeze(pk["target"])
         rest = (1.0 - fade.t) if go else fade.t
         fade.settle(1.0 if go else 0.0, int(self.anim_ms * max(0.35, rest)),
                     (lambda: self._drag_done(True)) if go else (lambda: self._drag_done(False)))
@@ -995,19 +1002,19 @@ class MainWindow(QMainWindow):
         self._drag.finish(time.monotonic(), committed)
         if pk is None:
             return
-        pk["fade"].close_now()
-        self._thaw()
+        self._thaw()                             # 진짜 화면을 먼저 깨우고 그다음 그림을 치움 (빈 바탕 번쩍임 방지)
         self.rail.end_follow()
         if committed:
             self.go(pk["tab"])                   # 진짜 화면 바꿈 (그림은 이미 끝 위치라 애니메이션 없이)
+        pk["fade"].close_now()
 
     def _drag_cancel_now(self):
         self._release.stop()
         pk, self._peek = self._peek, None
         if pk is not None:
             import time
-            pk["fade"].close_now()
             self._thaw()
+            pk["fade"].close_now()
             self.rail.end_follow()
             self._drag.finish(time.monotonic(), False)
 
