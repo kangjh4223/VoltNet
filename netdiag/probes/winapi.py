@@ -142,6 +142,7 @@ def default_route():
         if a["index"] == idx:
             return {"gateway": a["gateways"][0] if a["gateways"] else None,
                     "dns_server": a["dns"][0] if a["dns"] else None,
+                    "dns_servers": list(a["dns"]),      # config-v5: 통신사 DNS 고르기 (probes/isp.py)
                     "interface": a["name"], "guid": a["guid"], "wireless": a["wireless"]}
     return {}
 
@@ -215,6 +216,50 @@ class Pinger:
         if self.handle is not None:
             _iphlp.IcmpCloseHandle(self.handle)
             self.handle = None
+
+    def probe_ttl(self, ttl, timeout_ms=800):
+        """TTL 을 ttl 로 제한한 echo 하나 (경로 찾기, config-v5). (상태, 응답한 주소, RTT) 또는 (None, None, None).
+        중간 장비면 상태가 IP_TTL_EXPIRED_TRANSIT 이고 주소가 그 장비, 목적지면 IP_SUCCESS."""
+        addr = self._resolve() if self.handle else None
+        if addr is None:
+            return None, None, None
+        opt = IP_OPTION_INFORMATION(Ttl=ttl)
+        n = _iphlp.IcmpSendEcho(self.handle, addr, self._payload, len(PING_PAYLOAD), ctypes.byref(opt),
+                                self._buf, len(self._buf), timeout_ms)
+        if n == 0:
+            return None, None, None
+        r = ICMP_ECHO_REPLY.from_buffer(self._buf)
+        who = socket.inet_ntoa(struct.pack("<I", r.Address))
+        return r.Status, who, (0.5 if r.RoundTripTime == 0 else float(r.RoundTripTime))
+
+
+class IP_OPTION_INFORMATION(ctypes.Structure):
+    _fields_ = [("Ttl", ctypes.c_ubyte), ("Tos", ctypes.c_ubyte), ("Flags", ctypes.c_ubyte),
+                ("OptionsSize", ctypes.c_ubyte), ("OptionsData", ctypes.c_void_p)]
+
+
+IP_TTL_EXPIRED_TRANSIT = 11013
+
+
+def trace_route(dest, max_hops=10, timeout_ms=800):
+    """목적지까지 거치는 장비 [(ttl, 주소 또는 None, RTT 또는 None)] (tracert 와 같은 방식, 단계마다 한 번만).
+    목적지에 닿거나 max_hops 까지. ICMP 를 못 쓰면 []. 응답 없는 단계는 (ttl, None, None)."""
+    p = Pinger(dest)
+    if not p.ok:
+        return []
+    out = []
+    try:
+        for ttl in range(1, max_hops + 1):
+            status, who, rtt = p.probe_ttl(ttl, timeout_ms)
+            if status in (IP_SUCCESS, IP_TTL_EXPIRED_TRANSIT):
+                out.append((ttl, who, rtt))
+                if status == IP_SUCCESS:
+                    break
+            else:
+                out.append((ttl, None, None))
+    finally:
+        p.close()
+    return out
 
 
 # ---------------------------------------------------------------- Wi-Fi (Native Wifi API)

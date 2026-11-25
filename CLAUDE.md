@@ -52,6 +52,18 @@
     이 PC 드라이버는 Rssi 를 가끔만 갱신해서 멀어져도 -39 에 멈춰 있었고(WLAN API 로 읽어도 같은 값), 신호 % 는 95→50~60% 로 따라왔다.
     `thresholds.json` 의 `rssi_source`(기본 `signal_pct`, 예전 방식 `netsh_rssi`). 신호 % 가 없는 측정값(시뮬레이션)은 rssi_dbm.
     실시간·기준·재생·재현 확인 모두 `stats.window_stats(w, rssi_source(cfg))` 를 거친다. 소스를 바꾸면 `recompute-baselines`.
+16. **통신사 구간 측정 (config-v5, 2026-11-26 사용자 결정)**: 8.8.8.8 은 그대로 두고 통신사 망 안쪽 대상(`isp`)에도 1초 ping +
+    5초 DNS 질의. 계기: 실측(SK브로드밴드) 경로에서 통신사 입구 3ms·통신사 DNS 5ms 인데 구글과 만나는 지점부터 33ms →
+    8.8.8.8 RTT 는 대부분 '통신사 → 구글' 연결 구간이라 '회선 문제' 안에 집 회선·통신사 망 문제와 통신사 바깥 문제가 섞여 있었음.
+    - 대상 고르기 (`probes/isp.py`, 순수): ① 어댑터가 받은 DNS 중 공인·공용 DNS 아닌 것(통신사 DNS, 'dns') ② 공유기가 DNS 를
+      대신 주면 통신사 이름(회선 정보 캐시)으로 알려진 DNS('known_dns') ③ 경로 찾기(TTL, `winapi.trace_route`)의 공유기 다음
+      첫 공인 주소 = 통신사 입구('hop', DNS 질의는 안 함). 측정을 시작한 뒤 뒤에서 고르고(경로 찾기는 몇 초) `ProbeNote` 로 세션에 기록
+    - **기준점과 진단의 대상이 같아야** (결정 14 와 같은 이유): `baselines/sessions.isp_target·isp_kind`, 진단은 기준점의 대상으로.
+      달라지면 통신사 지표 '모름'. 통신사 ping 이 막힌 곳은 '모름' (`isp_ping_ok`)
+    - **판정 이름은 그대로** (사용자 결정): 통신사 지표는 '위치 지표'(`rules.LOCATION_METRICS`)라 증상으로 세지 않고,
+      '회선(통신사) 문제'에 detail `isp_network`(통신사 망·집 회선, 다른 기기가 회선을 채운 경우 포함) / `outside_isp`(통신사 바깥),
+      'DNS 문제'에 `current_dns`(지금 쓰는 DNS: 공유기 DNS 대행·직접 넣은 DNS) / `isp_dns`. 통신사 구간을 모르면 detail 없음.
+      그래서 판정 결과(이름)는 v4 와 늘 같다. **GUI 에는 아직 안 보임** (어떻게 보여 줄지 미정, 사용자)
 
 ## 판정: 원인 8가지 (위에서부터 처음 맞는 것)
 | 순서 | 판정 | 조건 요약 |
@@ -60,8 +72,8 @@
 | 2 | 신호 약함 | RSSI 매우 나쁨(단독으로도), 또는 RSSI 나쁨 + 공유기(또는 외부) 지표 나쁨 ※ |
 | 3 | 내 트래픽 포화 | 배경 트래픽(1초 값 p90) ≥ 3Mbps + **성능 지표 하나라도 나쁨**(공유기 RTT·손실·지터, 외부 RTT·손실, DNS 응답·실패율, TCP. config-v4. v1~v3 는 공유기 또는 외부 RTT 만, `rules.own_traffic_symptoms`) |
 | 4 | Wi-Fi 혼잡·간섭 | 신호 정상 + 공유기 RTT/손실/지터 중 하나 이상 나쁨 |
-| 5 | 회선(통신사) 문제 | 공유기 정상 + 외부 RTT/손실 나쁨 (외부 손실 ≥ 80% 면 '인터넷 단절' detail). 공유기 바깥 구간이 막힘 — 같은 Wi-Fi 의 다른 기기가 회선을 채운 경우도 여기 (노트북에선 구분 불가) → 안내는 다른 기기 확인을 먼저 |
-| 6 | DNS 문제 | 공유기·외부 정상 + DNS 응답 또는 실패율 나쁨 |
+| 5 | 회선(통신사) 문제 | 공유기 정상 + 외부 RTT/손실 나쁨 (외부 손실 ≥ 80% 면 '인터넷 단절' detail. config-v5: 통신사 구간도 나쁘면 detail `isp_network`, 멀쩡하면 `outside_isp`). 공유기 바깥 구간이 막힘 — 같은 Wi-Fi 의 다른 기기가 회선을 채운 경우도 여기 (노트북에선 구분 불가) → 안내는 다른 기기 확인을 먼저 |
+| 6 | DNS 문제 | 공유기·외부 정상 + DNS 응답 또는 실패율 나쁨 (config-v5: 통신사 DNS 는 멀쩡하면 detail `current_dns`, 같이 느리면 `isp_dns`) |
 | 7 | 정상 | 나쁜 지표 없음. **맥락 지표(배경 트래픽, 신호 세기)는 빼고 본다** → 트래픽만 높으면 `detail.busy`, 신호만 '나쁨'이면 `detail.weak_signal` (+ 수신 링크 속도 `rx_rate`/`rx_rate_base`) |
 | 8 | 복합·불확실 | 그 밖의 조합 (근거도 맥락 지표 제외, 맥락 플래그는 detail 에). 기본 문구에 나빠진 지표 이름·평소값·현재값을 넣음 |
 확신도: 근거 지표 중 '매우 나쁨'이 있거나 3개 이상 → 높음, 2개 → 보통, 1개 → 낮음.
@@ -104,7 +116,7 @@
   규칙·기준값·정답 정의를 바꾸지 않는다 (바꾸면 그 결과는 다시 조정용 데이터가 되고, 새 실험이 필요하다).
 - 통제하지 않은 실제 사건(예: 정상 단계 중 휴대폰 회선 지연)이 생긴 구간도 라벨을 고치거나 빼지 않는다. 그대로 두고 기록에 남긴다.
 
-## 동결 규칙 (config-v1 2026-11-14 → v2 11-17 → v3 11-19 (측정 Windows API) → **config-v4 2026-11-20 (내 트래픽 포화 조건)**, 지금은 v4)
+## 동결 규칙 (config-v1 2026-11-14 → v2 11-17 → v3 11-19 (측정 Windows API) → v4 11-20 (내 트래픽 포화 조건) → **config-v5 2026-11-26 (통신사 구간)**, 지금은 v5)
 - **고쳐도 되는 것**: `ui/`, 콘솔 출력, 안내 문구(`explain/fallback.py`, LLM 프롬프트), 판정과 무관한 버그,
   실험·보고 도구의 기록 기능(`experiment --phase`, `tools/report.py`. 판정·정답 계산 방식은 그대로)
 - **고치면 안 되는 것**: `analysis/`, `config/thresholds.json`, `probes/` 측정 방식, `baseline/` 계산
@@ -146,11 +158,20 @@
     v3 는 측정값 나란히 비교로만 확인한 중간 버전 (따로 실험 안 함)
   - 4차 최소: 집 `own_download` 1회(세션 77 상황) + 집 `home_congestion` 1회(다른 기기는 여전히 '회선 문제'인지),
     가능하면 도서관 `own_download` 1회(세션 72 상황. 저녁이면 숨긴 '도서관 오후 6시' 기준 대신 새로 측정 권장)
-- 차수 ↔ 태그: `tools/experiment.py` 의 `FREEZE_TAGS = {2: config-v1, 3: config-v2, 4: config-v4}`, `CURRENT_PHASE = 4`.
+- **config-v5** (2026-11-26, 사용자 결정, 브랜치 `q09009-isp-path`): 통신사 구간 측정(설계 결정 16). `probes/`(isp.py·winapi
+  `trace_route`·live 통신사 ping·DNS), `analysis/`(지표 `isp_rtt_p90`·`isp_loss_pct`·`isp_dns_med`, 위치 detail), `thresholds.json`
+  (기준값: RTT 1.5배 AND +15ms, 손실 +4%p, DNS 는 dns_med 와 같게), `baseline/`(통신사 ping 막힘 감지), DB(`isp_ping_results` 표,
+  기준점·세션·5초 측정 칸)를 바꿈. **판정 이름은 v4 와 같고 detail 만 더함** (테스트로 확인: 통신사 지표만 나빠도 판정 안 바뀜)
+  - **4차 실험 = config-v5** (사용자 결정): 4차 세션을 하기 전에 바꿔서, v4 도 v3 처럼 실험 없이 거친 중간 버전.
+    v4 의 '내 트래픽 포화' 변경은 v5 실험에서 같이 평가. 4차 최소 계획은 위 v4 항목 그대로
+  - **4차 전에 기준점을 새로 잴 것**: 예전 기준점에는 통신사 지표가 없어 위치 detail 이 '모름'(없음)
+  - 태그 `config-v5` 는 이 브랜치를 main 에 합친 커밋에 단다 (그 전엔 `experiment --phase 4` 가 '태그 없음' 경고)
+  - 정직하게 적을 것: 위치 detail 은 아직 정답 목록(plan accept)에 넣지 않음. 넣으려면 4차 전에 정해야 함 (결과를 보고 정하면 순환)
+- 차수 ↔ 태그: `tools/experiment.py` 의 `FREEZE_TAGS = {2: config-v1, 3: config-v2, 4: config-v5}`, `CURRENT_PHASE = 4`.
   세션 메모 'N차(태그) @ 커밋' → report 가 1차/2차/3차로 나눔. report 의 재생은 동결 실험 세션이면 그 세션이 실제로 쓴
   설정(`sessions.config_json`)으로 해서, v2 로 바꿔도 2차(v1) 재생 결과가 안 바뀐다 (바꾼 뒤 report 숫자 같음 확인).
   `reports/sensitivity.md` 는 v1 기준으로 만든 스냅샷(v2 의 근거)이라 다시 만들지 않았다.
-- 확인: `git diff config-v4 -- netdiag/analysis config/thresholds.json netdiag/probes netdiag/baseline netdiag/tools/replay.py`
+- 확인: `git diff config-v5 -- netdiag/analysis config/thresholds.json netdiag/probes netdiag/baseline netdiag/tools/replay.py`
   가 비어 있어야 한다. `experiment --phase 4` 는 시작할 때 이걸 확인해서 다르면 경고하고 세션 메모에 남긴다.
   (`--phase 2`·`--phase 3` 은 config-v1·v2 와 비교하므로 지금 코드로는 경고가 뜬다(probes/ 가 바뀜). 새 실험은 --phase 4)
 - **혼잡은 실측 근거 없이 동결했다.** 집에서는 다른 기기(휴대폰) 트래픽으로도 공유기 RTT 가 14→19ms 수준만 올라서
@@ -161,6 +182,8 @@
 |---|---|---|---|
 | 공유기 ping | 응답마다(약 1초) | ICMP API `IcmpSendEcho` (ping.exe 와 같은 API·규칙: 32바이트, 시간 초과 1초, 결과 뒤 1초 쉼). v2 까지는 `ping -t` 출력 파싱 | p90, 손실률, 지터(연속 RTT 차이의 절댓값, **trim10** = 큰 쪽 10% 빼고 평균) |
 | 외부 ping | 응답마다 | ICMP API (`8.8.8.8`) | p90, 손실률 |
+| 통신사 구간 ping (v5) | 응답마다 | ICMP API, 대상 = 통신사 DNS 또는 통신사 입구 (설계 결정 16) | p90, 손실률 (위치 지표) |
+| 통신사 DNS (v5) | 5초 | 통신사 DNS 에 UDP 질의 직접 (대상이 DNS 서버일 때만) | 중앙값 (위치 지표) |
 | Wi-Fi | 5초 | WLAN API `WlanQueryInterface`, **기본 경로 어댑터**의 것 (v2 까지는 netsh 첫 번째 무선 인터페이스). 판정용 신호 = 신호 % 환산값(신호%/2-100, 설계 결정 15). RSSI 는 저장만 | 신호 중앙값(dBm), 연결 상태 |
 | DNS | 5초 | 시스템 DNS 서버에 UDP 질의 직접 전송 (캐시 우회) | 중앙값, 실패율 |
 | TCP | 5초 | google.com:443 연결 시간 (보조) | 중앙값 |
@@ -178,7 +201,9 @@ netdiag/
   lineinfo.py          인터넷 회선 정보 (표시용, 판정 X): 공인 IP(Cloudflare trace) + 통신사(RDAP) → 'SK브로드밴드'
   netwatch.py          Wi-Fi 변경 알림 (표시용, 측정 X): WlanRegisterNotification → 화면이 Wi-Fi 정보를 다시 읽음
   probes/
-    winapi.py          Windows API 직접 호출 (ctypes): ICMP echo(Pinger), WLAN 연결 정보(wifi_status), 기본 경로(IP Helper)
+    winapi.py          Windows API 직접 호출 (ctypes): ICMP echo(Pinger), WLAN 연결 정보(wifi_status), 기본 경로(IP Helper),
+                       경로 찾기(trace_route: TTL 을 붙인 echo, v5)
+    isp.py             통신사 구간 대상 고르기 (v5, 순수): 어댑터 DNS → 알려진 통신사 DNS → 경로 찾기의 통신사 입구
     parsers.py         ping 줄 / netsh 출력 파서 (v2 까지 측정에 씀. 지금은 비교 확인용)
     live.py            실제 측정 (Windows). PingStream, 느린 프로브, 트래픽 (v3: winapi 사용)
     sim.py             시뮬레이션 측정 (상황 프로필, generate() 는 순수 생성기)
@@ -229,7 +254,7 @@ plans/*.json           실험 계획 (steps: scenario, expected, sec, instructio
 ```
 
 ## DB (storage/schema.sql)
-baselines(ext_target, hidden=목록에서 지움) · sessions(kind=baseline|diagnosis, config_json, gw_ping_ok, ext_ping_ok, ext_target, note) · ping_results(응답 하나하나) · slow_samples(5초) · traffic_samples(1초) · baseline_stats · window_results(5초 판정, 비교표 JSON) · events(type=verdict_change|user_mark|network_change|clock_jump + LLM 요청/응답, llm_error=실패 이유) · ground_truth(실험 정답 라벨, accept_json=허용 판정 목록, repro=상황 재현 여부·repro_note=근거). window_results.detail_json=원판정 상세.
+baselines(ext_target, isp_target·isp_kind·isp_ping_ok(v5), hidden=목록에서 지움) · sessions(kind=baseline|diagnosis, config_json, gw_ping_ok, ext_ping_ok, ext_target, isp_target·isp_kind·isp_ping_ok(v5), note) · ping_results(응답 하나하나, gw·ext) · isp_ping_results(v5, 통신사 구간 ping. ping_results 의 대상 제약을 안 바꾸려고 따로) · slow_samples(+isp_dns_ms·isp_dns_ok, v5) · slow_samples(5초) · traffic_samples(1초) · baseline_stats · window_results(5초 판정, 비교표 JSON) · events(type=verdict_change|user_mark|network_change|clock_jump + LLM 요청/응답, llm_error=실패 이유) · ground_truth(실험 정답 라벨, accept_json=허용 판정 목록, repro=상황 재현 여부·repro_note=근거). window_results.detail_json=원판정 상세.
 시간은 DB 에서 epoch 밀리초 정수, 파이썬에서는 초(float). 변환은 `storage/db.py` 의 `ms()`, `sec()` 에서만.
 
 ## 실행
@@ -785,8 +810,9 @@ LLM: 쓰지 않음 (설계 결정 1, 2026-11-18). 코드에서 기본 꺼짐 (�
     다른 기기 먼저 확인하는 순서는 그대로. LLM 요청 `상황.인터넷 회선` 에도 이름만
   - **개인정보**: 공인 IP 는 메모리에만. DB·보고서·LLM 요청에는 통신사 이름만 (`events.llm_request` 에 이름이 남음)
   - 같은 회선 판단(`lineinfo.same_line`: 공인 IP 같으면 같은 회선)은 실험 브랜치 갈아타기에서 쓸 예정 (후보끼리 비교)
-- [ ] **4차 실험 (config-v4)**: 집 `own_download` + 집 `home_congestion` 각 1회 이상 (`--phase 4 --baseline <같은 Wi-Fi 기준>`),
-      가능하면 도서관 `own_download`. (3차(config-v2)는 한국어 로캘 PC 에서는 측정이 깨져서 할 수 없음)
+- [ ] **4차 실험 (config-v5, 11-26 결정으로 v4 → v5)**: 먼저 기준점을 새로 잼(통신사 지표). 집 `own_download` + 집 `home_congestion`
+      각 1회 이상 (`--phase 4 --baseline <같은 Wi-Fi 기준>`), 가능하면 도서관 `own_download`. (3차(config-v2)는 한국어 로캘 PC 에서는
+      측정이 깨져서 할 수 없음)
 - [ ] **config-v2 → 3차 실험** (2026-11-17 태그): `experiment --plan plans/home_congestion.json --phase 3 --baseline <같은 Wi-Fi 기준>`
       최소 1회. 보고서에는 2차(v1) 주 결과 + '기준값 하나 고친 v2 의 확인 실험'으로 따로
 - [x] **기준값 민감도 분석** (2026-11-17, `python -m netdiag sensitivity --watch 30` → `reports/sensitivity.md`):

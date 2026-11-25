@@ -31,7 +31,8 @@ def detect_availability(stats):
         return not (loss is not None and loss >= 100 and other_ok)
 
     return {"gw": ok(stats.get("gw_loss_pct"), stats.get("gw_sent")),
-            "ext": ok(stats.get("ext_loss_pct"), stats.get("ext_sent"))}
+            "ext": ok(stats.get("ext_loss_pct"), stats.get("ext_sent")),
+            "isp": ok(stats.get("isp_loss_pct"), stats.get("isp_sent"))}     # config-v5
 
 
 class Analyzer:
@@ -42,7 +43,7 @@ class Analyzer:
         self.baseline = baseline_stats if baseline_stats is not None else {
             k: v for k, v in cfg["default_baseline"].items() if not k.startswith("_")}
         self.availability = availability     # None이면 첫 윈도우에서 자동 판단
-        self.forced_unknown = set()          # 'ext': 외부 ping 대상이 기준과 달라짐 -> 외부 ping 지표 '모름'
+        self.forced_unknown = set()          # 'ext'·'isp': 대상이 기준과 달라짐 -> 그 ping 지표 '모름'
         self.hyst = Hysteresis(cfg["hysteresis_n"])
         self.start_ts = None
 
@@ -56,7 +57,7 @@ class Analyzer:
         self.forced_unknown.add(part)
 
     def _effective_availability(self):
-        avail = dict(self.availability or {"gw": True, "ext": True})
+        avail = dict(self.availability or {"gw": True, "ext": True, "isp": True})
         for p in self.forced_unknown:
             avail[p] = False
         return avail

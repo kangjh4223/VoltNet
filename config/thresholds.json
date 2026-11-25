@@ -31,13 +31,20 @@
     "dns_fail_pct": {"dir": "up",   "mode": "absolute", "bad": {"value": 20},              "very_bad": {"value": 50}},
     "tcp_med":      {"dir": "up",   "mode": "ratio",    "bad": {"ratio": 2.0, "abs": 50},  "very_bad": {"ratio": 3.0, "abs": 150}},
     "bg_mbps":      {"dir": "up",   "mode": "absolute", "bad": {"value": 3.0},             "very_bad": {"value": 10.0},
-                     "_comment": "윈도우 안 1초 트래픽(수신+송신) 값들의 p90 Mbps"}
+                     "_comment": "윈도우 안 1초 트래픽(수신+송신) 값들의 p90 Mbps"},
+    "isp_rtt_p90":  {"dir": "up",   "mode": "ratio",    "bad": {"ratio": 1.5, "abs": 15},  "very_bad": {"ratio": 2.0, "abs": 40},
+                     "_comment": "config-v5: 통신사 구간(통신사 DNS·통신사 입구) RTT p90. 위치 지표라 판정 이름은 안 바꾸고 '회선 문제'의 위치만 (rules.isp_location). 통신사 구간은 평소 몇 ms 라 abs 15"},
+    "isp_loss_pct": {"dir": "up",   "mode": "diff",     "bad": {"abs": 4},                 "very_bad": {"abs": 10},
+                     "_comment": "config-v5: 외부 손실률과 같은 기준"},
+    "isp_dns_med":  {"dir": "up",   "mode": "ratio",    "bad": {"ratio": 2.0, "abs": 50},  "very_bad": {"ratio": 4.0, "abs": 150},
+                     "_comment": "config-v5: 통신사 DNS 에 직접 질의. dns_med 와 같은 기준. 'DNS 문제'의 위치만 (rules.dns_location)"}
   },
 
   "rules": {
     "disconnect_loss_pct": 80,
     "internet_down_loss_pct": 80,
     "own_traffic_symptoms": "any",
+    "_comment_v5": "config-v5 (2026-11-26): 통신사 구간(isp_*) 지표 추가. 판정 이름은 v4 와 같고 '회선(통신사) 문제'에 detail isp_network(통신사 망·집 회선)/outside_isp(통신사 바깥), 'DNS 문제'에 current_dns/isp_dns 를 붙임",
     "_comment": "config-v4 (2026-11-20): '내 트래픽 포화'의 두 번째 조건. any = 성능 지표(공유기 RTT·손실·지터, 외부 RTT·손실, DNS 응답·실패율, TCP) 하나라도 나쁨. rtt = 공유기 또는 외부 RTT 나쁨만 (v1~v3, 이 칸이 없으면 rtt)"
   },
 
@@ -50,7 +57,10 @@
     "ext_loss_pct": {"median": 0,   "p90": 1},
     "rssi_med":     {"median": -60, "p90": -55},
     "dns_med":      {"median": 20,  "p90": 40},
-    "tcp_med":      {"median": 40,  "p90": 70}
+    "tcp_med":      {"median": 40,  "p90": 70},
+    "isp_rtt_p90":  {"median": 6,   "p90": 12},
+    "isp_loss_pct": {"median": 0,   "p90": 1},
+    "isp_dns_med":  {"median": 10,  "p90": 20}
   },
 
   "llm": {

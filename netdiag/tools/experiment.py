@@ -93,7 +93,9 @@ def load_plan(path):
 # 차수 -> 동결 태그. 기준값을 고치면 새 태그를 달고 다음 차수로 새 실험을 한다 (이전 차수 결과는 그대로 보고).
 # v3 = 측정을 Windows API 로 (판정·기준값은 v2). 4차 세션을 하기 전에 v4(내 트래픽 포화 조건 넓힘)를 더해서
 # 4차 = config-v4. v3 는 측정값 나란히 비교로만 확인한 중간 버전 (따로 실험 안 함)
-FREEZE_TAGS = {2: "config-v1", 3: "config-v2", 4: "config-v4"}
+# 2026-11-26 사용자 결정: 4차 세션을 하기 전에 v5(통신사 구간 측정 + '회선 문제'·'DNS 문제' 위치 상세)를 더해서 4차 = config-v5.
+# v4 도 v3 처럼 실험 없이 거친 중간 버전 (v4 의 '내 트래픽 포화' 변경은 v5 실험에서 같이 평가)
+FREEZE_TAGS = {2: "config-v1", 3: "config-v2", 4: "config-v5"}
 CURRENT_PHASE = 4                        # 지금 코드가 해당하는 동결 차수
 FREEZE_TAG = FREEZE_TAGS[CURRENT_PHASE]
 FROZEN_PATHS = ("netdiag/analysis", "config/thresholds.json", "netdiag/probes", "netdiag/baseline",

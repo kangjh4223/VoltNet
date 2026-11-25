@@ -5,6 +5,8 @@ METRICS = [
     "gw_rtt_p90", "gw_loss_pct", "gw_jitter",
     "ext_rtt_p90", "ext_loss_pct",
     "rssi_med", "dns_med", "dns_fail_pct", "tcp_med", "bg_mbps",
+    # config-v5: 통신사 구간 (통신사 DNS 또는 통신사 입구). 판정 이름은 안 바꾸고 '회선 문제'·'DNS 문제'의 위치만 가린다
+    "isp_rtt_p90", "isp_loss_pct", "isp_dns_med",
 ]
 # 판정에는 안 쓰고 설명에만 쓰는 지표 (기준 통계에는 같이 저장한다)
 INFO_METRICS = ["rx_rate_med"]
@@ -101,6 +103,7 @@ def window_stats(w, rssi_src="signal_pct", jitter="mean"):
     배경 트래픽(bg_mbps)은 윈도우 안 1초 트래픽 값들의 p90 (RTT p90 과 같은 방식이라 다운로드의 시작·끝을 같이 따라간다)."""
     gw_p90, gw_loss, gw_jit, gw_sent = _ping_stats(w.gw, jitter)
     ext_p90, ext_loss, ext_jit, ext_sent = _ping_stats(w.ext, jitter)
+    isp_p90, isp_loss, _isp_jit, isp_sent = _ping_stats(getattr(w, "isp", None) or [], jitter)
 
     connected = None
     for s in reversed(w.slow):
@@ -124,9 +127,14 @@ def window_stats(w, rssi_src="signal_pct", jitter="mean"):
         "tcp_med": median(s.tcp_ms for s in w.slow if s.tcp_ok),
         "tcp_fail_pct": _fail_pct(s.tcp_ok for s in w.slow),
         "bg_mbps": percentile(bg, 90),
+        "isp_rtt_p90": isp_p90,
+        "isp_loss_pct": isp_loss,
+        "isp_dns_med": median(getattr(s, "isp_dns_ms", None) for s in w.slow if getattr(s, "isp_dns_ok", None)),
+        "isp_dns_fail_pct": _fail_pct(getattr(s, "isp_dns_ok", None) for s in w.slow),
         "connected": connected,
         "gw_sent": gw_sent,
         "ext_sent": ext_sent,
+        "isp_sent": isp_sent,
         "slow_n": len(w.slow),
     }
 

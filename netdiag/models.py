@@ -9,7 +9,7 @@ from typing import Optional
 @dataclass
 class PingResult:
     """ping 응답 하나. 1초 칸에 맞추지 않고 응답 하나하나를 그대로 기록한다."""
-    target: str                 # 'gw' | 'ext'
+    target: str                 # 'gw' | 'ext' | 'isp' (config-v5: 통신사 구간 대상)
     seq: int
     ts: float
     rtt_ms: Optional[float]     # None = 손실
@@ -33,6 +33,8 @@ class SlowSample:
     dns_ok: Optional[bool] = None       # None = 측정 안 함
     tcp_ms: Optional[float] = None
     tcp_ok: Optional[bool] = None
+    isp_dns_ms: Optional[float] = None  # config-v5: 통신사 DNS 에 직접 질의 (대상이 DNS 서버일 때만). 실패면 None
+    isp_dns_ok: Optional[bool] = None   # None = 측정 안 함
 
 
 @dataclass
@@ -50,6 +52,8 @@ class ProbeNote:
     ts: float
     message: str
     ext_target: Optional[str] = None    # 외부 ping 대상을 바꿨으면 새 대상
+    isp_target: Optional[str] = None    # config-v5: 통신사 구간 대상을 정했으면 그 주소
+    isp_kind: Optional[str] = None      # 'dns' | 'known_dns' | 'hop' (probes/isp.py)
 
 
 @dataclass
@@ -72,3 +76,4 @@ class WindowData:
     ext: list = field(default_factory=list)
     slow: list = field(default_factory=list)
     traffic: list = field(default_factory=list)
+    isp: list = field(default_factory=list)       # config-v5: 통신사 구간 ping

@@ -104,8 +104,11 @@ class Engine:
                     return {"needs_confirm": True, "name": name, "hidden": bool(existing.get("hidden"))}
             probes = self.probe_factory()
             net = probes.network_info()
+            self._hint_isp_name(probes, net)
             sid = self.storage.create_session("baseline", self.cfg, place=place, net=dataclasses.asdict(net),
-                                              ext_target=getattr(probes, "ext_target", None))
+                                              ext_target=getattr(probes, "ext_target", None),
+                                              isp_target=getattr(probes, "isp_target", None),
+                                              isp_kind=getattr(probes, "isp_kind", None))
             self._ctx = dict(kind="baseline", session_id=sid, name=name, place=place, start=now,
                              slot=time_slot(now), day=day_type(now), net=net,
                              duration=duration_sec or self.cfg["baseline"]["duration_sec"])
@@ -122,12 +125,19 @@ class Engine:
             if baseline_name_ and b is None:
                 raise ValueError(f"‘{baseline_name_}’ 기준점이 없습니다. 저장된 기준점 이름을 확인하세요.")
             stats = self.storage.get_baseline_stats(b["id"]) if b else None
-            availability = {"gw": bool(b["gw_ping_ok"]), "ext": bool(b["ext_ping_ok"])} if b else None
+            availability = {"gw": bool(b["gw_ping_ok"]), "ext": bool(b["ext_ping_ok"]),
+                            "isp": bool(b.get("isp_ping_ok", 1))} if b else None
             if b and hasattr(probes, "set_ext_target"):
                 probes.set_ext_target(b["ext_target"])     # 기준과 같은 외부 ping 대상으로 비교
+            if b and b.get("isp_target") and hasattr(probes, "set_isp_target"):
+                probes.set_isp_target(b["isp_target"], b.get("isp_kind"))   # config-v5: 기준점과 같은 통신사 구간 대상
+            else:
+                self._hint_isp_name(probes, net)
             sid = self.storage.create_session("diagnosis", self.cfg, baseline_id=b["id"] if b else None,
                                               place=b["place"] if b else None, net=dataclasses.asdict(net),
-                                              ext_target=getattr(probes, "ext_target", None))
+                                              ext_target=getattr(probes, "ext_target", None),
+                                              isp_target=getattr(probes, "isp_target", None),
+                                              isp_kind=getattr(probes, "isp_kind", None))
             now = time.time()
             self._ctx = dict(kind="diagnosis", session_id=sid, start=now, net=net, slot=time_slot(now),
                              analyzer=Analyzer(self.cfg, stats, availability), baseline=b)
@@ -406,6 +416,13 @@ class Engine:
 
     LINE_FAIL_TTL_SEC = 60      # 조회 실패(인터넷 끊김 등)도 잠깐 기억해서 새로 고칠 때마다 시간 초과를 기다리지 않게
 
+    def _hint_isp_name(self, probes, net):
+        """통신사 구간 대상을 고를 때 쓸 통신사 이름 (config-v5). 기다리지 않게 캐시에 있을 때만 넘긴다.
+        없으면 프로브가 어댑터 DNS → 경로 찾기 순으로 고른다 (probes/isp.py)."""
+        if hasattr(probes, "isp_name"):
+            line = self.line_info(net, cached_only=True)
+            probes.isp_name = (line or {}).get("isp")
+
     def line_info(self, net, cached_only=False):
         """지금 회선 정보 {isp, ...} 또는 None (조회 안 함·실패). 같은 Wi-Fi·공유기면 LINE_TTL_SEC 동안 캐시,
         실패는 LINE_FAIL_TTL_SEC 동안. cached_only=True 면 캐시만 본다 (조회 안 함, 바로 돌아옴).
@@ -583,6 +600,12 @@ class Engine:
         for x in items:
             if isinstance(x, ProbeNote):
                 msg = x.message
+                if getattr(x, "isp_target", None):
+                    self.storage.set_session_isp_target(ctx["session_id"], x.isp_target, x.isp_kind)
+                    b = ctx.get("baseline")
+                    if ctx.get("kind") == "diagnosis" and b and b.get("isp_target") and b["isp_target"] != x.isp_target:
+                        ctx["analyzer"].mark_unavailable("isp")
+                        msg += " 기준점과 대상이 달라 통신사 구간 지표는 '모름'으로 둡니다."
                 if x.ext_target:
                     self.storage.set_session_ext_target(ctx["session_id"], x.ext_target)
                     b = ctx.get("baseline")

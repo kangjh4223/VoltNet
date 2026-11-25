@@ -90,7 +90,7 @@ def test_session_info_and_recent_diagnosis():
     info = eng.session_info()
     assert info["kind"] == "diagnosis" and info["session_id"] == sid and info["baseline_name"] == "집-지금"
     assert info["ext_target"] == "8.8.8.8" and info["uses_default"] is False
-    assert info["availability"] == {"gw": True, "ext": True} and info["verdict"] is None
+    assert info["availability"] == {"gw": True, "ext": True, "isp": True} and info["verdict"] is None   # config-v5: 통신사 구간
     assert "gw_rtt_p90" in info["baseline_stats"]
     eng.stop()
     _until(eng, "stopped")
