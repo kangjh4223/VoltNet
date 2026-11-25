@@ -182,3 +182,33 @@ def test_graph_axes_do_not_swallow_wheel():
             assert not ev.isAccepted(), (type(where).__name__, ph)
     win._closing = True
     win.close()
+
+
+def test_wheel_over_combo_scrolls_page_not_selection():
+    # 드롭다운 위 휠이 선택을 바꿔서 화면 넘기기 휠과 겹쳤음 (11-25 사용자) → 선택은 그대로, 휠은 화면 스크롤로
+    from PySide6.QtCore import QPoint, QPointF, Qt
+    from PySide6.QtGui import QWheelEvent
+    from PySide6.QtWidgets import QComboBox, QScrollArea
+    app, eng, win = _window()
+    combos = win.findChildren(QComboBox)
+    assert len(combos) >= 4                                        # 홈·진단·대기 비교 기준, 시뮬레이션, 설정 테마
+    win.rail.btns["home"].click()
+    _pump(app, 0.3, lambda: False)
+    win.home.startDiagnosis.emit(None)
+    assert _pump(app, 5, lambda: win.stack.currentWidget() is win.diag)
+    win.resize(900, 500)                                           # 진단 화면을 스크롤이 생기게
+    _pump(app, 0.5, lambda: False)
+    sa = win.diag.findChild(QScrollArea)
+    vb = sa.verticalScrollBar()
+    assert vb.maximum() > 0 and vb.value() == 0
+    combo = win.diag.sim                                           # 상황이 여러 개인 드롭다운
+    assert combo.count() > 1
+    before = combo.currentIndex()
+    c = QPointF(combo.rect().center())
+    ev = QWheelEvent(c, QPointF(combo.mapToGlobal(c.toPoint())), QPoint(0, 0), QPoint(0, -120),
+                     Qt.NoButton, Qt.NoModifier, Qt.NoScrollPhase, False)
+    app.sendEvent(combo, ev)
+    assert combo.currentIndex() == before                          # 선택 그대로
+    assert vb.value() > 0                                          # 화면이 내려감
+    win._closing = True
+    win.close()
