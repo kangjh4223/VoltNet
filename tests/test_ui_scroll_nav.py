@@ -27,7 +27,11 @@ def test_drag_release_timing_settle_and_cooldown():
     assert d.push(1, NOTCH, 10.1) is None            # 0.25초 안의 휠(관성)으로는 안 끌림
     assert d.push(1, NOTCH, 10.3)[1] is True
     assert not d.released(10.4) and d.released(10.3 + d.RELEASE + 0.01)   # 휠이 멈추면 '놓음'
-    d.moved(10.35)                                   # 끄는 중엔 스크롤 신호가 와도 그대로
+    d.push(1, NOTCH, 10.4)                           # 넘어갈 만큼 끎 → 놓기 판단이 짧아짐
+    assert d.commit() and d.release_after() == d.RELEASE_GO and not d.auto()
+    d.push(1, NOTCH, 10.45)                          # 45% 넘음 → 기다리지 않고 바로
+    assert d.auto()
+    d.moved(10.5)                                    # 끄는 중엔 스크롤 신호가 와도 그대로
     assert d.active
     d.finish(11.0, committed=True)
     assert not d.active and d.push(1, NOTCH, 11.3) is None           # 넘어간 뒤 잠깐은 안 끌림
@@ -77,7 +81,8 @@ def test_small_drag_springs_back():
     app, eng, win = _window()
     _wheel(app, win, -NOTCH)                        # 한 칸: 탐색이 조금 올라옴
     pk = win._peek
-    assert pk and pk["tab"] == "scan" and pk["fade"].t == pytest.approx(win._drag.STEP)
+    assert pk and pk["tab"] == "scan" and win._drag.t == pytest.approx(win._drag.STEP)
+    assert _pump(app, 0.3, lambda: pk["fade"].t == pytest.approx(win._drag.STEP, abs=0.01))   # 화면은 부드럽게 따라감
     assert win.rail.sliding() and win.stack.currentWidget() is win.idle
     assert _pump(app, 2, lambda: win._peek is None)                       # 놓으면 제자리로
     assert win.stack.currentWidget() is win.idle and not win.rail.sliding()
@@ -90,7 +95,7 @@ def test_far_drag_moves_to_next_tab_and_back_up():
     app, eng, win = _window()
     for _ in range(2):                              # 두 칸 끌고 놓음 → 끝까지 넘어감
         _wheel(app, win, -NOTCH)
-    assert win._peek["fade"].t > win._drag.COMMIT
+    assert win._drag.t > win._drag.COMMIT
     assert _pump(app, 2, lambda: win._peek is None)
     assert win.stack.currentWidget() is win.scan
     assert win.rail.presence(win.rail.btns["scan"]) == 1.0
@@ -116,5 +121,20 @@ def test_start_diagnosis_button_animates_to_diagnosis_screen():
     assert _pump(app, 5, lambda: any(w is win.diag for w, _ in seen))
     assert any(w is win.diag and by_user for w, by_user in seen)        # 사용자가 시작한 전환으로 (애니메이션)
     eng.stop_diagnosis() if hasattr(eng, "stop_diagnosis") else None
+    win._closing = True
+    win.close()
+
+
+def test_wheel_to_baseline_tab_moves_rail_highlight():
+    # 탐색 → 기준점으로 휠 넘김 뒤 왼쪽 바가 탐색에 머물렀음 (11-25: 기준점 칸은 '이미 그 화면'이면 아무것도 안 해서)
+    app, eng, win = _window()
+    win.rail.btns["scan"].click()
+    _pump(app, 3, lambda: eng.wifi_busy is None and win._fade is None)
+    win._drag.cool_until = 0
+    for _ in range(4):
+        _wheel(app, win, -NOTCH)
+    assert _pump(app, 2, lambda: win._peek is None)
+    assert win.stack.currentWidget() is win.first
+    assert win.rail.presence(win.rail.btns["base"]) == 1.0 and win.rail.btns["base"].isChecked()
     win._closing = True
     win.close()

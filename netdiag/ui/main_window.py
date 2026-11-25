@@ -32,6 +32,7 @@ TRANSITION_MS = 320          # 왼쪽 바 전환: 휴대폰처럼 페이지째 �
 # 속도 곡선: 처음 천천히 → 가운데 빠르게 → 끝 살짝 천천히 (11-25 사용자: '스프링 느낌'. 처음 빠른 OutCubic 0.32초를 대신함)
 
 
+GLIDE_MS = 120                          # 휠로 끌 때 칸 사이를 이어 주는 시간 (11-25: 칸마다 뚝뚝 끊겨 보였음)
 BLUR_OLD_AT, BLUR_NEW_UNTIL = 0.5, 0.7   # 떠나는 화면은 반쯤 넘어가면 다 흐림, 들어오는 화면은 70% 지점에서 선명 (11-25 사용자)
 
 
@@ -103,16 +104,29 @@ class ScreenFade(QWidget):
             self._on_step(self.t)
         self.update()
 
-    def settle(self, target, ms, then):
-        """(휠로 끌다 놓음) 지금 위치에서 target(1 = 끝까지, 0 = 제자리)으로 부드럽게 간 뒤 then()."""
-        from PySide6.QtCore import QEasingCurve
+    def _move(self, target, ms, curve, then):
+        """지금 위치에서 target 으로 ms 동안. 목표를 바꾸는 동안은 값이 나가지 않게 막음
+        (11-25: 끝난 애니메이션에 새 끝값을 넣는 순간 그 값을 한 번 내보내서, 한 장면 동안 목표 위치로 튀었다 돌아왔음)."""
+        self.anim.blockSignals(True)
         self.anim.stop()
-        self._then = then
         self.anim.setStartValue(self.t)
         self.anim.setEndValue(float(target))
         self.anim.setDuration(max(1, ms))
-        self.anim.setEasingCurve(QEasingCurve.OutCubic)
+        self.anim.setEasingCurve(curve)
+        self.anim.blockSignals(False)
+        self._then = then
         self.anim.start()
+
+    def glide(self, target, ms):
+        """(휠로 끄는 중) 휠 칸마다 뚝뚝 끊지 않고 지금 위치에서 target 으로 부드럽게 (새 칸이 오면 거기서 다시)."""
+        from PySide6.QtCore import QEasingCurve
+        self._move(target, ms, QEasingCurve.OutCubic, None)
+
+    def settle(self, target, ms, then):
+        """(휠로 끌다 놓음) 지금 위치에서 target(1 = 끝까지, 0 = 제자리)으로 간 뒤 then(). 천천히 출발해 빨라졌다 천천히 멈춤
+        (11-25: 처음이 가장 빠른 곡선이었더니, 멈춰 있던 화면이 갑자기 튀어 나가 '멈췄다가 확 넘어감'으로 보였음)."""
+        from PySide6.QtCore import QEasingCurve
+        self._move(target, ms, QEasingCurve.InOutCubic, then)
 
     def _draw(self, p, sharp, blur, y, amount):
         p.setOpacity(1.0)
@@ -973,11 +987,11 @@ class MainWindow(QMainWindow):
             self._freeze(cur)                    # 끄는 동안 아래 진짜 화면은 안 그림
             self._peek = {"tab": order[i], "fade": fade, "target": target}
             self.rail.peek(order[i])
-        self._peek["fade"].set_t(t)
-        if t >= 1.0:
-            self._drag_release()                 # 끝까지 끌면 바로 넘어감
+        if t >= 1.0 or self._drag.auto():
+            self._drag_release()                 # 많이 끌었으면 놓기를 기다리지 않고 바로 넘어감
         else:
-            self._release.start(int(self._drag.RELEASE * 1000))
+            self._peek["fade"].glide(t, GLIDE_MS)
+            self._release.start(int(self._drag.release_after() * 1000))
 
     def _drag_release(self):
         """휠을 놓음: 1/3 넘게 끌었으면 끝까지 넘어가고, 아니면 제자리로."""
@@ -988,10 +1002,6 @@ class MainWindow(QMainWindow):
         go = self._drag.commit()
         pk["settling"] = True
         fade = pk["fade"]
-        if go:                                   # 넘어감: 진짜 화면을 지금 바꿔 두고(그림 아래에서), 끝나기 직전에 그림
-            self._thaw()
-            self.stack.setCurrentWidget(pk["target"])
-            self._freeze(pk["target"])
         rest = (1.0 - fade.t) if go else fade.t
         fade.settle(1.0 if go else 0.0, int(self.anim_ms * max(0.35, rest)),
                     (lambda: self._drag_done(True)) if go else (lambda: self._drag_done(False)))
