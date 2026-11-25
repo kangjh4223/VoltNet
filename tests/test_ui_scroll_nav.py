@@ -1,4 +1,4 @@
-"""끝까지 내린 뒤 휠을 더 굴리면 다음 칸 (2026-11-25): 넘김 판단(순수) + 화면에서 휠로 넘어가는지."""
+"""끝까지 내린 뒤 휠로 다음 칸을 끌어올림 (2026-11-25): 끌기 판단(순수) + 화면에서 따라옴·되돌아옴·넘어감."""
 import os
 import time
 
@@ -7,33 +7,31 @@ import pytest
 pytest.importorskip("PySide6")
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from netdiag.ui.scroll_nav import NOTCH, OverscrollGate  # noqa: E402
+from netdiag.ui.scroll_nav import NOTCH, OverscrollDrag  # noqa: E402
 
 
-def test_gate_needs_three_notches_at_the_end():
-    g = OverscrollGate()
-    assert g.push(1, NOTCH, 10.0) == (pytest.approx(1 / 3), False)
-    assert g.push(1, NOTCH, 10.1) == (pytest.approx(2 / 3), False)
-    assert g.push(1, NOTCH, 10.2) == (1.0, True)
+def test_drag_follows_wheel_and_reverses():
+    d = OverscrollDrag()
+    assert d.push(1, NOTCH, 10.0) == (pytest.approx(d.STEP), True)        # 끌기 시작
+    assert d.push(1, NOTCH, 10.05) == (pytest.approx(2 * d.STEP), False)  # 굴린 만큼 따라옴
+    assert d.push(-1, NOTCH, 10.1)[0] == pytest.approx(d.STEP)            # 반대로 굴리면 도로 내려감
+    assert not d.commit()                                                  # 1/3 안 됨 → 놓으면 제자리
+    d.push(1, NOTCH * 3, 10.15)
+    assert d.commit()                                                      # 1/3 넘음 → 놓으면 넘어감
+    assert d.push(1, NOTCH * 20, 10.2)[0] == 1.0                           # 끝까지(1)에서 멈춤
 
 
-def test_gate_ignores_momentum_right_after_scrolling():
-    g = OverscrollGate()
-    g.moved(10.0)                                   # 목록을 내리다 끝에 닿음
-    assert g.push(1, NOTCH * 5, 10.1) == (0.0, False)   # 0.25초 안의 휠(관성)은 안 셈
-    assert g.push(1, NOTCH, 10.3)[1] is False       # 그 뒤부터 다시 셈
-    assert g.push(1, NOTCH, 10.4)[1] is False
-    assert g.push(1, NOTCH, 10.5)[1] is True
-
-
-def test_gate_restarts_after_pause_or_direction_change_and_cools_down():
-    g = OverscrollGate()
-    g.push(1, NOTCH * 2, 10.0)
-    assert g.push(1, NOTCH, 10.6)[1] is False       # 0.45초 넘게 멈춤 → 처음부터 (1칸)
-    assert g.push(-1, NOTCH * 2, 10.7)[1] is False  # 방향 바꿈 → 처음부터
-    assert g.push(-1, NOTCH, 10.8)[1] is True
-    assert g.push(-1, NOTCH * 9, 11.0) == (0.0, False)  # 넘어간 뒤 0.8초는 안 넘어감
-    assert g.push(-1, NOTCH * 3, 11.7)[1] is True
+def test_drag_release_timing_settle_and_cooldown():
+    d = OverscrollDrag()
+    d.moved(10.0)                                    # 목록을 내리다 끝에 닿음
+    assert d.push(1, NOTCH, 10.1) is None            # 0.25초 안의 휠(관성)으로는 안 끌림
+    assert d.push(1, NOTCH, 10.3)[1] is True
+    assert not d.released(10.4) and d.released(10.3 + d.RELEASE + 0.01)   # 휠이 멈추면 '놓음'
+    d.moved(10.35)                                   # 끄는 중엔 스크롤 신호가 와도 그대로
+    assert d.active
+    d.finish(11.0, committed=True)
+    assert not d.active and d.push(1, NOTCH, 11.3) is None           # 넘어간 뒤 잠깐은 안 끌림
+    assert d.push(1, NOTCH, 11.0 + d.COOLDOWN + 0.01) is not None
 
 
 def _pump(app, sec, until):
@@ -42,7 +40,7 @@ def _pump(app, sec, until):
         app.processEvents()
         if until():
             return True
-        time.sleep(0.02)
+        time.sleep(0.01)
     return until()
 
 
@@ -56,7 +54,7 @@ def _wheel(app, win, dy):
     app.sendEvent(win, ev)
 
 
-def test_wheel_past_the_end_moves_to_next_and_previous_tab():
+def _window():
     from netdiag.config import load_config
     from netdiag.engine import Engine
     from netdiag.experimental.service import SimWifiService
@@ -71,18 +69,36 @@ def test_wheel_past_the_end_moves_to_next_and_previous_tab():
     win.show()
     win.rail.btns["diag"].click()                   # 진단 대기 화면 (스크롤 없음 = 늘 끝)
     _pump(app, 0.3, lambda: False)
-    assert win.stack.currentWidget() is win.idle
-    _wheel(app, win, -NOTCH)
-    _wheel(app, win, -NOTCH)
-    assert win.stack.currentWidget() is win.idle and win._hint.isVisible()   # 두 칸: 안내만
-    assert "탐색" in win._hint.text
-    _wheel(app, win, -NOTCH)                   # 세 칸 → 다음 칸(탐색)
-    assert win.stack.currentWidget() is win.scan and not win._hint.isVisible()
-    win._gate.cool_until = 0                        # (테스트) 넘어간 뒤 대기 시간 건너뜀
+    win.anim_ms = 200                               # 테스트는 기본 꺼짐 → 켬
+    return app, eng, win
+
+
+def test_small_drag_springs_back():
+    app, eng, win = _window()
+    _wheel(app, win, -NOTCH)                        # 한 칸: 탐색이 조금 올라옴
+    pk = win._peek
+    assert pk and pk["tab"] == "scan" and pk["fade"].t == pytest.approx(win._drag.STEP)
+    assert win.rail.sliding() and win.stack.currentWidget() is win.idle
+    assert _pump(app, 2, lambda: win._peek is None)                       # 놓으면 제자리로
+    assert win.stack.currentWidget() is win.idle and not win.rail.sliding()
+    assert win.rail.presence(win.rail.btns["diag"]) == 1.0               # 하이라이트도 돌아옴
+    win._closing = True
+    win.close()
+
+
+def test_far_drag_moves_to_next_tab_and_back_up():
+    app, eng, win = _window()
+    for _ in range(4):                              # 1/3 넘게 끌고 놓음 → 끝까지 넘어감
+        _wheel(app, win, -NOTCH)
+    assert win._peek["fade"].t > win._drag.COMMIT
+    assert _pump(app, 2, lambda: win._peek is None)
+    assert win.stack.currentWidget() is win.scan
+    assert win.rail.presence(win.rail.btns["scan"]) == 1.0
     _pump(app, 3, lambda: eng.wifi_busy is None)
-    _wheel(app, win, NOTCH * 3)                # 위로 세 칸 → 이전 칸(진단)
+    win._drag.cool_until = 0                        # (테스트) 넘어간 뒤 대기 건너뜀
+    for _ in range(10):                             # 위로 끝까지 끌면 바로 이전 칸
+        _wheel(app, win, NOTCH)
+    assert _pump(app, 2, lambda: win._peek is None)
     assert win.stack.currentWidget() is win.idle
-    win.scan.area.verticalScrollBar().valueChanged.emit(1)          # 스크롤이 움직이면 모은 것 버림·안내 숨김
-    assert win._gate.acc == 0 and not win._hint.isVisible()
     win._closing = True
     win.close()

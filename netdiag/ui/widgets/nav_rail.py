@@ -250,6 +250,15 @@ class NavRail(QFrame):
         self.update()
         return self._follow is not None
 
+    def peek(self, key):
+        """(휠로 끄는 중) 칸은 바꾸지 않고, 지금 칸에서 key 칸으로 가는 길만 잡아 둠 → follow_to(t) 로 따라감.
+        놓아서 제자리로 돌아오면 end_follow() 로 원래 칸, 넘어가면 set_current(key)."""
+        old, b = self.pill_rect(), self._button(key)
+        if old is not None and b is not None:
+            self._follow = (QRectF(old), QRectF(b.geometry()), 0.0)
+            self._repaint_buttons()
+            self.update()
+
     def follow_to(self, t):
         if self._follow is not None:
             a, b, _ = self._follow

@@ -32,48 +32,94 @@ TRANSITION_MS = 320          # 왼쪽 바 전환: 휴대폰처럼 페이지째 �
 # 속도 곡선: 처음 천천히 → 가운데 빠르게 → 끝 살짝 천천히 (11-25 사용자: '스프링 느낌'. 처음 빠른 OutCubic 0.32초를 대신함)
 
 
+BLUR_OLD_AT, BLUR_NEW_UNTIL = 0.5, 0.7   # 떠나는 화면은 반쯤 넘어가면 다 흐림, 들어오는 화면은 70% 지점에서 선명 (11-25 사용자)
+
+
+def soft_blur(pm, factor=14):
+    """스냅샷을 흐리게 (작게 줄였다가 부드럽게 다시 키움, 두 번). 전환마다 한 번만 만들어서 가볍다."""
+    from PySide6.QtCore import QSize
+    if pm.isNull():
+        return pm
+    size, dpr = pm.size(), pm.devicePixelRatio()
+    out = pm
+    for f in (factor, factor // 2):
+        small = out.scaled(QSize(max(1, size.width() // f), max(1, size.height() // f)),
+                           Qt.IgnoreAspectRatio, Qt.SmoothTransformation)
+        out = small.scaled(size, Qt.IgnoreAspectRatio, Qt.SmoothTransformation)
+    out.setDevicePixelRatio(dpr)
+    return out
+
+
 class ScreenFade(QWidget):
     """화면 전환 동안 진짜 화면 위에 덮는 그림 (이전 화면·새 화면 스냅샷). 진단 화면의 실시간 그래프를 직접 움직이면 버벅이기
     쉬워서 그림 두 장만 움직인다. 그동안에도 측정값은 뒤에서 계속 쌓이고, 끝나면 진짜 화면이 보인다. 마우스는 통과.
-    휴대폰 페이지처럼 두 화면이 붙은 채로 같이 밀림 (11-25 사용자: '스크롤해서 다음 칸으로 내려가는 느낌'. 나중에 스크롤로
-    칸을 넘기는 기능도 같은 움직임). direction: 왼쪽 바에서 아래 칸으로 = 1 (이전 화면은 위로 나가고 새 화면이 아래에서 올라옴),
-    위 칸 = -1, 0 = 같은 줄이 아님(겹쳐 바뀜)."""
+    휴대폰 페이지처럼 두 화면이 붙은 채로 같이 밀림 (11-25 사용자). direction: 아래 칸으로 = 1 (이전 화면은 위로 나가고 새 화면이
+    아래에서 올라옴), 위 칸 = -1, 0 = 같은 줄이 아님(겹쳐 바뀜).
+    흐림 (11-25 사용자): 떠나는 화면은 넘어갈수록 흐려지고(반쯤에서 다 흐림), 들어오는 화면은 흐린 채 들어와 선명해짐.
+    interactive=True: 스스로 움직이지 않고 set_t 로 위치를 받음 (휠로 끌기), 놓으면 settle 로 끝까지 또는 제자리로."""
 
-    def __init__(self, parent, old_pm, new_pm, direction, ms, done, on_step=None):
+    def __init__(self, parent, old_pm, new_pm, direction, ms, done, on_step=None, interactive=False):
         from PySide6.QtCore import QEasingCurve, QVariantAnimation
         super().__init__(parent)
         self.old_pm, self.new_pm, self.dir, self._done, self._on_step = old_pm, new_pm, direction, done, on_step
+        self.old_blur, self.new_blur = soft_blur(old_pm), soft_blur(new_pm)
         self.t = 0.0
         self.setAttribute(Qt.WA_TransparentForMouseEvents)
         self.setGeometry(parent.rect())
         self.anim = QVariantAnimation(self)
-        self.anim.setStartValue(0.0)
-        self.anim.setEndValue(1.0)
-        self.anim.setDuration(ms)
-        self.anim.setEasingCurve(QEasingCurve.InOutCubic)
         self.anim.valueChanged.connect(self._step)
-        self.anim.finished.connect(self.finish)
+        self._then = None                        # 움직임이 끝나면 부를 것 (자동 전환 = finish, 끌다 놓음 = settle 의 then)
+        self.anim.finished.connect(lambda: self._then() if self._then else None)
         self.show()
         self.raise_()
-        self.anim.start()
+        if not interactive:
+            self.anim.setStartValue(0.0)
+            self.anim.setEndValue(1.0)
+            self.anim.setDuration(ms)
+            self.anim.setEasingCurve(QEasingCurve.InOutCubic)
+            self._then = self.finish
+            self.anim.start()
 
     def _step(self, v):
-        self.t = float(v)
+        self.set_t(float(v))
+
+    def set_t(self, t):
+        self.t = max(0.0, min(1.0, t))
         if self._on_step:                        # 왼쪽 바 하이라이트도 같은 진행값으로 (따로 타이머를 안 씀)
             self._on_step(self.t)
         self.update()
+
+    def settle(self, target, ms, then):
+        """(휠로 끌다 놓음) 지금 위치에서 target(1 = 끝까지, 0 = 제자리)으로 부드럽게 간 뒤 then()."""
+        from PySide6.QtCore import QEasingCurve
+        self.anim.stop()
+        self._then = then
+        self.anim.setStartValue(self.t)
+        self.anim.setEndValue(float(target))
+        self.anim.setDuration(max(1, ms))
+        self.anim.setEasingCurve(QEasingCurve.OutCubic)
+        self.anim.start()
+
+    def _draw(self, p, sharp, blur, y, amount):
+        p.setOpacity(1.0)
+        p.drawPixmap(0, y, sharp)
+        if amount > 0:
+            p.setOpacity(amount)
+            p.drawPixmap(0, y, blur)
 
     def paintEvent(self, e):
         from PySide6.QtGui import QColor, QPainter
         p = QPainter(self)
         p.fillRect(self.rect(), QColor(theme.BG))
+        b_old = min(1.0, self.t / BLUR_OLD_AT)
+        b_new = max(0.0, 1.0 - self.t / BLUR_NEW_UNTIL)
         if self.dir:
             h = self.height()
             y = round(self.dir * h * self.t)      # 둘이 붙어서 같이 밀림 (사이가 벌어지거나 겹치지 않게 같은 값에서)
-            p.drawPixmap(0, -y, self.old_pm)
-            p.drawPixmap(0, self.dir * h - y, self.new_pm)
+            self._draw(p, self.old_pm, self.old_blur, -y, b_old)
+            self._draw(p, self.new_pm, self.new_blur, self.dir * h - y, b_new)
         else:
-            p.drawPixmap(0, 0, self.old_pm)
+            self._draw(p, self.old_pm, self.old_blur, 0, b_old)
             p.setOpacity(self.t)
             p.drawPixmap(0, 0, self.new_pm)
         p.end()
@@ -85,9 +131,14 @@ class ScreenFade(QWidget):
         self.anim.stop()
         if self._on_step:
             self._on_step(1.0)
+        self.close_now()
+        done(self)
+
+    def close_now(self):
+        self._then = None
+        self.anim.stop()
         self.hide()
         self.deleteLater()
-        done(self)
 
 
 class MainWindow(QMainWindow):
@@ -161,9 +212,13 @@ class MainWindow(QMainWindow):
         self._user_nav = False
         self._fade = None
         # 끝까지 내린 뒤 휠을 더 굴리면 다음 칸으로 (11-25 사용자, scroll_nav). 앱 전체 휠을 가로채 보기만 함 (막지 않음)
-        from netdiag.ui.scroll_nav import NextHint, OverscrollGate
-        self._gate = OverscrollGate()
-        self._hint = NextHint(self.stack)
+        from PySide6.QtCore import QTimer
+        from netdiag.ui.scroll_nav import OverscrollDrag
+        self._drag = OverscrollDrag()
+        self._peek = None                        # 휠로 끄는 중: {"tab", "fade"}
+        self._release = QTimer(self)             # 휠이 멈추면 '놓은 것'
+        self._release.setSingleShot(True)
+        self._release.timeout.connect(self._drag_release)
         # 휠은 스크롤이 끝에 닿아 못 움직이면 부모로 올라와 이 창의 wheelEvent 까지 온다 (아직 움직이면 안 옴) → 그것만 셈.
         # 스크롤이 실제로 움직인 때는 스크롤바 신호로만 앎 (앱 전체 이벤트를 가로채면 모든 그리기마다 파이썬이 불려 느려졌음:
         # 빠른 테스트 3분 → 17분)
@@ -280,6 +335,8 @@ class MainWindow(QMainWindow):
             self._base_result = False
         old = self.stack.currentWidget()
         animate = bool(self._user_nav and self.anim_ms and old is not None and old is not w and self.isVisible())
+        if self._peek is not None:               # 휠로 끄는 중에 다른 전환: 끌던 것은 바로 거둠
+            self._drag_cancel_now()
         if self._fade is not None:               # 빠르게 연달아 누름: 하던 전환은 바로 끝냄
             self._fade.finish()
         old_pm = old.grab() if animate else None
@@ -816,8 +873,7 @@ class MainWindow(QMainWindow):
     # ------------------------------------------------------------------ 휠로 다음·이전 칸 (11-25)
     def _scrolled(self, _v=None):
         import time
-        self._gate.moved(time.monotonic())
-        self._hint.hide()
+        self._drag.moved(time.monotonic())
 
     def wheelEvent(self, ev):
         """화면 안 어디서도 쓰지 않은 휠 (스크롤이 끝이거나 스크롤 없는 화면). 드롭다운 등이 쓴 휠은 여기 안 옴."""
@@ -827,32 +883,95 @@ class MainWindow(QMainWindow):
             pass
         ev.ignore()
 
+    def _target_widget(self, tab):
+        """왼쪽 바 칸을 누르면 보일 화면 (go 와 같은 판단, 화면은 안 바꿈)."""
+        if tab == "home":
+            return self.home
+        if tab == "diag":
+            return self.diag if self.engine.state == DIAGNOSIS else self.idle
+        if tab == "scan":
+            return self.scan
+        if tab == "base":
+            return self.base_run if self.engine.state == BASELINE or self._base_result else self.first
+        return None
+
     def _overscroll(self, ev):
+        """끝에서 굴린 휠 → 다음(이전) 화면을 굴린 만큼 끌어올림 (scroll_nav)."""
         import time
         cur = self.stack.currentWidget()
-        if cur is None or self._fade is not None:
-            return
+        if cur is None or self._fade is not None or not self.anim_ms:
+            return                               # 애니메이션을 끈 사용자는 끌기 없음 (바·방향키로 이동)
         pos = self.stack.mapFrom(self, ev.position().toPoint())
         if not self.stack.rect().contains(pos):
             return                               # 오른쪽 화면 위에서 굴린 것만 (왼쪽 바·머리글 X)
         dy = ev.angleDelta().y()
         if not dy:
             return
-        down = dy < 0
-        order = list(self.rail.btns)             # 홈 → 진단 → (탐색) → 기준점. 설정은 따로라 뺌
-        tab = self.tab_of.get(cur)
-        if tab not in order:
+        direction = 1 if dy < 0 else -1
+        if self._peek is not None and self._peek.get("settling"):
+            return                               # 놓아서 넘어가거나 돌아오는 중
+        if self._peek is None:
+            order = list(self.rail.btns)         # 홈 → 진단 → (탐색) → 기준점. 설정은 따로라 뺌
+            tab = self.tab_of.get(cur)
+            if tab not in order:
+                return
+            i = order.index(tab) + direction
+            if not 0 <= i < len(order):
+                return                           # 맨 위·맨 아래 칸
+            target = self._target_widget(order[i])
+            if target is None or target is cur:
+                return
+        now = time.monotonic()
+        res = self._drag.push(direction, dy, now)
+        if res is None:
             return
-        i = order.index(tab) + (1 if down else -1)
-        if not 0 <= i < len(order):
-            return                               # 맨 위·맨 아래 칸
-        progress, fire = self._gate.push(1 if down else -1, dy, time.monotonic())
-        if fire:
-            self._hint.hide()
-            self._by_user(self.go, order[i])
-        elif progress > 0:
-            name = self.rail.btns[order[i]].caption
-            self._hint.show_progress(f"계속 {'내리면' if down else '올리면'} {name}", progress, at_top=not down)
+        t, started = res
+        if started:
+            target.resize(self.stack.size())     # 아직 안 보인 화면도 지금 크기로 그려 둠
+            if target.layout():
+                target.layout().activate()
+            fade = ScreenFade(self.stack, cur.grab(), target.grab(), direction, 0, None,
+                              on_step=self.rail.follow_to, interactive=True)
+            self._peek = {"tab": order[i], "fade": fade}
+            self.rail.peek(order[i])
+        self._peek["fade"].set_t(t)
+        if t >= 1.0:
+            self._drag_release()                 # 끝까지 끌면 바로 넘어감
+        else:
+            self._release.start(int(self._drag.RELEASE * 1000))
+
+    def _drag_release(self):
+        """휠을 놓음: 1/3 넘게 끌었으면 끝까지 넘어가고, 아니면 제자리로."""
+        self._release.stop()
+        pk = self._peek
+        if pk is None:
+            return
+        go = self._drag.commit()
+        pk["settling"] = True
+        fade = pk["fade"]
+        rest = (1.0 - fade.t) if go else fade.t
+        fade.settle(1.0 if go else 0.0, int(self.anim_ms * max(0.35, rest)),
+                    (lambda: self._drag_done(True)) if go else (lambda: self._drag_done(False)))
+
+    def _drag_done(self, committed):
+        import time
+        pk, self._peek = self._peek, None
+        self._drag.finish(time.monotonic(), committed)
+        if pk is None:
+            return
+        pk["fade"].close_now()
+        self.rail.end_follow()
+        if committed:
+            self.go(pk["tab"])                   # 진짜 화면 바꿈 (그림은 이미 끝 위치라 애니메이션 없이)
+
+    def _drag_cancel_now(self):
+        self._release.stop()
+        pk, self._peek = self._peek, None
+        if pk is not None:
+            import time
+            pk["fade"].close_now()
+            self.rail.end_follow()
+            self._drag.finish(time.monotonic(), False)
 
     def nativeEvent(self, event_type, message):
         """Windows 메시지: 제목 표시줄 없애기(NCCALCSIZE), 끌기·크기 조절 영역 알려 주기(NCHITTEST),
