@@ -69,7 +69,7 @@ class SettingsScreen(QWidget):
             self.theme_combo.addItem(text, key)
         self.theme_combo.setCurrentIndex(next(i for i, (k, _) in enumerate(THEME_ITEMS) if k == prefs.get("ui/theme")))
         self.theme_combo.activated.connect(lambda i: self._set("ui/theme", self.theme_combo.itemData(i)))
-        self.theme_row = _row("테마", "다시 시작하면 적용됩니다.", self.theme_combo)
+        self.theme_row = _row("테마", "바로 적용됩니다.", self.theme_combo)
         col.addWidget(self.theme_row)
 
         # ---------------- 실행
@@ -120,6 +120,11 @@ class SettingsScreen(QWidget):
                                self.share))
         col.addStretch(1)
         self.set_adapter(None, None, checking=True)
+
+    def retheme(self, old, new):
+        """테마를 바꿨을 때 (retheme.py): 그림으로 만든 아이콘만 다시."""
+        if getattr(self, "refresh", None) is not None:
+            self.refresh.setIcon(line_icon("refresh", theme.MUTED, 18))
 
     def _section(self, title):
         self.col.addSpacing(14)

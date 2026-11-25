@@ -238,6 +238,10 @@ class WifiIcon(QWidget):
         self.setFixedSize(size, size)
         self.color = QColor(color or theme.BLUE)
 
+    def retheme(self, old, new):
+        self.color = QColor(theme.recolor(self.color.name().upper(), old, new))
+        self.update()
+
     def paintEvent(self, _):
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing)
@@ -254,6 +258,11 @@ class StatusIcon(QWidget):
         self.kind = kind
         self.filled = filled                     # True: 채운 동그라미 + 흰 체크 (시작 화면 일치 안내)
         self.color = QColor(color or (theme.ORANGE if kind == "warn" else theme.BLUE if kind == "ok" else theme.MUTED))
+
+    def retheme(self, old, new):
+        """테마를 바꿨을 때 (retheme.py): 들고 있는 색을 같은 이름의 새 색으로."""
+        self.color = QColor(theme.recolor(self.color.name().upper(), old, new))
+        self.update()
 
     def set_kind(self, kind, color=None, filled=None):
         self.kind = kind

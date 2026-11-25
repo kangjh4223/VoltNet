@@ -147,6 +147,10 @@ class MetricsPanel(QWidget):
         self.summary.setStyleSheet(f"color: {theme.ORANGE if problem else theme.MUTED}; "
                                    f"font-weight: {700 if problem else 400}; background: transparent;")
 
+    def retheme(self, old, new):
+        """테마를 바꿨을 때 (retheme.py): 접기 화살표 아이콘을 새 색으로."""
+        self._apply()
+
     def _apply(self):
         shown = not self.compact or self.expanded
         self.body.setVisible(shown)

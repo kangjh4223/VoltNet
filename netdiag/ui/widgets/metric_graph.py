@@ -149,6 +149,28 @@ class MetricGraph(Card):
             return VM.signal_range(ys, base.get("median"))
         return 0, VM.graph_top(ys, base.get("p90"))
 
+    def retheme(self, old, new):
+        """테마를 바꿨을 때 (retheme.py): pyqtgraph 는 스타일시트를 안 따르므로 바탕·축·선을 직접 새 색으로."""
+        self.plot.setBackground(theme.CARD)
+        pi = self.plot.getPlotItem()
+        for ax in ("left", "bottom"):
+            a = pi.getAxis(ax)
+            a.setPen(pg.mkPen(theme.BORDER))
+            a.setTextPen(pg.mkPen(theme.FAINT))
+        self.band.setBrush(pg.mkBrush(QColor(theme.BAND)))
+        self.median.setPen(pg.mkPen(theme.FAINT, width=1, style=Qt.DashLine))
+        self.curve.setPen(pg.mkPen(theme.BLUE, width=2))
+        self.loss.setBrush(pg.mkBrush(theme.ORANGE))
+        fill = QColor(theme.ORANGE)
+        fill.setAlphaF(theme.SPAN_ALPHA)
+        for it in self.span_items:
+            it.setBrush(pg.mkBrush(fill))
+        for it in self.mark_items:
+            if isinstance(it, pg.TextItem):
+                it.setColor(theme.ORANGE)
+            else:
+                it.setPen(pg.mkPen(theme.ORANGE, width=2))
+
     def update_data(self, xs, ys, loss_x=(), marks=(), now=None, spans=()):
         pi = self.plot.getPlotItem()
         for it in self.span_items:
