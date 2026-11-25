@@ -41,6 +41,9 @@ ISP_PROFILES = {
 }
 
 
+SIM_PEERS = ("KT", "LG유플러스")      # (시뮬레이션) 내 통신사가 SK 라고 보고 다른 두 통신사
+
+
 def isp_profile(scenario):
     return ISP_PROFILES.get(scenario, ISP_DEFAULT)
 
@@ -81,9 +84,16 @@ def _second(t, p, seq, rng, slow_every=5, block_gw=False, ip=None):
             rx_rate_mbps=144.0 if p["rssi"] > -65 else 39.0, tx_rate_mbps=144.0 if p["rssi"] > -65 else 39.0,
             dns_ms=rng.uniform(*p["dns"]) if dns_ok else None, dns_ok=dns_ok,
             tcp_ms=(ext_rtt or 40) * 1.1 if tcp_ok else None, tcp_ok=tcp_ok))
+        slow = items[-1]
         isp_dns_ok = rng.random() >= ip["idf"]
-        items[-1].isp_dns_ms = rng.uniform(*ip["idns"]) if isp_dns_ok else None
-        items[-1].isp_dns_ok = isp_dns_ok
+        slow.isp_dns_ms = rng.uniform(*ip["idns"]) if isp_dns_ok else None
+        slow.isp_dns_ok = isp_dns_ok
+        for k, peer in enumerate(SIM_PEERS):            # 다른 통신사 DNS: 5초마다 (실제와 같은 간격)
+            pr = None
+            if rng.random() >= ip.get("pl", ip["il"]):
+                pr = (gw if gw is not None else rng.uniform(*PROFILES["normal"]["gw"])) + rng.uniform(*ip["ix"]) \
+                    + rng.uniform(*ip.get("px", (1, 4)))
+            items.append(PingResult("peer:" + peer, seq // slow_every, t + 0.7 + 0.05 * k, pr))
     return items
 
 

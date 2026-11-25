@@ -68,3 +68,21 @@ def choose_isp_target(dns_servers=(), isp_name=None, hops=None):
 def sends_dns(kind):
     """이 종류의 대상에 DNS 질의도 보내는지 (DNS 서버일 때만)."""
     return kind in ("dns", "known_dns")
+
+
+# ---------------------------------------------------------------- 다른 통신사 DNS (2026-11-26, 측정·저장만)
+# 내 통신사 망 바깥이지만 국내인 기준점. 11-26 실측(SK 회선): SK DNS 5ms, KT DNS 6ms, LG유플러스 DNS 7ms, 구글 8.8.8.8 33ms
+# → 국내 다른 통신사까지는 가깝고 구글만 멀리 돈다. '통신사 바깥' 문제가 국내 연결 전체인지 해외(구글) 쪽만인지,
+# 그리고 8.8.8.8 하나만의 문제(ping 을 버림 등)인지 가르는 데 쓸 수 있다 (판정은 판정 담당이).
+# 남의 서버라 ping 만, 5초에 한 번 (PEER_INTERVAL_SEC). DNS 질의는 안 보냄 (고객이 아니면 거절할 수 있고 정책상 맞지 않음)
+PEER_INTERVAL_SEC = 5.0
+
+
+def isp_of_dns(ip):
+    """알려진 통신사 DNS 주소면 그 통신사 이름, 아니면 None."""
+    return next((name for name, ips in ISP_DNS.items() if ip in ips), None)
+
+
+def peer_targets(own_isp=None):
+    """다른 통신사 DNS [(통신사 이름, 주소)]. 내 통신사를 모르면 세 곳 모두 (내 통신사가 섞여도 해는 없음)."""
+    return [(name, ips[0]) for name, ips in ISP_DNS.items() if name != own_isp]

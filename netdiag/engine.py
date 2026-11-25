@@ -600,6 +600,8 @@ class Engine:
         for x in items:
             if isinstance(x, ProbeNote):
                 msg = x.message
+                if getattr(x, "peer_targets", None):
+                    self.storage.set_session_peers(ctx["session_id"], x.peer_targets)
                 if getattr(x, "isp_target", None):
                     self.storage.set_session_isp_target(ctx["session_id"], x.isp_target, x.isp_kind)
                     b = ctx.get("baseline")

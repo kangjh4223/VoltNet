@@ -48,6 +48,7 @@ CREATE TABLE IF NOT EXISTS sessions (
     isp_target    TEXT,                         -- config-v5: 통신사 구간 대상 (측정 시작 뒤 정해지면 기록)
     isp_kind      TEXT,
     isp_ping_ok   INTEGER,
+    peer_targets  TEXT,                         -- 다른 통신사 DNS 'KT=168.126.63.1,LG유플러스=164.124.101.2'
     note          TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_sessions_baseline ON sessions(baseline_id, kind);
@@ -93,6 +94,16 @@ CREATE TABLE IF NOT EXISTS isp_ping_results (
     ts            INTEGER NOT NULL,
     rtt_ms        REAL,                         -- NULL = 손실
     PRIMARY KEY (session_id, seq)
+) WITHOUT ROWID;
+
+-- 3-3. 다른 통신사 DNS ping (5초 간격, 국내 다른 통신사와의 연결 기준점. 측정·저장만)
+CREATE TABLE IF NOT EXISTS peer_ping_results (
+    session_id    INTEGER NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+    peer          TEXT    NOT NULL,             -- 통신사 이름 ('KT', 'LG유플러스', 'SK브로드밴드')
+    seq           INTEGER NOT NULL,
+    ts            INTEGER NOT NULL,
+    rtt_ms        REAL,                         -- NULL = 손실
+    PRIMARY KEY (session_id, peer, seq)
 ) WITHOUT ROWID;
 
 -- 5. 1초 트래픽 (기본 인터페이스만)

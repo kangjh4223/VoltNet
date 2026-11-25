@@ -64,6 +64,7 @@ class Storage:
         ("sessions", "isp_ping_ok", "INTEGER"),
         ("slow_samples", "isp_dns_ms", "REAL"),
         ("slow_samples", "isp_dns_ok", "INTEGER"),
+        ("sessions", "peer_targets", "TEXT"),
     ]
 
     def _migrate(self):
@@ -179,6 +180,10 @@ class Storage:
     def set_session_ext_target(self, session_id, ext_target):
         self._q("UPDATE sessions SET ext_target=? WHERE id=?", (ext_target, session_id))
 
+    def set_session_peers(self, session_id, peer_targets):
+        """다른 통신사 DNS 목록 'KT=168.126.63.1,…' 을 기록 (측정 시작 뒤 정해지면)."""
+        self._q("UPDATE sessions SET peer_targets=? WHERE id=?", (peer_targets, session_id))
+
     def set_session_isp_target(self, session_id, isp_target, isp_kind):
         """config-v5: 측정을 시작한 뒤 통신사 구간 대상이 정해지면 기록 (기준점 저장 때 이 값을 씀)."""
         self._q("UPDATE sessions SET isp_target=?, isp_kind=? WHERE id=?", (isp_target, isp_kind, session_id))
@@ -237,10 +242,12 @@ class Storage:
 
     # ---------- 측정값 ----------
     def insert_items(self, session_id, items):
-        pings, isp_pings, slows, traffic = [], [], [], []
+        pings, isp_pings, peer_pings, slows, traffic = [], [], [], [], []
         for x in items:
             if isinstance(x, PingResult):
-                if x.target == "isp":
+                if x.target.startswith("peer:"):
+                    peer_pings.append((session_id, x.target[5:], x.seq, ms(x.ts), x.rtt_ms))
+                elif x.target == "isp":
                     isp_pings.append((session_id, x.seq, ms(x.ts), x.rtt_ms))
                 else:
                     pings.append((session_id, x.target, x.seq, ms(x.ts), x.rtt_ms))
@@ -256,6 +263,8 @@ class Storage:
                 c.executemany("INSERT OR IGNORE INTO ping_results VALUES (?,?,?,?,?)", pings)
             if isp_pings:
                 c.executemany("INSERT OR IGNORE INTO isp_ping_results VALUES (?,?,?,?)", isp_pings)
+            if peer_pings:
+                c.executemany("INSERT OR IGNORE INTO peer_ping_results VALUES (?,?,?,?,?)", peer_pings)
             if slows:       # 칸 이름을 적어서 넣음 (칸을 ALTER 로 더한 예전 DB 는 칸 순서가 다를 수 있음)
                 c.executemany("""INSERT OR IGNORE INTO slow_samples(session_id, ts, connected, ssid, bssid, channel, band,
                                  rssi_dbm, signal_pct, rssi_source, rx_rate_mbps, tx_rate_mbps, dns_ms, dns_ok,
@@ -271,6 +280,8 @@ class Storage:
             out.append(PingResult(r["target"], r["seq"], sec(r["ts"]), r["rtt_ms"]))
         for r in self._all("SELECT * FROM isp_ping_results WHERE session_id=?", (session_id,)):
             out.append(PingResult("isp", r["seq"], sec(r["ts"]), r["rtt_ms"]))
+        for r in self._all("SELECT * FROM peer_ping_results WHERE session_id=?", (session_id,)):
+            out.append(PingResult("peer:" + r["peer"], r["seq"], sec(r["ts"]), r["rtt_ms"]))
         for r in self._all("SELECT * FROM slow_samples WHERE session_id=?", (session_id,)):
             out.append(SlowSample(
                 ts=sec(r["ts"]), connected=None if r["connected"] is None else bool(r["connected"]),

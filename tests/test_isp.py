@@ -46,8 +46,9 @@ def test_live_pick_isp_without_network(monkeypatch):
     ps._dns_servers = ["192.168.0.1"]
     monkeypatch.setattr(live.winapi, "trace_route", lambda dest, max_hops=10: [(1, "192.168.0.1", 1), (2, "61.78.1.1", 3)])
     monkeypatch.setattr(ps, "_start_stream", lambda target, host: started.append((target, host)))
+    monkeypatch.setattr(ps, "_start_peers", lambda: started.append(("peers", None)))     # 실제 ping 안 보냄
     ps._pick_isp()
-    assert started == [("isp", "61.78.1.1")] and (ps.isp_target, ps.isp_kind) == ("61.78.1.1", "hop")
+    assert started == [("isp", "61.78.1.1"), ("peers", None)] and (ps.isp_target, ps.isp_kind) == ("61.78.1.1", "hop")
     note = ps.out.get_nowait()
     assert isinstance(note, ProbeNote) and note.isp_target == "61.78.1.1" and note.isp_kind == "hop"
     assert "통신사 입구" in note.message
@@ -113,3 +114,52 @@ def test_replay_marks_isp_unknown_when_target_differs():
     other = st.create_session("diagnosis", CFG, baseline_id=bid, isp_target="175.125.124.1", isp_kind="hop")
     assert baseline_for(st, st.get_session(same))[1]["isp"] is True
     assert baseline_for(st, st.get_session(other))[1]["isp"] is False
+
+
+# ---------------------------------------------------------------- 다른 통신사 DNS (5초 간격 ping, 측정·저장만)
+def test_peer_targets_exclude_own_isp():
+    assert P.peer_targets("SK브로드밴드") == [("KT", "168.126.63.1"), ("LG유플러스", "164.124.101.2")]
+    assert len(P.peer_targets(None)) == 3                                     # 내 통신사를 모르면 세 곳
+    assert P.isp_of_dns("210.220.163.82") == "SK브로드밴드" and P.isp_of_dns("192.168.0.1") is None
+
+
+def test_peer_values_aggregated_stored_and_not_judged():
+    from netdiag.storage.db import Storage
+    items, _ = generate([("normal", 70)], 0, seed=1)
+    w = list(iter_windows(items, 60, 5))[-1][1]
+    from netdiag.analysis.stats import INFO_METRICS, window_stats
+    s = window_stats(w)
+    assert s["peer_sent"] == 24 and s["peer_loss_pct"] == 0 and s["peer_rtt_p90"] is not None   # 1분에 2곳 x 12번
+    assert {"peer_rtt_p90", "peer_loss_pct"} <= set(INFO_METRICS)
+    assert not any(k.startswith("peer") for k in CFG["metrics"])               # 판정 기준값 없음
+    st = Storage(":memory:")
+    sid = st.create_session("diagnosis", CFG)
+    st.insert_items(sid, items)
+    st.set_session_peers(sid, "KT=168.126.63.1,LG유플러스=164.124.101.2")
+    back = [x for x in st.load_items(sid) if getattr(x, "target", "").startswith("peer:")]
+    assert {x.target for x in back} == {"peer:KT", "peer:LG유플러스"} and len(back) == 28
+    assert st.get_session(sid)["peer_targets"].startswith("KT=")
+
+
+def test_live_peer_loop_pings_each_peer(monkeypatch):
+    from netdiag.probes import live
+
+    class FakePinger:
+        ok = True
+
+        def __init__(self, ip):
+            self.ip = ip
+
+        def echo(self, timeout_ms=1000):
+            return 6.0
+
+        def close(self):
+            pass
+
+    ps = live.LiveProbeSet()
+    ps.out = queue.Queue()
+    monkeypatch.setattr(live.winapi, "Pinger", FakePinger)
+    monkeypatch.setattr(ps._stop_evt, "wait", lambda t=None: ps._stop_evt.set())   # 한 바퀴만
+    ps._peer_loop([("KT", "168.126.63.1"), ("LG유플러스", "164.124.101.2")])
+    got = [ps.out.get_nowait() for _ in range(ps.out.qsize())]
+    assert [(x.target, x.seq, x.rtt_ms) for x in got] == [("peer:KT", 1, 6.0), ("peer:LG유플러스", 1, 6.0)]

@@ -65,6 +65,11 @@
       판정에 넣는 참고 초안은 브랜치 `q09009-isp-rules-draft`: 위치 지표로 증상에 안 세고 판정 이름은 그대로, '회선(통신사) 문제'에
       detail `isp_network`(통신사 망·집 회선) / `outside_isp`(통신사 바깥), 'DNS 문제'에 `current_dns` / `isp_dns` (기준값 RTT 1.5배 AND +15ms,
       손실 +4%p, DNS 는 dns_med 와 같게). **GUI 에는 아직 안 보임** (어떻게 보여 줄지 미정, 사용자)
+    - **다른 통신사 DNS** (같은 날 사용자 결정, 측정·저장만): 내 통신사가 아닌 KT·SK브로드밴드·LG유플러스 대표 DNS 에 **5초 간격 ping 만**
+      (남의 서버라 DNS 질의는 안 함, `probes/isp.py` `peer_targets`·`PEER_INTERVAL_SEC`). 내 통신사는 통신사 이름 또는 고른 통신사 DNS 주소로
+      알아내고 모르면 세 곳 모두. 실측(SK 회선): SK DNS 5ms·KT 6ms·LG유플러스 7ms·8.8.8.8 33ms → 국내 다른 통신사까지는 가깝고 구글만
+      멀리 돎. 쓸모(판정은 팀원이): '통신사 바깥'이 국내 연결 전체인지 해외(구글) 쪽만인지, 8.8.8.8 하나만의 문제인지(여럿이 같이 나빠야
+      진짜 연결 문제). 값 `peer_rtt_p90`·`peer_loss_pct`(통신사 섞어서, 1분에 2곳 x 12개)은 설명용 지표, 통신사별 원본은 `peer_ping_results`
 
 ## 판정: 원인 8가지 (위에서부터 처음 맞는 것)
 | 순서 | 판정 | 조건 요약 |
@@ -186,6 +191,7 @@
 | 외부 ping | 응답마다 | ICMP API (`8.8.8.8`) | p90, 손실률 |
 | 통신사 구간 ping (v5) | 응답마다 | ICMP API, 대상 = 통신사 DNS 또는 통신사 입구 (설계 결정 16) | p90, 손실률 (설명용, 판정 안 씀) |
 | 통신사 DNS (v5) | 5초 | 통신사 DNS 에 UDP 질의 직접 (대상이 DNS 서버일 때만) | 중앙값 (설명용, 판정 안 씀) |
+| 다른 통신사 DNS ping (v5) | 5초 | ICMP API, 내 통신사가 아닌 통신사 대표 DNS (ping 만) | p90, 손실률 (통신사 섞어서, 설명용, 판정 안 씀) |
 | Wi-Fi | 5초 | WLAN API `WlanQueryInterface`, **기본 경로 어댑터**의 것 (v2 까지는 netsh 첫 번째 무선 인터페이스). 판정용 신호 = 신호 % 환산값(신호%/2-100, 설계 결정 15). RSSI 는 저장만 | 신호 중앙값(dBm), 연결 상태 |
 | DNS | 5초 | 시스템 DNS 서버에 UDP 질의 직접 전송 (캐시 우회) | 중앙값, 실패율 |
 | TCP | 5초 | google.com:443 연결 시간 (보조) | 중앙값 |
@@ -256,7 +262,7 @@ plans/*.json           실험 계획 (steps: scenario, expected, sec, instructio
 ```
 
 ## DB (storage/schema.sql)
-baselines(ext_target, isp_target·isp_kind·isp_ping_ok(v5), hidden=목록에서 지움) · sessions(kind=baseline|diagnosis, config_json, gw_ping_ok, ext_ping_ok, ext_target, isp_target·isp_kind·isp_ping_ok(v5), note) · ping_results(응답 하나하나, gw·ext) · isp_ping_results(v5, 통신사 구간 ping. ping_results 의 대상 제약을 안 바꾸려고 따로) · slow_samples(+isp_dns_ms·isp_dns_ok, v5) · slow_samples(5초) · traffic_samples(1초) · baseline_stats · window_results(5초 판정, 비교표 JSON) · events(type=verdict_change|user_mark|network_change|clock_jump + LLM 요청/응답, llm_error=실패 이유) · ground_truth(실험 정답 라벨, accept_json=허용 판정 목록, repro=상황 재현 여부·repro_note=근거). window_results.detail_json=원판정 상세.
+baselines(ext_target, isp_target·isp_kind·isp_ping_ok(v5), hidden=목록에서 지움) · sessions(kind=baseline|diagnosis, config_json, gw_ping_ok, ext_ping_ok, ext_target, isp_target·isp_kind·isp_ping_ok(v5), note) · ping_results(응답 하나하나, gw·ext) · isp_ping_results(v5, 통신사 구간 ping. ping_results 의 대상 제약을 안 바꾸려고 따로) · peer_ping_results(v5, 다른 통신사 DNS ping, 통신사 이름별) · sessions.peer_targets(v5) · slow_samples(+isp_dns_ms·isp_dns_ok, v5) · slow_samples(5초) · traffic_samples(1초) · baseline_stats · window_results(5초 판정, 비교표 JSON) · events(type=verdict_change|user_mark|network_change|clock_jump + LLM 요청/응답, llm_error=실패 이유) · ground_truth(실험 정답 라벨, accept_json=허용 판정 목록, repro=상황 재현 여부·repro_note=근거). window_results.detail_json=원판정 상세.
 시간은 DB 에서 epoch 밀리초 정수, 파이썬에서는 초(float). 변환은 `storage/db.py` 의 `ms()`, `sec()` 에서만.
 
 ## 실행

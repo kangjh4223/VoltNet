@@ -241,6 +241,7 @@ class LiveProbeSet:
         self._start_stream("ext", self.ext_host)
         if self.isp_host:
             self._start_stream("isp", self.isp_host)
+            self._start_peers()
         else:                                   # 뒤에서 고름 (경로 찾기는 몇 초 걸릴 수 있어 시작을 기다리게 하지 않음)
             t = threading.Thread(target=self._pick_isp, daemon=True, name="isp-pick")
             t.start()
@@ -314,6 +315,37 @@ class LiveProbeSet:
         self._start_stream("isp", host)
         what = {"dns": "통신사 DNS", "known_dns": "통신사 DNS(알려진 주소)", "hop": "통신사 입구(경로 찾기)"}[kind]
         self.out.put(ProbeNote(time.time(), f"통신사 구간 측정 대상: {what}", isp_target=host, isp_kind=kind))
+        self._start_peers()
+
+    def _start_peers(self):
+        """다른 통신사 DNS 에 5초 간격 ping (국내 다른 통신사와의 연결 기준점, 측정·저장만). 내 통신사는 이름 또는
+        고른 통신사 DNS 주소로 알아내고, 모르면 세 곳 모두."""
+        own = self.isp_name or isp_pick.isp_of_dns(self.isp_host)
+        peers = isp_pick.peer_targets(own)
+        if not peers or self._stop_evt.is_set():
+            return
+        t = threading.Thread(target=self._peer_loop, args=(peers,), daemon=True, name="peer-ping")
+        t.start()
+        self._threads.append(t)
+        self.out.put(ProbeNote(time.time(), "다른 통신사 DNS 측정: " + ", ".join(n for n, _ in peers),
+                               peer_targets=",".join(f"{n}={ip}" for n, ip in peers)))
+
+    def _peer_loop(self, peers):
+        pingers = [(name, winapi.Pinger(ip)) for name, ip in peers]
+        seq = {name: 0 for name, _ in peers}
+        try:
+            while not self._stop_evt.is_set():
+                t0 = time.time()
+                for name, p in pingers:
+                    if self._stop_evt.is_set() or not p.ok:
+                        continue
+                    rtt = p.echo(PING_TIMEOUT_MS)
+                    seq[name] += 1
+                    self.out.put(PingResult("peer:" + name, seq[name], time.time(), rtt))
+                self._stop_evt.wait(max(0.0, isp_pick.PEER_INTERVAL_SEC - (time.time() - t0)))
+        finally:
+            for _, p in pingers:
+                p.close()
 
     def _slow_loop(self):
         last_key = (self.info.ssid, self.info.bssid)

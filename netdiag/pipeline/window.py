@@ -16,14 +16,18 @@ class WindowBuilder:
         self._slow = deque()
         self._traffic = deque()
         self._isp = deque()
+        self._peer = deque()
 
     def reset(self):
-        for d in (self._gw, self._ext, self._slow, self._traffic, self._isp):
+        for d in (self._gw, self._ext, self._slow, self._traffic, self._isp, self._peer):
             d.clear()
 
     def add(self, item):
         if isinstance(item, PingResult):
-            {"gw": self._gw, "isp": self._isp}.get(item.target, self._ext).append(item)
+            if item.target.startswith("peer:"):
+                self._peer.append(item)
+            else:
+                {"gw": self._gw, "isp": self._isp}.get(item.target, self._ext).append(item)
         elif isinstance(item, SlowSample):
             self._slow.append(item)
         elif isinstance(item, TrafficSample):
@@ -34,12 +38,13 @@ class WindowBuilder:
     def snapshot(self, now):
         """now 기준 최근 window_sec 초의 데이터. 오래된 것은 버린다."""
         start = now - self.window_sec
-        for d in (self._gw, self._ext, self._slow, self._traffic, self._isp):
+        for d in (self._gw, self._ext, self._slow, self._traffic, self._isp, self._peer):
             while d and d[0].ts <= start:
                 d.popleft()
         upto = lambda d: [x for x in d if x.ts <= now]
         return WindowData(start=start, end=now, gw=upto(self._gw), ext=upto(self._ext),
-                          slow=upto(self._slow), traffic=upto(self._traffic), isp=upto(self._isp))
+                          slow=upto(self._slow), traffic=upto(self._traffic), isp=upto(self._isp),
+                          peer=upto(self._peer))
 
 
 def iter_windows(items, window_sec, step_sec, start=None, end=None):
