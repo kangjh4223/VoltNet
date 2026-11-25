@@ -9,6 +9,7 @@ from PySide6.QtWidgets import (QAbstractButton, QApplication, QComboBox, QHBoxLa
 
 from netdiag.engine import BASELINE, DIAGNOSIS
 from netdiag.ui import text as T
+from netdiag.ui import theme
 from netdiag.ui.screens.baseline_run import BaselineRunScreen
 from netdiag.ui.screens.diagnosis import DiagnosisScreen
 from netdiag.ui.screens.diagnosis_idle import DiagnosisIdleScreen
@@ -25,6 +26,56 @@ LOCK_DIAGNOSIS = "기준점 측정 중에는 진단할 수 없습니다."
 
 
 COMPACT_OPEN_W = 780     # 처음 열 때 가로 (좁은 배치)
+
+
+TRANSITION_MS = 200          # 왼쪽 바 전환: 새 화면이 이동 방향으로 SLIDE_PX 밀려 들어오며 겹쳐 바뀜 (2026-11-25)
+SLIDE_PX = 16
+
+
+class ScreenFade(QWidget):
+    """화면 전환 0.2초 동안 진짜 화면 위에 덮는 그림 (이전 화면·새 화면 스냅샷). 진단 화면의 실시간 그래프에 투명도 효과를
+    직접 걸면 버벅이기 쉬워서 그림 두 장만 움직인다. 그동안에도 측정값은 뒤에서 계속 쌓이고, 끝나면 진짜 화면이 보인다.
+    마우스는 통과 (아래 진짜 화면이 받음). direction: 왼쪽 바에서 아래 칸으로 = 1 (새 화면이 아래에서 올라옴), 위 칸 = -1."""
+
+    def __init__(self, parent, old_pm, new_pm, direction, ms, done):
+        from PySide6.QtCore import QEasingCurve, QVariantAnimation
+        super().__init__(parent)
+        self.old_pm, self.new_pm, self.dir, self._done = old_pm, new_pm, direction, done
+        self.t = 0.0
+        self.setAttribute(Qt.WA_TransparentForMouseEvents)
+        self.setGeometry(parent.rect())
+        self.anim = QVariantAnimation(self)
+        self.anim.setStartValue(0.0)
+        self.anim.setEndValue(1.0)
+        self.anim.setDuration(ms)
+        self.anim.setEasingCurve(QEasingCurve.OutCubic)
+        self.anim.valueChanged.connect(self._step)
+        self.anim.finished.connect(self.finish)
+        self.show()
+        self.raise_()
+        self.anim.start()
+
+    def _step(self, v):
+        self.t = float(v)
+        self.update()
+
+    def paintEvent(self, e):
+        from PySide6.QtGui import QColor, QPainter
+        p = QPainter(self)
+        p.fillRect(self.rect(), QColor(theme.BG))
+        p.drawPixmap(0, int(-self.dir * SLIDE_PX * 0.5 * self.t), self.old_pm)   # 이전 화면은 그대로 (둘 다 반투명이면 뿌옇게 바램)
+        p.setOpacity(self.t)                     # 새 화면이 그 위를 점점 선명하게 덮음
+        p.drawPixmap(0, int(self.dir * SLIDE_PX * (1.0 - self.t)), self.new_pm)
+        p.end()
+
+    def finish(self):
+        if self._done is None:
+            return
+        done, self._done = self._done, None
+        self.anim.stop()
+        self.hide()
+        self.deleteLater()
+        done(self)
 
 
 class MainWindow(QMainWindow):
@@ -89,8 +140,15 @@ class MainWindow(QMainWindow):
         self._base_result = False                # 기준점 탭: 측정 결과를 아직 보여 주는 중 (다른 탭으로 가면 풂)
 
         # 왼쪽 바
-        self.rail.selected.connect(self.go)
-        self.rail.settingsClicked.connect(self._open_settings)
+        self.rail.selected.connect(lambda tab: self._by_user(self.go, tab))
+        self.rail.settingsClicked.connect(lambda: self._by_user(self._open_settings))
+        # 왼쪽 바를 눌러 오갈 때 애니메이션 (2026-11-25): 실제 실행 + Windows '애니메이션 효과' 켜짐일 때만.
+        # 테스트·캡처(settings=None)는 0 (바로 바뀜, 화면 확인이 흔들리지 않게)
+        from netdiag.ui.winframe import animations_enabled
+        self.anim_ms = TRANSITION_MS if settings is not None and animations_enabled() else 0
+        self.rail.anim_ms = self.anim_ms
+        self._user_nav = False
+        self._fade = None
         self.settings_scr.prefChanged.connect(self._pref_changed)
         self.settings_scr.adapterRefresh.connect(self._check_adapter)
         self.settings_scr.helperAction.connect(self._helper_action)
@@ -186,12 +244,36 @@ class MainWindow(QMainWindow):
         return self.rail.width() + need + 2
 
     # ------------------------------------------------------------------ 화면 전환 (왼쪽 바)
+    def _by_user(self, fn, *a):
+        """왼쪽 바를 사용자가 눌렀을 때만 전환 애니메이션 (측정이 끝나 저절로 바뀌는 화면은 바로)."""
+        self._user_nav = True
+        try:
+            fn(*a)
+        finally:
+            self._user_nav = False
+
     def _show(self, w):
         """화면을 바꾸고 왼쪽 바의 고른 칸도 맞춤. 기준점 탭을 떠나면 끝난 측정 결과는 접음 (다음엔 이름 입력부터)."""
         if self.tab_of.get(w) != "base" and self.engine.state != BASELINE:
             self._base_result = False
+        old = self.stack.currentWidget()
+        animate = bool(self._user_nav and self.anim_ms and old is not None and old is not w and self.isVisible())
+        if self._fade is not None:               # 빠르게 연달아 누름: 하던 전환은 바로 끝냄
+            self._fade.finish()
+        old_pm = old.grab() if animate else None
         self.stack.setCurrentWidget(w)
-        self.rail.set_current(self.tab_of.get(w))
+        self.rail.set_current(self.tab_of.get(w), animate=animate)
+        if animate:
+            order = list(self.rail.btns) + ["settings"]
+            a, b = self.tab_of.get(old), self.tab_of.get(w)
+            d = (order.index(b) > order.index(a)) - (order.index(b) < order.index(a)) \
+                if a in order and b in order else 0
+            w.layout().activate() if w.layout() else None
+            self._fade = ScreenFade(self.stack, old_pm, w.grab(), d, self.anim_ms, self._fade_done)
+
+    def _fade_done(self, fade):
+        if self._fade is fade:
+            self._fade = None
 
     def go(self, tab):
         """왼쪽 바 칸을 누름."""

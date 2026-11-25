@@ -2,7 +2,7 @@
 아이콘 아래에 글자 (일반 사용자 대상이라 아이콘만으로는 뜻이 안 보임). 고른 칸 = 옅은 남색 바탕 + 남색.
 진행 중인 측정(진단·기준점 측정)이 있는 칸은 아이콘 오른쪽 위에 작은 점.
 아이콘은 그림 파일 없이 직접 그림. 설정은 아직 아이콘만 (누르면 '준비 중' 알림, 메인 창)."""
-from PySide6.QtCore import QPointF, QRectF, QSize, Qt, Signal
+from PySide6.QtCore import QEasingCurve, QPointF, QRectF, QSize, Qt, QVariantAnimation, Signal
 from PySide6.QtGui import QColor, QFont, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import QAbstractButton, QButtonGroup, QFrame, QVBoxLayout, QWidget
 
@@ -126,11 +126,15 @@ class NavButton(QAbstractButton):
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing)
         on = self.isChecked()
-        bg = theme.SELECT_SOFT if on else theme.GREY_SOFT if self._hover else None
-        if bg:
-            p.setPen(Qt.NoPen)
-            p.setBrush(QColor(bg))
-            p.drawRoundedRect(QRectF(self.rect()), 8, 8)
+        rail = self.parent() if isinstance(self.parent(), NavRail) else None
+        if on and rail is not None:              # 고른 칸 바탕은 바가 그림 (칸 사이를 미끄러짐, 11-25)
+            bg = None if rail.sliding() else theme.SELECT_SOFT     # 미끄러지는 중엔 아이콘 안 칠함도 흰 바탕으로
+        else:
+            bg = theme.SELECT_SOFT if on else theme.GREY_SOFT if self._hover else None
+            if bg:
+                p.setPen(Qt.NoPen)
+                p.setBrush(QColor(bg))
+                p.drawRoundedRect(QRectF(self.rect()), 8, 8)
         fg = theme.ACCENT if on else theme.MUTED
         s = 22
         x = (self.width() - s) / 2
@@ -184,16 +188,68 @@ class NavRail(QFrame):
         self.settings.clicked.connect(self.settingsClicked)
         self.group.addButton(self.settings)
         lay.addWidget(self.settings, 0, Qt.AlignHCenter)
+        self.anim_ms = 0                         # 고른 칸 표시가 미끄러지는 시간 (0 = 바로, 메인 창이 정함)
+        self._shown = None                       # 마지막으로 set_current 한 칸의 자리
+        self._slide = QVariantAnimation(self)
+        self._slide.setEasingCurve(QEasingCurve.OutCubic)
+        self._slide.valueChanged.connect(lambda _v: self.update())
+        self._slide.finished.connect(self._slide_done)
 
     def current(self):
         return next((k for k, b in self.btns.items() if b.isChecked()), None)
 
-    def set_current(self, key):
-        """화면이 바뀔 때 고른 칸 표시만 (selected 신호는 안 냄)."""
+    def _checked_button(self):
+        return next((b for b in (*self.btns.values(), self.settings) if b.isChecked()), None)
+
+    def pill_rect(self):
+        """지금 그리는 고른 칸 바탕 (미끄러지는 중이면 그 위치, 아니면 고른 칸)."""
+        if self.sliding():
+            return self._slide.currentValue()
+        b = self._checked_button()
+        return QRectF(b.geometry()) if b else None
+
+    def sliding(self):
+        return self._slide.state() == QVariantAnimation.Running
+
+    def set_current(self, key, animate=False):
+        """화면이 바뀔 때 고른 칸 표시만 (selected 신호는 안 냄). animate: 이전 칸에서 새 칸으로 미끄러짐 (사용자가 누를 때)."""
+        # 시작 위치 = 바가 마지막으로 표시한 칸 (버튼은 누르는 순간 이미 '고름'이 되어서 지금 고른 칸으로는 못 앎)
+        old = self._slide.currentValue() if self.sliding() else self._shown
+        self._slide.stop()
         if key in self.btns:
             self.btns[key].setChecked(True)
         elif key == "settings":
             self.settings.setChecked(True)
+        new = self.pill_rect()
+        self._shown = new
+        if animate and self.anim_ms and old is not None and new is not None and old != new and self.isVisible():
+            self._slide.setDuration(self.anim_ms)
+            self._slide.setStartValue(old)
+            self._slide.setEndValue(new)
+            self._slide.start()
+            self._repaint_buttons()
+        self.update()
+
+    def _slide_done(self):
+        self._repaint_buttons()
+        self.update()
+
+    def _repaint_buttons(self):
+        for b in (*self.btns.values(), self.settings):
+            b.update()
+
+    def paintEvent(self, e):
+        super().paintEvent(e)
+        r = self.pill_rect()
+        if not self.sliding():
+            self._shown = r                      # 배치가 끝난 실제 자리로 (켠 직후 set_current 때는 버튼 자리가 아직 0일 수 있음)
+        if r is not None:
+            p = QPainter(self)
+            p.setRenderHint(QPainter.Antialiasing)
+            p.setPen(Qt.NoPen)
+            p.setBrush(QColor(theme.SELECT_SOFT))
+            p.drawRoundedRect(r, 8, 8)
+            p.end()
 
     def set_running(self, key):
         """진행 중인 측정이 있는 칸에 점 (None = 없음)."""

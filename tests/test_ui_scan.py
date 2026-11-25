@@ -567,3 +567,35 @@ def test_measure_progress_shows_on_top_and_in_rows():
         sc.grid_box.mapTo(sc, sc.grid_box.rect().topLeft()).y()      # 갈아타기도 목록 위
     win._closing = True
     win.close()
+
+
+def test_rail_click_animates_screen_and_pill():
+    # 왼쪽 바를 누르면 0.2초 동안 화면이 겹쳐 바뀌고(덮는 그림) 고른 칸 바탕이 미끄러짐 → 끝나면 진짜 화면·새 칸 (2026-11-25)
+    from netdiag.config import load_config
+    from netdiag.engine import Engine
+    from netdiag.probes.sim import SimProbeSet
+    from netdiag.storage.db import Storage
+    from netdiag.ui.app import build, make_app
+    from netdiag.ui.main_window import ScreenFade
+    app = make_app()
+    cfg = {**load_config(), "llm": {"provider": "none"}}
+    eng = Engine(Storage(":memory:"), cfg, lambda: SimProbeSet("normal", seed=1), wifi=SimWifiService(delay=0))
+    ctl, win = build(eng, cfg, sim=True, baseline_sec=30)
+    assert win.anim_ms == 0                                          # 테스트·캡처는 끔
+    win.show()
+    _pump(app, 0.3, lambda: False)
+    win.rail.btns["scan"].click()                                    # 꺼져 있으면 바로 바뀜
+    assert win._fade is None and win.stack.currentWidget() is win.scan and not win.rail.sliding()
+    _pump(app, 3, lambda: eng.wifi_busy is None)
+    win.anim_ms = win.rail.anim_ms = 200
+    win.rail.btns["home"].click()                                    # 위 칸으로
+    assert isinstance(win._fade, ScreenFade) and win._fade.dir == -1 and win.rail.sliding()
+    assert win.stack.currentWidget() is win.home                     # 진짜 화면은 바로 바뀌어 있음 (위에 그림만 덮음)
+    win.rail.btns["base"].click()                                    # 빠르게 연달아: 하던 전환은 끝내고 새로
+    assert win._fade is not None and win._fade.dir == 1
+    assert _pump(app, 2, lambda: win._fade is None and not win.rail.sliding())
+    assert win.stack.currentWidget() is win.first
+    b = win.rail.btns["base"]
+    assert win.rail.pill_rect() == type(win.rail.pill_rect())(b.geometry())   # 고른 칸 바탕이 새 칸에 딱 멈춤
+    win._closing = True
+    win.close()

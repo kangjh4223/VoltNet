@@ -13,6 +13,21 @@ WTA_NONCLIENT = 1
 WTNCA_NODRAWCAPTION, WTNCA_NODRAWICON, WTNCA_NOSYSMENU = 1, 2, 4
 
 
+def animations_enabled():
+    """Windows 설정 '애니메이션 효과'(접근성 > 시각 효과)가 켜져 있는지 (SPI_GETCLIENTAREAANIMATION).
+    끈 사용자에게는 화면 전환 애니메이션을 안 보임 (2026-11-25). 다른 OS·읽기 실패면 True."""
+    if sys.platform != "win32":
+        return True
+    try:
+        import ctypes
+        on = ctypes.c_int(1)
+        if ctypes.windll.user32.SystemParametersInfoW(0x1042, 0, ctypes.byref(on), 0):
+            return bool(on.value)
+    except Exception:
+        pass
+    return True
+
+
 def colorref(hex_color):
     """'#RRGGBB' -> COLORREF (0x00BBGGRR)."""
     r, g, b = (int(hex_color[i:i + 2], 16) for i in (1, 3, 5))
