@@ -157,3 +157,28 @@ def test_wheel_to_baseline_tab_moves_rail_highlight():
     assert win.rail.presence(win.rail.btns["base"]) == 1.0 and win.rail.btns["base"].isChecked()
     win._closing = True
     win.close()
+
+
+def test_graph_axes_do_not_swallow_wheel():
+    # 그래프 시간 눈금(-3분 … 지금) 위에서 휠이 먹혀 화면 스크롤이 멈췄음 (11-25 사용자): 축도 가운데처럼 휠을 넘겨야 함
+    import pyqtgraph as pg
+    from PySide6.QtCore import QPoint, QPointF, Qt
+    from PySide6.QtGui import QWheelEvent
+    app, eng, win = _window()
+    win.rail.btns["home"].click()
+    _pump(app, 0.3, lambda: False)
+    win.home.startDiagnosis.emit(None)
+    assert _pump(app, 5, lambda: win.stack.currentWidget() is win.diag)
+    _pump(app, 1.0, lambda: False)
+    plot = win.diag.findChildren(pg.PlotWidget)[0]
+    pi, vp = plot.getPlotItem(), plot.viewport()
+    for where in (pi.vb, pi.getAxis("bottom"), pi.getAxis("left")):
+        pt = plot.mapFromScene(where.sceneBoundingRect().center())
+        for ph in (Qt.NoScrollPhase, Qt.ScrollUpdate):
+            ev = QWheelEvent(QPointF(pt), QPointF(vp.mapToGlobal(pt)), QPoint(0, -8), QPoint(0, -24),
+                             Qt.NoButton, Qt.NoModifier, ph, False)
+            ev.setAccepted(False)
+            app.sendEvent(vp, ev)
+            assert not ev.isAccepted(), (type(where).__name__, ph)
+    win._closing = True
+    win.close()

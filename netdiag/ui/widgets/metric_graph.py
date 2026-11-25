@@ -20,6 +20,14 @@ LEFT_W = 140                # 가로형 왼쪽 칸 너비 (이름·숫자·평�
 PLOT_H_HORIZONTAL = 112     # 가로형 그래프 높이 (세로형은 160~180)
 AXIS_W = 32                 # 세로축 눈금 칸 너비 (카드마다 그래프 너비가 같게)
 
+
+class QuietAxis(pg.AxisItem):
+    """휠을 쓰지 않는 축. pyqtgraph 축은 휠을 받으면 그래프 확대·축소용으로 무조건 '썼다'고 처리해서, 확대를 꺼 둔 우리
+    그래프에서도 시간 눈금(-3분 … 지금) 위에 커서가 있으면 화면 스크롤이 멈췄음 (2026-11-25 사용자, 좁은 창·터치패드에서 자주)."""
+
+    def wheelEvent(self, ev):
+        ev.ignore()
+
 class MetricGraph(Card):
     def __init__(self, title, subtitle=None, kind="rtt", unit="ms", horizon=180, compact=False, help_text=None,
                  how=None, horizontal=False):
@@ -64,7 +72,7 @@ class MetricGraph(Card):
             target.addWidget(self.sub)
             target.addStretch(1)
 
-        self.plot = pg.PlotWidget()
+        self.plot = pg.PlotWidget(axisItems={"left": QuietAxis("left"), "bottom": QuietAxis("bottom")})
         if horizontal:
             self.plot.setMinimumHeight(PLOT_H_HORIZONTAL)
             self.plot.setMaximumHeight(PLOT_H_HORIZONTAL)
