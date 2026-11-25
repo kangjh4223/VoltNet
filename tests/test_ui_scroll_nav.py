@@ -15,9 +15,9 @@ def test_drag_follows_wheel_and_reverses():
     assert d.push(1, NOTCH, 10.0) == (pytest.approx(d.STEP), True)        # 끌기 시작
     assert d.push(1, NOTCH, 10.05) == (pytest.approx(2 * d.STEP), False)  # 굴린 만큼 따라옴
     assert d.push(-1, NOTCH, 10.1)[0] == pytest.approx(d.STEP)            # 반대로 굴리면 도로 내려감
-    assert not d.commit()                                                  # 1/3 안 됨 → 놓으면 제자리
-    d.push(1, NOTCH * 3, 10.15)
-    assert d.commit()                                                      # 1/3 넘음 → 놓으면 넘어감
+    assert not d.commit()                                                  # 기준 안 됨 → 놓으면 제자리
+    d.push(1, NOTCH, 10.15)
+    assert d.commit()                                                      # 두 칸이면 넘음 → 놓으면 넘어감
     assert d.push(1, NOTCH * 20, 10.2)[0] == 1.0                           # 끝까지(1)에서 멈춤
 
 
@@ -88,7 +88,7 @@ def test_small_drag_springs_back():
 
 def test_far_drag_moves_to_next_tab_and_back_up():
     app, eng, win = _window()
-    for _ in range(4):                              # 1/3 넘게 끌고 놓음 → 끝까지 넘어감
+    for _ in range(2):                              # 두 칸 끌고 놓음 → 끝까지 넘어감
         _wheel(app, win, -NOTCH)
     assert win._peek["fade"].t > win._drag.COMMIT
     assert _pump(app, 2, lambda: win._peek is None)
