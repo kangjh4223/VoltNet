@@ -587,9 +587,14 @@ def test_rail_click_animates_screen_and_pill():
     win.rail.btns["scan"].click()                                    # 꺼져 있으면 바로 바뀜
     assert win._fade is None and win.stack.currentWidget() is win.scan and not win.rail.sliding()
     _pump(app, 3, lambda: eng.wifi_busy is None)
-    win.anim_ms = win.rail.anim_ms = 200
+    win.anim_ms = 200
     win.rail.btns["home"].click()                                    # 위 칸으로
     assert isinstance(win._fade, ScreenFade) and win._fade.dir == -1 and win.rail.sliding()
+    start = win.rail.pill_rect()
+    win._fade._step(0.5)                                             # 하이라이트는 화면 전환과 같은 진행값으로 움직임
+    mid = win.rail.pill_rect()
+    end = type(mid)(win.rail.btns["home"].geometry())
+    assert abs(mid.y() - (start.y() + end.y()) / 2) < 0.01
     assert win.stack.currentWidget() is win.home                     # 진짜 화면은 바로 바뀌어 있음 (위에 그림만 덮음)
     win.rail.btns["base"].click()                                    # 빠르게 연달아: 하던 전환은 끝내고 새로
     assert win._fade is not None and win._fade.dir == 1

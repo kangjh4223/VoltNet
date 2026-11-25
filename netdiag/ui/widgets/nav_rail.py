@@ -2,7 +2,7 @@
 아이콘 아래에 글자 (일반 사용자 대상이라 아이콘만으로는 뜻이 안 보임). 고른 칸 = 옅은 남색 바탕 + 남색.
 진행 중인 측정(진단·기준점 측정)이 있는 칸은 아이콘 오른쪽 위에 작은 점.
 아이콘은 그림 파일 없이 직접 그림. 설정은 아직 아이콘만 (누르면 '준비 중' 알림, 메인 창)."""
-from PySide6.QtCore import QEasingCurve, QPointF, QRectF, QSize, Qt, QVariantAnimation, Signal
+from PySide6.QtCore import QPointF, QRectF, QSize, Qt, Signal
 from PySide6.QtGui import QColor, QFont, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import QAbstractButton, QButtonGroup, QFrame, QVBoxLayout, QWidget
 
@@ -188,12 +188,8 @@ class NavRail(QFrame):
         self.settings.clicked.connect(self.settingsClicked)
         self.group.addButton(self.settings)
         lay.addWidget(self.settings, 0, Qt.AlignHCenter)
-        self.anim_ms = 0                         # 고른 칸 표시가 미끄러지는 시간 (0 = 바로, 메인 창이 정함)
-        self._shown = None                       # 마지막으로 set_current 한 칸의 자리
-        self._slide = QVariantAnimation(self)
-        self._slide.setEasingCurve(QEasingCurve.OutCubic)
-        self._slide.valueChanged.connect(lambda _v: self.update())
-        self._slide.finished.connect(self._slide_done)
+        self._shown = None                       # 마지막으로 표시한 고른 칸의 자리
+        self._follow = None                      # 화면 전환을 따라 움직이는 중: (시작 자리, 끝 자리, 진행 0~1)
 
     def current(self):
         return next((k for k, b in self.btns.items() if b.isChecked()), None)
@@ -202,37 +198,47 @@ class NavRail(QFrame):
         return next((b for b in (*self.btns.values(), self.settings) if b.isChecked()), None)
 
     def pill_rect(self):
-        """지금 그리는 고른 칸 바탕 (미끄러지는 중이면 그 위치, 아니면 고른 칸)."""
-        if self.sliding():
-            return self._slide.currentValue()
+        """지금 그리는 고른 칸 바탕 (화면 전환을 따라 움직이는 중이면 그 위치, 아니면 고른 칸)."""
+        if self._follow is not None:
+            a, b, t = self._follow
+            return QRectF(a.x() + (b.x() - a.x()) * t, a.y() + (b.y() - a.y()) * t,
+                          a.width() + (b.width() - a.width()) * t, a.height() + (b.height() - a.height()) * t)
         b = self._checked_button()
         return QRectF(b.geometry()) if b else None
 
     def sliding(self):
-        return self._slide.state() == QVariantAnimation.Running
+        return self._follow is not None
 
-    def set_current(self, key, animate=False):
-        """화면이 바뀔 때 고른 칸 표시만 (selected 신호는 안 냄). animate: 이전 칸에서 새 칸으로 미끄러짐 (사용자가 누를 때)."""
-        # 시작 위치 = 바가 마지막으로 표시한 칸 (버튼은 누르는 순간 이미 '고름'이 되어서 지금 고른 칸으로는 못 앎)
-        old = self._slide.currentValue() if self.sliding() else self._shown
-        self._slide.stop()
+    def set_current(self, key, follow=False):
+        """화면이 바뀔 때 고른 칸 표시만 (selected 신호는 안 냄).
+        follow=True: 이전 칸에서 새 칸으로 가는 길을 잡아 두고, 위치는 화면 전환이 follow_to(t) 로 정한다
+        (11-25 사용자: 하이라이트가 오른쪽 화면 움직임과 딱 같이. 따로 타이머를 돌리면 미세하게 어긋남). 길이 생기면 True."""
+        # 시작 자리 = 바가 마지막으로 표시한 자리 (버튼은 누르는 순간 이미 '고름'이 되어서 지금 고른 칸으로는 못 앎)
+        old = self.pill_rect() if self._follow is not None else self._shown
+        self._follow = None
         if key in self.btns:
             self.btns[key].setChecked(True)
         elif key == "settings":
             self.settings.setChecked(True)
         new = self.pill_rect()
         self._shown = new
-        if animate and self.anim_ms and old is not None and new is not None and old != new and self.isVisible():
-            self._slide.setDuration(self.anim_ms)
-            self._slide.setStartValue(old)
-            self._slide.setEndValue(new)
-            self._slide.start()
+        if follow and old is not None and new is not None and old != new and self.isVisible():
+            self._follow = (QRectF(old), QRectF(new), 0.0)
             self._repaint_buttons()
         self.update()
+        return self._follow is not None
 
-    def _slide_done(self):
-        self._repaint_buttons()
-        self.update()
+    def follow_to(self, t):
+        if self._follow is not None:
+            a, b, _ = self._follow
+            self._follow = (a, b, t)
+            self.update()
+
+    def end_follow(self):
+        if self._follow is not None:
+            self._follow = None
+            self._repaint_buttons()
+            self.update()
 
     def _repaint_buttons(self):
         for b in (*self.btns.values(), self.settings):
@@ -241,7 +247,7 @@ class NavRail(QFrame):
     def paintEvent(self, e):
         super().paintEvent(e)
         r = self.pill_rect()
-        if not self.sliding():
+        if self._follow is None:
             self._shown = r                      # 배치가 끝난 실제 자리로 (켠 직후 set_current 때는 버튼 자리가 아직 0일 수 있음)
         if r is not None:
             p = QPainter(self)

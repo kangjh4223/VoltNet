@@ -28,7 +28,8 @@ LOCK_DIAGNOSIS = "기준점 측정 중에는 진단할 수 없습니다."
 COMPACT_OPEN_W = 780     # 처음 열 때 가로 (좁은 배치)
 
 
-TRANSITION_MS = 320          # 왼쪽 바 전환: 휴대폰처럼 페이지째 위아래로 밀려 넘어감 (2026-11-25 사용자, 처음 0.2초 겹치기를 대신함)
+TRANSITION_MS = 380          # 왼쪽 바 전환: 휴대폰처럼 페이지째 위아래로 밀려 넘어감 (2026-11-25 사용자, 처음 0.2초 겹치기를 대신함)
+# 속도 곡선: 처음 천천히 → 가운데 빠르게 → 끝 살짝 천천히 (11-25 사용자: '스프링 느낌'. 처음 빠른 OutCubic 0.32초를 대신함)
 
 
 class ScreenFade(QWidget):
@@ -38,10 +39,10 @@ class ScreenFade(QWidget):
     칸을 넘기는 기능도 같은 움직임). direction: 왼쪽 바에서 아래 칸으로 = 1 (이전 화면은 위로 나가고 새 화면이 아래에서 올라옴),
     위 칸 = -1, 0 = 같은 줄이 아님(겹쳐 바뀜)."""
 
-    def __init__(self, parent, old_pm, new_pm, direction, ms, done):
+    def __init__(self, parent, old_pm, new_pm, direction, ms, done, on_step=None):
         from PySide6.QtCore import QEasingCurve, QVariantAnimation
         super().__init__(parent)
-        self.old_pm, self.new_pm, self.dir, self._done = old_pm, new_pm, direction, done
+        self.old_pm, self.new_pm, self.dir, self._done, self._on_step = old_pm, new_pm, direction, done, on_step
         self.t = 0.0
         self.setAttribute(Qt.WA_TransparentForMouseEvents)
         self.setGeometry(parent.rect())
@@ -49,7 +50,7 @@ class ScreenFade(QWidget):
         self.anim.setStartValue(0.0)
         self.anim.setEndValue(1.0)
         self.anim.setDuration(ms)
-        self.anim.setEasingCurve(QEasingCurve.OutCubic)
+        self.anim.setEasingCurve(QEasingCurve.InOutCubic)
         self.anim.valueChanged.connect(self._step)
         self.anim.finished.connect(self.finish)
         self.show()
@@ -58,6 +59,8 @@ class ScreenFade(QWidget):
 
     def _step(self, v):
         self.t = float(v)
+        if self._on_step:                        # 왼쪽 바 하이라이트도 같은 진행값으로 (따로 타이머를 안 씀)
+            self._on_step(self.t)
         self.update()
 
     def paintEvent(self, e):
@@ -80,6 +83,8 @@ class ScreenFade(QWidget):
             return
         done, self._done = self._done, None
         self.anim.stop()
+        if self._on_step:
+            self._on_step(1.0)
         self.hide()
         self.deleteLater()
         done(self)
@@ -153,7 +158,6 @@ class MainWindow(QMainWindow):
         # 테스트·캡처(settings=None)는 0 (바로 바뀜, 화면 확인이 흔들리지 않게)
         from netdiag.ui.winframe import animations_enabled
         self.anim_ms = TRANSITION_MS if settings is not None and animations_enabled() else 0
-        self.rail.anim_ms = self.anim_ms
         self._user_nav = False
         self._fade = None
         self.settings_scr.prefChanged.connect(self._pref_changed)
@@ -269,16 +273,18 @@ class MainWindow(QMainWindow):
             self._fade.finish()
         old_pm = old.grab() if animate else None
         self.stack.setCurrentWidget(w)
-        self.rail.set_current(self.tab_of.get(w), animate=animate)
+        self.rail.set_current(self.tab_of.get(w), follow=animate)
         if animate:
             order = list(self.rail.btns) + ["settings"]
             a, b = self.tab_of.get(old), self.tab_of.get(w)
             d = (order.index(b) > order.index(a)) - (order.index(b) < order.index(a)) \
                 if a in order and b in order else 0
             w.layout().activate() if w.layout() else None
-            self._fade = ScreenFade(self.stack, old_pm, w.grab(), d, self.anim_ms, self._fade_done)
+            self._fade = ScreenFade(self.stack, old_pm, w.grab(), d, self.anim_ms, self._fade_done,
+                                    on_step=self.rail.follow_to)
 
     def _fade_done(self, fade):
+        self.rail.end_follow()
         if self._fade is fade:
             self._fade = None
 
