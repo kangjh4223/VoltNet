@@ -28,14 +28,15 @@ LOCK_DIAGNOSIS = "기준점 측정 중에는 진단할 수 없습니다."
 COMPACT_OPEN_W = 780     # 처음 열 때 가로 (좁은 배치)
 
 
-TRANSITION_MS = 200          # 왼쪽 바 전환: 새 화면이 이동 방향으로 SLIDE_PX 밀려 들어오며 겹쳐 바뀜 (2026-11-25)
-SLIDE_PX = 16
+TRANSITION_MS = 320          # 왼쪽 바 전환: 휴대폰처럼 페이지째 위아래로 밀려 넘어감 (2026-11-25 사용자, 처음 0.2초 겹치기를 대신함)
 
 
 class ScreenFade(QWidget):
-    """화면 전환 0.2초 동안 진짜 화면 위에 덮는 그림 (이전 화면·새 화면 스냅샷). 진단 화면의 실시간 그래프에 투명도 효과를
-    직접 걸면 버벅이기 쉬워서 그림 두 장만 움직인다. 그동안에도 측정값은 뒤에서 계속 쌓이고, 끝나면 진짜 화면이 보인다.
-    마우스는 통과 (아래 진짜 화면이 받음). direction: 왼쪽 바에서 아래 칸으로 = 1 (새 화면이 아래에서 올라옴), 위 칸 = -1."""
+    """화면 전환 동안 진짜 화면 위에 덮는 그림 (이전 화면·새 화면 스냅샷). 진단 화면의 실시간 그래프를 직접 움직이면 버벅이기
+    쉬워서 그림 두 장만 움직인다. 그동안에도 측정값은 뒤에서 계속 쌓이고, 끝나면 진짜 화면이 보인다. 마우스는 통과.
+    휴대폰 페이지처럼 두 화면이 붙은 채로 같이 밀림 (11-25 사용자: '스크롤해서 다음 칸으로 내려가는 느낌'. 나중에 스크롤로
+    칸을 넘기는 기능도 같은 움직임). direction: 왼쪽 바에서 아래 칸으로 = 1 (이전 화면은 위로 나가고 새 화면이 아래에서 올라옴),
+    위 칸 = -1, 0 = 같은 줄이 아님(겹쳐 바뀜)."""
 
     def __init__(self, parent, old_pm, new_pm, direction, ms, done):
         from PySide6.QtCore import QEasingCurve, QVariantAnimation
@@ -63,9 +64,15 @@ class ScreenFade(QWidget):
         from PySide6.QtGui import QColor, QPainter
         p = QPainter(self)
         p.fillRect(self.rect(), QColor(theme.BG))
-        p.drawPixmap(0, int(-self.dir * SLIDE_PX * 0.5 * self.t), self.old_pm)   # 이전 화면은 그대로 (둘 다 반투명이면 뿌옇게 바램)
-        p.setOpacity(self.t)                     # 새 화면이 그 위를 점점 선명하게 덮음
-        p.drawPixmap(0, int(self.dir * SLIDE_PX * (1.0 - self.t)), self.new_pm)
+        if self.dir:
+            h = self.height()
+            y = round(self.dir * h * self.t)      # 둘이 붙어서 같이 밀림 (사이가 벌어지거나 겹치지 않게 같은 값에서)
+            p.drawPixmap(0, -y, self.old_pm)
+            p.drawPixmap(0, self.dir * h - y, self.new_pm)
+        else:
+            p.drawPixmap(0, 0, self.old_pm)
+            p.setOpacity(self.t)
+            p.drawPixmap(0, 0, self.new_pm)
         p.end()
 
     def finish(self):
