@@ -1,6 +1,8 @@
 {
   "_comment": "실험 기능(wifi-scan/wifi-switch) 설정. 진단 판정 기준(thresholds.json, 동결)과는 무관",
   "scan_wait_sec": 4,
+  "_comment_keep": "2026-11-25: 이번 스캔에 없어도 최근 scan_keep_sec 안에 본 공유기·네트워크는 목록에 남김 (스캔 한 번은 DFS 채널 5G 등을 자주 놓침). 0 이면 이번 스캔만",
+  "scan_keep_sec": 90,
   "min_rssi_dbm": -70,
   "client_streams": 2,
   "prescore": {
