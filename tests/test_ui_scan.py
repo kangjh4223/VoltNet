@@ -608,3 +608,33 @@ def test_rail_click_animates_screen_and_pill():
     assert win.rail.pill_rect() == type(win.rail.pill_rect())(b.geometry())   # 고른 칸 바탕이 새 칸에 딱 멈춤
     win._closing = True
     win.close()
+
+
+def test_rail_highlight_moves_on_real_mouse_click():
+    # 마우스로 누르면 Qt 가 클릭 신호 전에 버튼을 바로 다시 그림 → 예전엔 그때 출발 칸을 잃어 하이라이트가 그냥 넘어갔음 (11-25)
+    from PySide6.QtCore import Qt
+    from PySide6.QtTest import QTest
+    from netdiag.config import load_config
+    from netdiag.engine import Engine
+    from netdiag.probes.sim import SimProbeSet
+    from netdiag.storage.db import Storage
+    from netdiag.ui.app import build, make_app
+    app = make_app()
+    cfg = {**load_config(), "llm": {"provider": "none"}}
+    eng = Engine(Storage(":memory:"), cfg, lambda: SimProbeSet("normal", seed=1), wifi=SimWifiService(delay=0))
+    ctl, win = build(eng, cfg, sim=True, baseline_sec=30)
+    win.show()
+    _pump(app, 0.3, lambda: False)
+    r = win.rail
+    home = r.btns["home"]
+    QTest.mouseClick(home, Qt.LeftButton, Qt.NoModifier, home.rect().center())
+    _pump(app, 3, lambda: eng.wifi_busy is None)
+    win.anim_ms = 200
+    base = r.btns["base"]
+    QTest.mousePress(base, Qt.LeftButton, Qt.NoModifier, base.rect().center())
+    QTest.mouseRelease(base, Qt.LeftButton, Qt.NoModifier, base.rect().center())
+    assert r.sliding() and r.presence(home) == 1.0 and r.presence(base) == 0.0   # 출발 = 홈, 새 칸은 아직 안 칠함
+    assert _pump(app, 2, lambda: not r.sliding() and win._fade is None)
+    assert r.presence(base) == 1.0 and r.presence(home) == 0.0
+    win._closing = True
+    win.close()

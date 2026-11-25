@@ -127,13 +127,17 @@ class NavButton(QAbstractButton):
         p.setRenderHint(QPainter.Antialiasing)
         on = self.isChecked()
         rail = self.parent() if isinstance(self.parent(), NavRail) else None
-        if rail is not None and rail.sliding():
-            # 고른 칸 바탕이 미끄러지는 중: 바탕이 이 칸에 걸친 만큼 아이콘·글자도 회색 → 남색으로 물듦 (11-25 사용자:
-            # 바탕은 옅어서 안 보이고 남색 글자만 바로 넘어가 '하이라이트가 순간이동'처럼 보였음)
+        if rail is not None:
+            # 고른 칸 표시(바탕·남색 아이콘·글자)는 바가 정한 칸 기준. 버튼의 '고름' 상태로 정하지 않음: 마우스로 누르면
+            # Qt 가 클릭 신호 전에 버튼을 바로 다시 그려서, 그 기준이면 새 칸이 먼저 칠해지고 출발 칸을 잃었음 (11-25)
+            # 바탕이 이 칸에 걸친 만큼 아이콘·글자도 회색 → 남색 (전환 중에는 서서히)
             k = rail.presence(self)
             bg = _mix(theme.CARD, theme.SELECT_SOFT, k)            # 아이콘 안 칠함은 지금 그 자리 바탕색으로
-        elif on and rail is not None:            # 고른 칸 바탕은 바가 그림
-            k, bg = 1.0, theme.SELECT_SOFT
+            if k == 0 and self._hover and not rail.sliding():
+                bg = theme.GREY_SOFT
+                p.setPen(Qt.NoPen)
+                p.setBrush(QColor(bg))
+                p.drawRoundedRect(QRectF(self.rect()), 8, 8)
         else:
             k = 1.0 if on else 0.0
             bg = theme.SELECT_SOFT if on else theme.GREY_SOFT if self._hover else None
@@ -203,7 +207,7 @@ class NavRail(QFrame):
         self.settings.clicked.connect(self.settingsClicked)
         self.group.addButton(self.settings)
         lay.addWidget(self.settings, 0, Qt.AlignHCenter)
-        self._shown = None                       # 마지막으로 표시한 고른 칸의 자리
+        self._key = None                         # 바가 표시하는 고른 칸 (버튼의 '고름' 상태와 따로, set_current 로만 바뀜)
         self._follow = None                      # 화면 전환을 따라 움직이는 중: (시작 자리, 끝 자리, 진행 0~1)
 
     def current(self):
@@ -212,13 +216,16 @@ class NavRail(QFrame):
     def _checked_button(self):
         return next((b for b in (*self.btns.values(), self.settings) if b.isChecked()), None)
 
+    def _button(self, key):
+        return self.settings if key == "settings" else self.btns.get(key)
+
     def pill_rect(self):
-        """지금 그리는 고른 칸 바탕 (화면 전환을 따라 움직이는 중이면 그 위치, 아니면 고른 칸)."""
+        """지금 그리는 고른 칸 바탕 (화면 전환을 따라 움직이는 중이면 그 위치, 아니면 바가 표시하는 칸)."""
         if self._follow is not None:
             a, b, t = self._follow
             return QRectF(a.x() + (b.x() - a.x()) * t, a.y() + (b.y() - a.y()) * t,
                           a.width() + (b.width() - a.width()) * t, a.height() + (b.height() - a.height()) * t)
-        b = self._checked_button()
+        b = self._button(self._key) if self._key else self._checked_button()
         return QRectF(b.geometry()) if b else None
 
     def sliding(self):
@@ -228,18 +235,18 @@ class NavRail(QFrame):
         """화면이 바뀔 때 고른 칸 표시만 (selected 신호는 안 냄).
         follow=True: 이전 칸에서 새 칸으로 가는 길을 잡아 두고, 위치는 화면 전환이 follow_to(t) 로 정한다
         (11-25 사용자: 하이라이트가 오른쪽 화면 움직임과 딱 같이. 따로 타이머를 돌리면 미세하게 어긋남). 길이 생기면 True."""
-        # 시작 자리 = 바가 마지막으로 표시한 자리 (버튼은 누르는 순간 이미 '고름'이 되어서 지금 고른 칸으로는 못 앎)
-        old = self.pill_rect() if self._follow is not None else self._shown
+        old = self.pill_rect() if self._key or self._follow is not None else None   # 출발 = 바가 표시하던 자리
         self._follow = None
         if key in self.btns:
             self.btns[key].setChecked(True)
         elif key == "settings":
             self.settings.setChecked(True)
+        if self._button(key) is not None:
+            self._key = key
         new = self.pill_rect()
-        self._shown = new
         if follow and old is not None and new is not None and old != new and self.isVisible():
             self._follow = (QRectF(old), QRectF(new), 0.0)
-            self._repaint_buttons()
+        self._repaint_buttons()
         self.update()
         return self._follow is not None
 
@@ -270,8 +277,6 @@ class NavRail(QFrame):
     def paintEvent(self, e):
         super().paintEvent(e)
         r = self.pill_rect()
-        if self._follow is None:
-            self._shown = r                      # 배치가 끝난 실제 자리로 (켠 직후 set_current 때는 버튼 자리가 아직 0일 수 있음)
         if r is not None:
             p = QPainter(self)
             p.setRenderHint(QPainter.Antialiasing)
