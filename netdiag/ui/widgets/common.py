@@ -589,3 +589,53 @@ class ToggleSwitch(QAbstractButton):
         p.setBrush(QColor(theme.ON_ACCENT if en else theme.CARD))
         p.drawEllipse(QRectF(x, 3, d, d))
         p.end()
+
+
+class ComboWheelPass:
+    """드롭다운 위에서 굴린 휠로 선택이 바뀌지 않게 하고, 그 휠은 화면 스크롤로 넘김 (2026-11-25 사용자: 화면을 휠로 넘기는 기능과
+    겹쳐서, 스크롤하다 커서가 드롭다운 위를 지나면 비교 기준 등이 바뀌었음). 펼친 목록 안의 휠은 그대로 목록 스크롤.
+    가장 가까운 스크롤 영역이 받고, 그 영역이 끝이라 못 움직이면 창(메인 창 wheelEvent: 끝에서 다음 칸 끌기)으로."""
+
+    def __init__(self):
+        from PySide6.QtCore import QObject
+
+        class _Filter(QObject):
+            def eventFilter(self_, obj, ev):
+                from PySide6.QtCore import QEvent
+                if ev.type() != QEvent.Wheel:
+                    return False
+                try:
+                    ComboWheelPass.forward(obj, ev)
+                except Exception:
+                    pass
+                return True                      # 드롭다운 자신은 휠을 안 씀 (선택이 안 바뀜)
+
+        self.filter = _Filter()
+
+    def attach(self, root):
+        """root 아래 모든 드롭다운에 건다 (이미 걸린 것은 Qt 가 한 번만 부름)."""
+        from PySide6.QtWidgets import QComboBox
+        for c in root.findChildren(QComboBox):
+            c.installEventFilter(self.filter)
+
+    @staticmethod
+    def forward(combo, ev):
+        from PySide6.QtCore import QPointF
+        from PySide6.QtGui import QWheelEvent
+        from PySide6.QtWidgets import QAbstractScrollArea, QApplication
+        gpos = ev.globalPosition()
+
+        def send(target):
+            local = QPointF(target.mapFromGlobal(gpos.toPoint()))
+            fwd = QWheelEvent(local, gpos, ev.pixelDelta(), ev.angleDelta(), ev.buttons(), ev.modifiers(),
+                              ev.phase(), ev.inverted())
+            fwd.setAccepted(False)
+            QApplication.sendEvent(target, fwd)
+            return fwd.isAccepted()
+
+        w = combo.parentWidget()
+        while w is not None and not isinstance(w, QAbstractScrollArea):
+            w = w.parentWidget()
+        if w is not None and send(w.viewport()):
+            return
+        send(combo.window())

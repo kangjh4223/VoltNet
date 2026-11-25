@@ -254,6 +254,9 @@ class MainWindow(QMainWindow):
         self._release = QTimer(self)             # 휠이 멈추면 '놓은 것'
         self._release.setSingleShot(True)
         self._release.timeout.connect(self._drag_release)
+        from netdiag.ui.widgets.common import ComboWheelPass
+        self._combo_wheel = ComboWheelPass()      # 드롭다운 위 휠은 선택을 바꾸지 않고 화면 스크롤로 (11-25 사용자)
+        self._combo_wheel.attach(self)
         # 휠은 스크롤이 끝에 닿아 못 움직이면 부모로 올라와 이 창의 wheelEvent 까지 온다 (아직 움직이면 안 옴) → 그것만 셈.
         # 스크롤이 실제로 움직인 때는 스크롤바 신호로만 앎 (앱 전체 이벤트를 가로채면 모든 그리기마다 파이썬이 불려 느려졌음:
         # 빠른 테스트 3분 → 17분)
