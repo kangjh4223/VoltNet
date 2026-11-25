@@ -24,6 +24,30 @@ def button(text, kind="primary"):
     return b
 
 
+def spun_icon(kind, color, size, angle):
+    """line_icon 을 가운데 기준으로 angle 도 돌린 아이콘 (새로고침 중 도는 ↻, 2026-11-25).
+    버튼이 꺼져(setEnabled False) 있어도 흐려지지 않게 Disabled 모양도 같은 그림."""
+    from PySide6.QtGui import QIcon, QPixmap
+    base = line_icon(kind, color, size)
+    icon = QIcon()
+    for scale in (1, 2):
+        s = size * scale
+        src = base.pixmap(QSize(size, size), float(scale))
+        pm = QPixmap(s, s)
+        pm.fill(Qt.transparent)
+        p = QPainter(pm)
+        p.setRenderHint(QPainter.Antialiasing)
+        p.setRenderHint(QPainter.SmoothPixmapTransform)
+        p.translate(s / 2, s / 2)
+        p.rotate(angle)
+        p.drawPixmap(QRectF(-s / 2, -s / 2, s, s), src, QRectF(0, 0, src.width(), src.height()))
+        p.end()
+        pm.setDevicePixelRatio(scale)
+        icon.addPixmap(pm, QIcon.Normal)
+        icon.addPixmap(pm, QIcon.Disabled)
+    return icon
+
+
 def line_icon(kind, color, size=16):
     """버튼·입력칸 안의 작은 아이콘 (글꼴 기호 대신 직접 그림): play(채운 ▶) / plus(+) / search(돋보기) /
     down·up(꺾쇠 ˅ ˄, 접기·펼치기)."""

@@ -4,17 +4,18 @@
 아래: [빠른 측정] → 후보에 잠깐씩 붙어서 재고 점수를 목록에 반영 → 확실히 나은 곳이 있으면 [갈아타기].
 목록 여러 개 선택(클릭·Shift·Ctrl·드래그) + 우클릭 메뉴 또는 [비밀번호 적용] 버튼으로 고른 Wi-Fi 에 비밀번호를 한 번에 (11-23 사용자).
 화면은 Engine 만 부른다 (설계 결정 11): request_wifi_scan / request_wifi_measure / request_wifi_switch → 이벤트."""
-from PySide6.QtCore import QEvent, QPoint, QSize, Qt, Signal
+from PySide6.QtCore import QEvent, QPoint, QSize, Qt, QTimer, Signal
 from PySide6.QtWidgets import (QCheckBox, QDialog, QFrame, QGridLayout, QHBoxLayout, QLineEdit, QMenu, QScrollArea,
                                QToolButton, QVBoxLayout, QWidget)
 
 from netdiag.ui import scanview as SV
 from netdiag.ui import theme
-from netdiag.ui.widgets.common import button, hline, label, line_icon
+from netdiag.ui.widgets.common import button, hline, label, line_icon, spun_icon
 
 COLS = ("이름", "신호", "대역", "점수", "상태")
 TONE = {"ok": theme.BLUE, "warn": theme.ORANGE, "muted": theme.MUTED, "plain": theme.TEXT}
 PAD = 28
+SPIN_MS, SPIN_STEP = 30, 12                  # 새로고침 아이콘: 30ms 마다 12도 = 0.9초에 한 바퀴
 PICK_ROW = "#D9E3F2" if theme.MODE != "dark" else "#25365A"     # 목록에서 고른 줄 (남색 계열, 추천·지금 연결 줄보다 진하게)
 
 
@@ -60,6 +61,10 @@ class ScanScreen(QWidget):
         self.refresh.setStyleSheet("QToolButton { border: none; background: transparent; padding: 4px; }"
                                    f"QToolButton:hover {{ background: {theme.GREY_SOFT}; border-radius: 6px; }}")
         self.refresh.clicked.connect(self.refreshRequested)
+        self._spin = QTimer(self)                # 찾는 동안 ↻ 가 돎 → 끝나면 제자리 (2026-11-25 사용자: 새로고침이 되는지 몰라서)
+        self._spin.setInterval(SPIN_MS)
+        self._spin.timeout.connect(self._spin_step)
+        self._angle = 0
         head.addWidget(self.refresh)
         col.addLayout(head)
         self.current = label("", wrap=True)
@@ -131,6 +136,7 @@ class ScanScreen(QWidget):
         if kind is not None:
             self._error = ""
         self.refresh.setEnabled(kind is None)
+        self._set_spinning(kind == "scan")
         self.measure_btn.setEnabled(kind is None and bool(self.scan) and not self.locked)
         self.measure_btn.setText("측정 중…" if kind == "measure" else "빠른 측정")
         self.switch_btn.setEnabled(kind is None and not self.locked)
@@ -141,6 +147,21 @@ class ScanScreen(QWidget):
             self.empty.setText("주변 Wi-Fi 를 찾는 중…")
         if kind is None:
             self.render()
+
+    def _set_spinning(self, on):
+        if on and not self._spin.isActive():
+            self._angle = 0
+            self.refresh.setToolTip("새로고침 중")
+            self._spin.start()
+        elif not on and self._spin.isActive():
+            self._spin.stop()
+            self._angle = 0
+            self.refresh.setIcon(line_icon("refresh", theme.MUTED, 20))
+            self.refresh.setToolTip("새로고침")
+
+    def _spin_step(self):
+        self._angle = (self._angle + SPIN_STEP) % 360
+        self.refresh.setIcon(spun_icon("refresh", theme.BLUE, 20, self._angle))
 
     def set_share(self, on):
         self.share = bool(on)

@@ -474,3 +474,28 @@ def test_measure_failure_reasons_are_short():
                       "note": "측정 어댑터가 이 보안 방식(WPA3-Enterprise)을 지원하지 않아요"}], "decision": {}}
     row = _row(scan, "SIM_Hotspot", m)
     assert row["status"] == "외장 어댑터 미지원 (WPA3-Enterprise)" and row["tone"] == "warn"
+
+
+def test_refresh_icon_spins_while_scanning():
+    # 새로고침을 누르면 찾는 동안 ↻ 가 돌고, 목록이 오면 제자리로 (2026-11-25)
+    from netdiag.config import load_config
+    from netdiag.engine import Engine
+    from netdiag.probes.sim import SimProbeSet
+    from netdiag.storage.db import Storage
+    from netdiag.ui.app import build, make_app
+    app = make_app()
+    cfg = {**load_config(), "llm": {"provider": "none"}}
+    svc = SimWifiService(delay=0.4)
+    eng = Engine(Storage(":memory:"), cfg, lambda: SimProbeSet("normal", seed=1), wifi=svc)
+    ctl, win = build(eng, cfg, sim=True, baseline_sec=30)
+    win.show()
+    win.rail.btns["scan"].click()
+    assert _pump(app, 5, lambda: win.scan.scan is not None and eng.wifi_busy is None)
+    assert not win.scan._spin.isActive()
+    win.scan.refresh.click()
+    assert win.scan._spin.isActive() and win.scan.refresh.toolTip() == "새로고침 중"
+    assert _pump(app, 1, lambda: win.scan._angle != 0)                 # 실제로 돌고 있음
+    assert _pump(app, 5, lambda: eng.wifi_busy is None and not win.scan._spin.isActive())
+    assert win.scan._angle == 0 and win.scan.refresh.toolTip() == "새로고침"
+    win._closing = True
+    win.close()
