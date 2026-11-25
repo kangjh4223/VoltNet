@@ -30,6 +30,21 @@ def test_signal_and_method_lines():
     assert SV.signal_text(None) == "-"
 
 
+def test_live_rows_and_summary():
+    # 빠른 측정 중: 잴 목록 안에서 지금 줄 '측정 중…', 앞은 '측정 완료', 뒤는 '대기' (2026-11-25)
+    svc = SimWifiService(delay=0)
+    rows = SV.table(svc.scan())
+    live = {"plan": ["SIM_WiFi", "SIM_WiFi_5G", "SIM_Hotspot"], "cur": "SIM_WiFi_5G"}
+    by = {r["ssid"]: r for r in SV.live_rows(rows, live)}
+    assert (by["SIM_WiFi"]["status"], by["SIM_WiFi_5G"]["status"], by["SIM_Hotspot"]["status"]) == \
+        ("측정 완료", "측정 중…", "대기")
+    assert by["SIM_WiFi_5G"]["tone"] == "ok" and by["SIM_Hotspot"]["tone"] == "muted"
+    assert by["Cafe_Free"]["status"] == "비밀번호 필요"            # 잴 목록 밖은 그대로
+    assert SV.live_summary(live) == ("2 / 3 측정 중 · SIM_WiFi_5G", 1 / 3)
+    assert SV.live_summary({"plan": ["a", "b"], "cur": None}) == ("후보 2개 측정 준비 중…", 0.0)
+    assert SV.live_summary(None) == ("", None)
+
+
 pytest.importorskip("PySide6")
 pytest.importorskip("pyqtgraph")
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
@@ -518,3 +533,37 @@ def test_spin_stops_exactly_at_original_shape():
         assert all(x > 0 for x in steps)                  # 늘 앞으로만
         if len(steps) >= 3:
             assert steps[-1] <= steps[0]                  # 끝으로 갈수록 느려짐
+
+
+def test_measure_progress_shows_on_top_and_in_rows():
+    # 빠른 측정 버튼은 머리줄(↻ 옆), 진행은 위쪽 요약 + 진행 바 + 줄 상태, 끝나면 사라짐 (2026-11-25)
+    from netdiag.config import load_config
+    from netdiag.engine import Engine
+    from netdiag.probes.sim import SimProbeSet
+    from netdiag.storage.db import Storage
+    from netdiag.ui.app import build, make_app
+    app = make_app()
+    cfg = {**load_config(), "llm": {"provider": "none"}}
+    svc = SimWifiService(delay=0.3, external="Wi-Fi 2")
+    eng = Engine(Storage(":memory:"), cfg, lambda: SimProbeSet("normal", seed=1), wifi=svc)
+    ctl, win = build(eng, cfg, sim=True, baseline_sec=30)
+    win.show()
+    win.rail.btns["scan"].click()
+    sc = win.scan
+    assert _pump(app, 5, lambda: sc.scan is not None and eng.wifi_busy is None)
+    head_y = sc.measure_btn.mapTo(sc, sc.measure_btn.rect().topLeft()).y()
+    grid_y = sc.grid_box.mapTo(sc, sc.grid_box.rect().topLeft()).y()
+    assert head_y < grid_y                                           # 버튼이 목록 위
+    sc.measure_btn.click()
+    assert _pump(app, 5, lambda: any(r["status"] == "측정 중…" for r in sc._rows))
+    assert sc.bar.isVisibleTo(sc) and "측정 중 ·" in sc.progress.text()
+    app.processEvents()
+    assert sc.progress.mapTo(sc, sc.progress.rect().topLeft()).y() <         sc.grid_box.mapTo(sc, sc.grid_box.rect().topLeft()).y()      # 진행도 목록 위
+    assert _pump(app, 8, lambda: sc.measured is not None and eng.wifi_busy is None)
+    assert sc.live is None and not sc.bar.isVisibleTo(sc)
+    assert not any(r["status"] in ("측정 중…", "대기") for r in sc._rows)
+    assert sc.switch_btn.isVisibleTo(sc)
+    assert sc.switch_btn.mapTo(sc, sc.switch_btn.rect().topLeft()).y() < \
+        sc.grid_box.mapTo(sc, sc.grid_box.rect().topLeft()).y()      # 갈아타기도 목록 위
+    win._closing = True
+    win.close()

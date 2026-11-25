@@ -398,6 +398,8 @@ def _run_probes(alias, targets, cfg, args, t_start, created):
     memo = _memo(args)
     salt = memo["salt"] if memo else None
     adapter = pl.wifi_state(meas).get("description")
+    step = getattr(args, "on_step", None) or (lambda _d: None)   # 화면용 진행 (2026-11-25): 잴 목록 → 지금 재는 Wi-Fi
+    step({"phase": "plan", "ssids": [r["ssid"] for r in targets]})
     for i_r, r in enumerate(targets):
         if time.perf_counter() - t_start > pc["budget_sec"]:
             print(f"  {r['ssid']}: 시간 제한({pc['budget_sec']}초)으로 건너뜀")
@@ -420,6 +422,7 @@ def _run_probes(alias, targets, cfg, args, t_start, created):
                             "measured_on": meas, "was_connected": r["connected"], "connect_ok": False,
                             "connect_sec": 0.0, "note": f"저장된 정보: {known_bad}", "from_memo": True})
             continue
+        step({"phase": "start", "i": i_r + 1, "n": len(targets), "ssid": r["ssid"]})
         print(f"  {r['ssid']}{' (열린 Wi-Fi)' if r['open'] else ''} 연결 중…", end="", flush=True)
         prof, note = r["profile"], ""
         if r["open"] and not prof:

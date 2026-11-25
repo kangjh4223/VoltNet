@@ -5,12 +5,12 @@
 목록 여러 개 선택(클릭·Shift·Ctrl·드래그) + 우클릭 메뉴 또는 [비밀번호 적용] 버튼으로 고른 Wi-Fi 에 비밀번호를 한 번에 (11-23 사용자).
 화면은 Engine 만 부른다 (설계 결정 11): request_wifi_scan / request_wifi_measure / request_wifi_switch → 이벤트."""
 from PySide6.QtCore import QEvent, QPoint, QSize, Qt, QTimer, Signal
-from PySide6.QtWidgets import (QCheckBox, QDialog, QFrame, QGridLayout, QHBoxLayout, QLineEdit, QMenu, QScrollArea,
-                               QToolButton, QVBoxLayout, QWidget)
+from PySide6.QtWidgets import (QCheckBox, QDialog, QFrame, QGridLayout, QHBoxLayout, QLineEdit, QMenu, QProgressBar,
+                               QScrollArea, QToolButton, QVBoxLayout, QWidget)
 
 from netdiag.ui import scanview as SV
 from netdiag.ui import theme
-from netdiag.ui.widgets.common import button, hline, label, line_icon, spun_icon
+from netdiag.ui.widgets.common import button, label, line_icon, spun_icon
 
 COLS = ("이름", "신호", "대역", "점수", "상태")
 TONE = {"ok": theme.BLUE, "warn": theme.ORANGE, "muted": theme.MUTED, "plain": theme.TEXT}
@@ -79,11 +79,41 @@ class ScanScreen(QWidget):
         self._spin.timeout.connect(self._spin_step)
         self._angle = 0.0
         self._stopping = False
+        self.measure_btn = button("빠른 측정", "primary")   # 11-22 사용자: '후보 재 보기' 는 길어서. 11-25: 목록 아래 → 머리줄 ↻ 옆
+        self.measure_btn.setToolTip("후보 Wi-Fi 에 잠깐씩 연결해 실제 속도·응답을 잽니다 (약 1분)")
+        self.measure_btn.clicked.connect(self.measureRequested)
+        head.addWidget(self.measure_btn)
+        head.addSpacing(4)
         head.addWidget(self.refresh)
         col.addLayout(head)
         self.current = label("", wrap=True)
         self.current.setStyleSheet("font-size: 14px; font-weight: 700;")
         col.addWidget(self.current)
+
+        # 진행·판단·갈아타기는 목록 위에 (11-25 사용자: Wi-Fi 가 많으면 아래로 밀려 안 보였음)
+        self.live = None                         # 빠른 측정 진행 {"plan", "cur"} (측정 중에만)
+        self.bar = QProgressBar()
+        self.bar.setRange(0, 1000)
+        self.bar.setTextVisible(False)
+        self.bar.setFixedHeight(4)
+        self.bar.setStyleSheet(f"QProgressBar {{ background: {theme.GREY_SOFT}; border: none; border-radius: 2px; }}"
+                               f"QProgressBar::chunk {{ background: {theme.BLUE}; border-radius: 2px; }}")
+        self.bar.hide()
+        col.addWidget(self.bar)
+        self.progress = label("", "muted", wrap=True)     # 측정 중: 'N / 전체 측정 중 · 이름', 그 밖: 진행 문구
+        col.addWidget(self.progress)
+        self.reason = label("", wrap=True)                # 측정 뒤 판단
+        col.addWidget(self.reason)
+        self.lock_note = label("예비 연결이 켜져 있는 동안은 측정·전환을 하지 않습니다.", "muted", wrap=True)
+        self.lock_note.hide()
+        col.addWidget(self.lock_note)
+        brow = QHBoxLayout()
+        self.switch_btn = button("갈아타기", "primary")
+        self.switch_btn.clicked.connect(lambda: self.switchRequested.emit(self._target))
+        self.switch_btn.hide()
+        brow.addWidget(self.switch_btn)
+        brow.addStretch(1)
+        col.addLayout(brow)
         col.addSpacing(6)
 
         self.grid_box = QWidget()
@@ -103,27 +133,6 @@ class ScanScreen(QWidget):
             lambda: self._menu(self.apply_btn.mapToGlobal(QPoint(0, self.apply_btn.height()))))
         srow.addWidget(self.apply_btn)
         col.addLayout(srow)
-
-        col.addSpacing(6)
-        col.addWidget(hline())
-        self.progress = label("", "muted", wrap=True)     # 측정 진행 (마지막 한 줄)
-        col.addWidget(self.progress)
-        self.reason = label("", wrap=True)                # 측정 뒤 판단
-        col.addWidget(self.reason)
-        self.lock_note = label("예비 연결이 켜져 있는 동안은 측정·전환을 하지 않습니다.", "muted", wrap=True)
-        self.lock_note.hide()
-        col.addWidget(self.lock_note)
-        brow = QHBoxLayout()
-        self.measure_btn = button("빠른 측정", "primary")   # 11-22 사용자: '후보 재 보기' 는 길어서
-        self.measure_btn.setToolTip("후보 Wi-Fi 에 잠깐씩 연결해 실제 속도·응답을 잽니다 (약 1분)")
-        self.measure_btn.clicked.connect(self.measureRequested)
-        brow.addWidget(self.measure_btn)
-        self.switch_btn = button("갈아타기", "primary")
-        self.switch_btn.clicked.connect(lambda: self.switchRequested.emit(self._target))
-        self.switch_btn.hide()
-        brow.addWidget(self.switch_btn)
-        brow.addStretch(1)
-        col.addLayout(brow)
         col.addStretch(1)
         self._target = None
         self._error = ""                         # 마지막 오류 (다음 작업을 시작할 때까지 남김. 끝나고 다시 그려도 안 사라지게)
@@ -138,6 +147,15 @@ class ScanScreen(QWidget):
 
     def set_measured(self, measured):
         self.measured = dict(measured, _scan_time=(self.scan or {}).get("time", 0)) if measured else None
+        self.live = None
+        self.render()
+
+    def set_step(self, step):
+        """빠른 측정 진행 (Engine wifi_progress 의 step): plan = 잴 목록, start = 이 Wi-Fi 를 재기 시작."""
+        if step.get("phase") == "plan":
+            self.live = {"plan": list(step.get("ssids") or []), "cur": None}
+        elif step.get("phase") == "start":
+            self.live = {"plan": (self.live or {}).get("plan") or [step["ssid"]], "cur": step.get("ssid")}
         self.render()
 
     def clear_measured(self):
@@ -160,6 +178,7 @@ class ScanScreen(QWidget):
         if kind == "scan" and not self.scan:
             self.empty.setText("주변 Wi-Fi 를 찾는 중…")
         if kind is None:
+            self.live = None
             self.render()
 
     def _set_spinning(self, on):
@@ -193,8 +212,23 @@ class ScanScreen(QWidget):
         self.render()
 
     def set_progress(self, text):
+        """진행 문구 (스캔·비밀번호·갈아타기). 빠른 측정 중에는 요약 한 줄(_show_live)이 이 자리를 쓴다."""
+        if self.live is not None:
+            return
         self.progress.setText(text)
         self.progress.setVisible(bool(text))
+
+    def _show_live(self):
+        text, frac = SV.live_summary(self.live)
+        self.bar.setVisible(frac is not None)
+        if frac is not None:
+            self.bar.setValue(int(frac * 1000))
+        if self.live is not None:
+            self.progress.setText(text)
+            self.progress.setStyleSheet(f"color: {theme.BLUE}; font-weight: 700;")
+            self.progress.setVisible(bool(text))
+        else:
+            self.progress.setStyleSheet("")
 
     def show_error(self, text):
         self._error = text
@@ -334,8 +368,9 @@ class ScanScreen(QWidget):
     # ------------------------------------------------------------------ 그리기
     def render(self):
         self.current.setText(f"지금 연결: {SV.current_line(self.scan)}" if self.scan else "")
-        rows = SV.table(self.scan, self.measured, self.share) if self.scan else []
+        rows = SV.live_rows(SV.table(self.scan, self.measured, self.share), self.live) if self.scan else []
         self._fill(rows)
+        self._show_live()
         self.empty.setVisible(not rows)
         if self.scan and not rows:
             self.empty.setText("주변에 보이는 Wi-Fi 가 없습니다.")
@@ -352,7 +387,7 @@ class ScanScreen(QWidget):
         self.measure_btn.setEnabled(self.busy is None and bool(self.scan) and not self.locked)
         self.switch_btn.setEnabled(self.busy is None and not self.locked)
         self.lock_note.setVisible(self.locked)
-        if self.busy is None:
+        if self.busy is None and self.live is None:
             self.set_progress("")
 
     def _fill(self, rows):

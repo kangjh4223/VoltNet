@@ -213,7 +213,8 @@ class WifiService:
         from netdiag.experimental.scan import load_switch_config, router_key
         cfg = load_switch_config(self.switch_config)
         iface, ext = self.adapters()
-        args = _args(iface, ext if use_external else None, main_act=act)
+        args = _args(iface, ext if use_external else None, main_act=act,
+                     on_step=(lambda d: progress(d)) if progress else None)   # 구조화된 진행 (dict, 화면 줄 상태용)
         mode = cause.policy_for(verdict)[0] if verdict else cause.DEFAULT[0]
         if mode == cause.STAY:
             mode = cause.DEFAULT[0]
@@ -532,9 +533,14 @@ class SimWifiService:
         if act and act.get("live") and act.get("kind") == "baseline":
             raise RuntimeError("메인 기능이 기준점을 측정하는 중이에요. 기준점 측정이 끝난 뒤에 실행해 주세요")
         results = []
+        plan = [r["ssid"] for r in self._rows_now() if r["eligible"]]
+        if progress:
+            progress({"phase": "plan", "ssids": plan})
         for r in self._rows_now():
             if not r["eligible"]:
                 continue
+            if progress:
+                progress({"phase": "start", "i": plan.index(r["ssid"]) + 1, "n": len(plan), "ssid": r["ssid"]})
             entered = getattr(self, "entered", {})
             want = {**(self.passwords or {}), **(self.logins or {})}
             if r["ssid"] in entered and want.get(r["ssid"]) != entered[r["ssid"]]:

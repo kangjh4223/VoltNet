@@ -533,7 +533,10 @@ class MainWindow(QMainWindow):
 
     def _on_wifi(self, t, d):
         if t == "wifi_progress":
-            self.scan.set_progress(d.get("text", ""))
+            if d.get("step") is not None:            # 빠른 측정 단계 (줄 상태·위쪽 요약)
+                self.scan.set_step(d["step"])
+            else:
+                self.scan.set_progress(d.get("text", ""))
         elif t == "wifi_scan":
             if d.get("error"):
                 self.scan.show_error(f"Wi-Fi 목록을 읽지 못했습니다: {d['error']}")

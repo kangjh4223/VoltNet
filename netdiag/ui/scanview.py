@@ -86,6 +86,38 @@ def table(scan, measured=None, share=False):
     return out
 
 
+def live_rows(rows, live):
+    """빠른 측정 중 줄 상태 (2026-11-25): live = {"plan": [잴 SSID 순서], "cur": 지금 재는 SSID 또는 None}.
+    잴 목록에 있는 줄만 바꾼다: 지금 재는 줄 '측정 중…'(파랑), 앞에서 잰 줄 '측정 완료', 아직 차례가 아니면 '대기'(흐림).
+    rows 를 고쳐 쓰고 그대로 돌려준다."""
+    plan = (live or {}).get("plan") or []
+    if not plan:
+        return rows
+    cur = live.get("cur")
+    at = plan.index(cur) if cur in plan else -1
+    for r in rows:
+        if r["ssid"] not in plan:
+            continue
+        k = plan.index(r["ssid"])
+        r["status"], r["tone"] = (("측정 중…", "ok") if k == at else ("측정 완료", "plain") if k < at
+                                  else ("대기", "muted"))
+    return rows
+
+
+def live_summary(live):
+    """위쪽 요약 한 줄과 진행 바 값(0~1). 측정 중이 아니면 ("", None)."""
+    plan = (live or {}).get("plan")
+    if plan is None:
+        return "", None
+    if not plan:
+        return "잴 후보가 없습니다", None
+    cur = live.get("cur")
+    if cur not in plan:
+        return f"후보 {len(plan)}개 측정 준비 중…", 0.0
+    i = plan.index(cur) + 1
+    return f"{i} / {len(plan)} 측정 중 · {cur}", (i - 1) / len(plan)
+
+
 def current_line(scan):
     cur = (scan or {}).get("current") or {}
     if not cur.get("ssid"):
