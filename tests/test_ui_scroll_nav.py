@@ -38,6 +38,24 @@ def test_drag_release_timing_settle_and_cooldown():
     assert d.push(1, NOTCH, 11.0 + d.COOLDOWN + 0.01) is not None
 
 
+def test_momentum_after_flip_or_scroll_does_not_drag():
+    # 터치패드·빠르게 돌린 휠의 관성: 한 번의 굴림(신호 사이 0.15초 미만) 안에서는 넘긴 뒤나 스크롤을 움직인 뒤 끌리지 않음 (11-25)
+    d = OverscrollDrag()
+    t = 10.0
+    d.moved(t)                                       # 목록을 휙 내리다 끝에 닿음
+    for _ in range(20):                              # 관성 신호가 0.05초마다 1초 동안 계속
+        t += 0.05
+        assert d.push(1, NOTCH, t) is None
+    t += 0.3                                         # 잠깐 멈췄다 다시 굴림 → 끌림
+    assert d.push(1, NOTCH * 3, t)[1] is True
+    d.finish(t, committed=True)                      # 넘어감
+    for _ in range(30):                              # 같은 굴림의 관성은 쿨다운(0.6초)이 지나도 다음 칸으로 안 감
+        t += 0.05
+        assert d.push(1, NOTCH, t) is None
+    t += 0.3
+    assert d.push(1, NOTCH, t) is not None           # 멈췄다 다시 굴리면 다음 칸
+
+
 def _pump(app, sec, until):
     end = time.time() + sec
     while time.time() < end:
@@ -101,6 +119,7 @@ def test_far_drag_moves_to_next_tab_and_back_up():
     assert win.rail.presence(win.rail.btns["scan"]) == 1.0
     _pump(app, 3, lambda: eng.wifi_busy is None)
     win._drag.cool_until = 0                        # (테스트) 넘어간 뒤 대기 건너뜀
+    _pump(app, 0.25, lambda: False)                 # 잠깐 멈췄다 다시 굴림 (같은 굴림의 연장은 안 끌림)
     for _ in range(10):                             # 위로 끝까지 끌면 바로 이전 칸
         _wheel(app, win, NOTCH)
     assert _pump(app, 2, lambda: win._peek is None)

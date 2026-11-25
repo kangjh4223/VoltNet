@@ -960,6 +960,7 @@ class MainWindow(QMainWindow):
         if not dy:
             return
         direction = 1 if dy < 0 else -1
+        self._drag.note(time.monotonic())        # 무시하는 신호도 '한 번의 굴림' 판단에는 셈 (관성으로 두 칸 넘지 않게)
         if self._peek is not None and self._peek.get("settling"):
             return                               # 놓아서 넘어가거나 돌아오는 중
         if self._peek is None:
@@ -979,10 +980,13 @@ class MainWindow(QMainWindow):
             return
         t, started = res
         if started:
+            cur_pm = cur.grab()
+            if target in (self.home, self.idle):
+                self._refresh_home()             # 바로 누를 때(go)처럼 목록을 새로 읽고 찍음 (넘어간 순간 내용이 바뀌지 않게)
             target.resize(self.stack.size())     # 아직 안 보인 화면도 지금 크기로 그려 둠
             if target.layout():
                 target.layout().activate()
-            fade = ScreenFade(self.stack, cur.grab(), target.grab(), direction, 0, None,
+            fade = ScreenFade(self.stack, cur_pm, target.grab(), direction, 0, None,
                               on_step=self.rail.follow_to, interactive=True)
             self._freeze(cur)                    # 끄는 동안 아래 진짜 화면은 안 그림
             self._peek = {"tab": order[i], "fade": fade, "target": target}
@@ -994,7 +998,7 @@ class MainWindow(QMainWindow):
             self._release.start(int(self._drag.release_after() * 1000))
 
     def _drag_release(self):
-        """휠을 놓음: 1/3 넘게 끌었으면 끝까지 넘어가고, 아니면 제자리로."""
+        """휠을 놓음: 1/4 넘게 끌었으면 끝까지 넘어가고, 아니면 제자리로."""
         self._release.stop()
         pk = self._peek
         if pk is None:
