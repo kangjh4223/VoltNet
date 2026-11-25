@@ -1,9 +1,8 @@
-"""config-v5 (2026-11-26): 통신사 구간 측정 — 대상 고르기(순수), 위치 상세(판정 이름은 그대로), 저장·재생."""
+"""통신사 구간 측정 (2026-11-26) — 대상 고르기(순수), 값 계산·저장·재생. 판정에는 아직 안 씀 (판정 담당 팀원 몫)."""
 import queue
 
 from netdiag.analysis.analyzer import Analyzer
-from netdiag.analysis.rules import ISP, DNS, NORMAL, diagnose, dns_location, isp_location
-from netdiag.analysis.status import evaluate
+from netdiag.analysis.rules import DNS, ISP, NORMAL
 from netdiag.baseline.service import compute_baseline
 from netdiag.config import load_config
 from netdiag.pipeline.window import iter_windows
@@ -54,19 +53,8 @@ def test_live_pick_isp_without_network(monkeypatch):
     assert "통신사 입구" in note.message
 
 
-# ---------------------------------------------------------------- 위치 상세 (판정 이름은 그대로)
-def _status(**levels):
-    return {m: {"level": lv} for m, lv in levels.items()}
-
-
-def test_isp_and_dns_location():
-    assert isp_location(_status(isp_rtt_p90="bad", isp_loss_pct="ok")) == {"isp_network": True}
-    assert isp_location(_status(isp_rtt_p90="ok", isp_loss_pct="ok")) == {"outside_isp": True}
-    assert isp_location(_status(isp_rtt_p90="unknown", isp_loss_pct="ok")) == {}
-    assert isp_location({}) == {}                                  # 예전 기준점·설정 (통신사 지표 없음)
-    assert dns_location(_status(isp_dns_med="ok")) == {"current_dns": True}
-    assert dns_location(_status(isp_dns_med="very_bad")) == {"isp_dns": True}
-    assert dns_location(_status(isp_dns_med="unknown")) == {}
+# ---------------------------------------------------------------- 값은 재서 저장, 판정에는 안 씀
+ISP_KEYS = ("isp_rtt_p90", "isp_loss_pct", "isp_dns_med")
 
 
 def _baseline():
@@ -74,56 +62,29 @@ def _baseline():
     return compute_baseline(items, CFG)
 
 
-def _last(scenario, base, cfg=CFG):
+def _last(scenario, base):
     items, _ = generate([(scenario, 150)], 10000, seed=5)
-    an = Analyzer(cfg, base.stats, base.availability)
+    an = Analyzer(CFG, base.stats, base.availability)
     return [an.step(w, t) for t, w in iter_windows(items, 60, 5)][-1]
 
 
-def test_sim_scenarios_get_location_detail_with_same_labels():
+def test_isp_values_go_to_baseline_stats_as_info_only():
     base = _baseline()
-    assert {k for k in base.stats if k.startswith("isp")} == {"isp_rtt_p90", "isp_loss_pct", "isp_dns_med"}
+    assert set(ISP_KEYS) <= set(base.stats)                         # 기준점 통계에 저장 (설명용 지표)
     assert base.availability["isp"] is True
-    r = _last("isp", base)                                         # 통신사 망·집 회선
-    assert r.verdict == ISP and r.raw.detail.get("isp_network") and not r.raw.detail.get("outside_isp")
-    r = _last("outside", base)                                     # 통신사 바깥 (통신사 구간은 멀쩡)
-    assert r.verdict == ISP and r.raw.detail.get("outside_isp")
-    r = _last("dns", base)                                         # 지금 쓰는 DNS 만 느림
-    assert r.verdict == DNS and r.raw.detail.get("current_dns")
-    assert _last("normal", base).verdict == NORMAL
+    assert not any(k in CFG["metrics"] for k in ISP_KEYS)           # 판정 기준값은 없음
+    r = _last("outside", base)
+    assert r.stats["isp_rtt_p90"] is not None and r.stats["isp_dns_med"] is not None   # 윈도우마다 값은 계산
+    assert not any(k in r.status for k in ISP_KEYS)                 # 지표 상태(판정)에는 안 들어감
 
 
-def test_isp_metrics_never_change_the_label():
-    """위치 지표만 나빠도(통신사 장비가 ping 을 미룸) 판정은 정상 — 증상으로 세지 않음."""
-    stats = {"isp_rtt_p90": 400.0, "isp_loss_pct": 30.0, "isp_dns_med": 900.0, "connected": True}
-    base = {"isp_rtt_p90": {"median": 5, "p90": 9}, "isp_loss_pct": {"median": 0, "p90": 0},
-            "isp_dns_med": {"median": 10, "p90": 15}}
-    status = evaluate(stats, base, CFG)
-    assert status["isp_rtt_p90"]["level"] == "very_bad"
-    assert diagnose(stats, status, CFG).label == NORMAL
-
-
-def test_isp_unknown_when_ping_blocked_or_target_differs():
+def test_verdicts_unchanged_by_isp_measurement():
+    """통신사 구간이 나쁘든(isp) 멀쩡하든(outside) 판정은 예전과 같고 위치 상세도 없음 (판정은 나중에 팀원이)."""
     base = _baseline()
-    an = Analyzer(CFG, base.stats, {"gw": True, "ext": True, "isp": False})      # 기준점에서 통신사 ping 막힘
-    items, _ = generate([("isp", 150)], 10000, seed=5)
-    r = [an.step(w, t) for t, w in iter_windows(items, 60, 5)][-1]
-    assert r.status["isp_rtt_p90"]["level"] == "unknown" and r.verdict == ISP
-    assert "isp_network" not in r.raw.detail and "outside_isp" not in r.raw.detail
-    an = Analyzer(CFG, base.stats, base.availability)
-    an.mark_unavailable("isp")                                     # 진단 중 대상이 기준점과 달라짐
-    r = [an.step(w, t) for t, w in iter_windows(items, 60, 5)][-1]
-    assert r.status["isp_loss_pct"]["level"] == "unknown"
-
-
-def test_old_config_without_isp_metrics_replays_unchanged():
-    """v4 이하 세션 설정(통신사 지표 없음)으로 재생하면 위치 상세 없이 예전과 같다."""
-    import copy
-    old = copy.deepcopy(CFG)
-    for m in ("isp_rtt_p90", "isp_loss_pct", "isp_dns_med"):
-        old["metrics"].pop(m)
-    r = _last("isp", _baseline(), old)
-    assert r.verdict == ISP and not any(k in r.raw.detail for k in ("isp_network", "outside_isp"))
+    for scenario, label in (("isp", ISP), ("outside", ISP), ("dns", DNS), ("normal", NORMAL)):
+        r = _last(scenario, base)
+        assert r.verdict == label, scenario
+        assert not any(k in r.raw.detail for k in ("isp_network", "outside_isp", "current_dns", "isp_dns"))
 
 
 # ---------------------------------------------------------------- 저장·재생

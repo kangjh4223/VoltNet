@@ -7,7 +7,6 @@ LEVEL_KO = {OK: "정상", BAD: "나쁨", VERY_BAD: "매우 나쁨", UNKNOWN: "�
 
 GW_METRICS = ("gw_rtt_p90", "gw_loss_pct", "gw_jitter")
 EXT_METRICS = ("ext_rtt_p90", "ext_loss_pct")
-ISP_PING_METRICS = ("isp_rtt_p90", "isp_loss_pct")   # config-v5: 통신사 구간 ping (막히면 '모름')
 
 
 def _hit(value, ref, t, mode, direction):
@@ -64,8 +63,7 @@ def evaluate(stats, baseline, cfg, availability=None):
         base = (baseline or {}).get(m)
         value = stats.get(m)
         if (m in GW_METRICS and not availability.get("gw", True)) or \
-           (m in EXT_METRICS and not availability.get("ext", True)) or \
-           (m in ISP_PING_METRICS and not availability.get("isp", True)):
+           (m in EXT_METRICS and not availability.get("ext", True)):
             level = UNKNOWN
         else:
             level = level_for(value, base, rule)

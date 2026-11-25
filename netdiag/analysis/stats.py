@@ -5,11 +5,11 @@ METRICS = [
     "gw_rtt_p90", "gw_loss_pct", "gw_jitter",
     "ext_rtt_p90", "ext_loss_pct",
     "rssi_med", "dns_med", "dns_fail_pct", "tcp_med", "bg_mbps",
-    # config-v5: 통신사 구간 (통신사 DNS 또는 통신사 입구). 판정 이름은 안 바꾸고 '회선 문제'·'DNS 문제'의 위치만 가린다
-    "isp_rtt_p90", "isp_loss_pct", "isp_dns_med",
 ]
 # 판정에는 안 쓰고 설명에만 쓰는 지표 (기준 통계에는 같이 저장한다)
-INFO_METRICS = ["rx_rate_med"]
+# isp_*: 통신사 구간 (2026-11-26, 통신사 DNS 또는 통신사 입구). 지금은 측정·저장만 하고 판정에는 안 씀
+#        (판정에 넣는 건 판정 담당 팀원이. 참고용 초안 브랜치 q09009-isp-rules-draft). 기준점 통계에 저장해 두어 나중에 쓸 수 있게
+INFO_METRICS = ["rx_rate_med", "isp_rtt_p90", "isp_loss_pct", "isp_dns_med"]
 
 # 신호 세기(rssi_med)를 무엇으로 계산할지. thresholds.json 의 rssi_source.
 #   signal_pct : netsh 신호 % 를 dBm 으로 환산 (%/2 - 100). 실시간으로 따라온다. (기본)
