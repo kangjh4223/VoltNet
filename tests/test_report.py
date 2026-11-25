@@ -39,7 +39,7 @@ def _fake_git(head_rc=0, tag_rc=0, changed="", tag="config-v1"):
 
 def test_freeze_status():
     assert freeze_status("config-v1", run=_fake_git()) == (True, "96d1bfc", "동결 대상 파일이 config-v1 와 같습니다.")
-    assert freeze_status(run=_fake_git(tag="config-v4"))[0] is True              # 기본 = 지금 차수의 태그 (config-v4)
+    assert freeze_status(run=_fake_git(tag="config-v5"))[0] is True              # 기본 = 지금 차수의 태그 (config-v5, 11-26)
     same, commit, msg = freeze_status("config-v1", run=_fake_git(changed="config/thresholds.json\n"))
     assert same is False and "config/thresholds.json" in msg
     assert freeze_status(run=_fake_git(tag_rc=1))[0] is None
@@ -220,7 +220,7 @@ def test_baseline_gaps_uses_ratio_metrics_and_status_formula(two_phase_db):
 # ---------------------------------------------------------------- 동결 버전 여러 개 (2차 = config-v1, 3차 = config-v2)
 def test_phase_tags_v2():
     from netdiag.tools.experiment import FREEZE_TAGS
-    assert FREEZE_TAGS == {2: "config-v1", 3: "config-v2", 4: "config-v4"}
+    assert FREEZE_TAGS == {2: "config-v1", 3: "config-v2", 4: "config-v5"}   # 11-26: 4차 = v5 (v4 는 중간 버전)
     assert phase_note(2) == "2차(config-v1)" and phase_note(3, commit="abc") == "3차(config-v2) @ abc"
     assert session_phase("실험: home_congestion / 3차(config-v2) @ abc") == 3
     assert session_phase("실험: a / 실험 1차(조정용): 메모에 2차 라는 말") == 1      # '2차(' 표시만 셈

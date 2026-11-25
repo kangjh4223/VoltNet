@@ -68,7 +68,10 @@ def _whole_window(items):
     w = WindowData(start=0, end=0)
     for x in items:
         if isinstance(x, PingResult):
-            (w.gw if x.target == "gw" else w.ext).append(x)
+            if x.target.startswith("peer:"):
+                w.peer.append(x)                                            # 다른 통신사 DNS
+            else:
+                {"gw": w.gw, "isp": w.isp}.get(x.target, w.ext).append(x)  # config-v5: 통신사 구간
         elif isinstance(x, SlowSample):
             w.slow.append(x)
         elif isinstance(x, TrafficSample):

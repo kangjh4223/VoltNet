@@ -36,6 +36,7 @@ import threading
 import time
 
 from netdiag.models import NetworkInfo, PingResult, ProbeNote, SlowSample, TrafficSample
+from netdiag.probes import isp as isp_pick
 from netdiag.probes import winapi
 
 try:
@@ -195,6 +196,10 @@ class LiveProbeSet:
         self._stop_evt = threading.Event()
         self.info = NetworkInfo()
         self._wifi_guid = None          # 기본 경로 어댑터 GUID (Wi-Fi 정보를 이 어댑터에서 읽음)
+        # config-v5: 통신사 구간 대상 (통신사 DNS 또는 통신사 입구). 진단은 기준점의 대상으로 시작(set_isp_target),
+        # 정해진 게 없으면 시작할 때 뒤에서 고른다(_pick_isp). isp_name: 통신사 이름을 알면 (Engine 이 회선 정보로 넣음)
+        self.isp_host, self.isp_kind, self.isp_name = None, None, None
+        self._dns_servers = []
 
     @property
     def ext_target(self):
@@ -207,10 +212,20 @@ class LiveProbeSet:
         if host:
             self.ext_host = host
 
+    @property
+    def isp_target(self):
+        return self.isp_host
+
+    def set_isp_target(self, host, kind=None):
+        """시작 전에 통신사 구간 대상을 정한다 (진단은 기준점과 같은 대상으로, config-v5)."""
+        if host:
+            self.isp_host, self.isp_kind = host, kind
+
     def network_info(self):
         route = winapi.default_route()
         self._wifi_guid = route.get("guid")
         wifi = get_wifi(self._wifi_guid) if self._wifi_guid else {}
+        self._dns_servers = list(route.get("dns_servers") or [])
         self.info = NetworkInfo(gateway=route.get("gateway"), dns_server=route.get("dns_server"),
                                 interface=route.get("interface"), ssid=wifi.get("ssid"),
                                 bssid=wifi.get("bssid"), band=wifi.get("band"),
@@ -224,6 +239,13 @@ class LiveProbeSet:
             self.network_info()
         self._start_stream("gw", self.info.gateway)
         self._start_stream("ext", self.ext_host)
+        if self.isp_host:
+            self._start_stream("isp", self.isp_host)
+            self._start_peers()
+        else:                                   # 뒤에서 고름 (경로 찾기는 몇 초 걸릴 수 있어 시작을 기다리게 하지 않음)
+            t = threading.Thread(target=self._pick_isp, daemon=True, name="isp-pick")
+            t.start()
+            self._threads.append(t)
         for fn in (self._slow_loop, self._traffic_loop):
             t = threading.Thread(target=fn, daemon=True)
             t.start()
@@ -278,6 +300,53 @@ class LiveProbeSet:
             f"TCP 연결은 돼서 외부 ping 대상을 {fallback} 로 바꿨어요."), ext_target=fallback))
         return True
 
+    def _pick_isp(self):
+        """통신사 구간 대상을 골라 ping 을 시작하고 ProbeNote 로 알린다 (Engine 이 세션에 기록). 못 고르면 측정 안 함."""
+        hops = None
+        host, kind = isp_pick.choose_isp_target(self._dns_servers, self.isp_name, None)
+        if host is None and not self._stop_evt.is_set():
+            hops = winapi.trace_route(self.ext_host, max_hops=10)     # 통신사 입구 찾기
+            host, kind = isp_pick.choose_isp_target(self._dns_servers, self.isp_name, hops)
+        if host is None or self._stop_evt.is_set():
+            if not self._stop_evt.is_set():
+                self.out.put(ProbeNote(time.time(), "통신사 구간 측정 대상을 찾지 못해 통신사 구간은 재지 않습니다."))
+            return
+        self.isp_host, self.isp_kind = host, kind
+        self._start_stream("isp", host)
+        what = {"dns": "통신사 DNS", "known_dns": "통신사 DNS(알려진 주소)", "hop": "통신사 입구(경로 찾기)"}[kind]
+        self.out.put(ProbeNote(time.time(), f"통신사 구간 측정 대상: {what}", isp_target=host, isp_kind=kind))
+        self._start_peers()
+
+    def _start_peers(self):
+        """다른 통신사 DNS 에 5초 간격 ping (국내 다른 통신사와의 연결 기준점, 측정·저장만). 내 통신사는 이름 또는
+        고른 통신사 DNS 주소로 알아내고, 모르면 세 곳 모두."""
+        own = self.isp_name or isp_pick.isp_of_dns(self.isp_host)
+        peers = isp_pick.peer_targets(own)
+        if not peers or self._stop_evt.is_set():
+            return
+        t = threading.Thread(target=self._peer_loop, args=(peers,), daemon=True, name="peer-ping")
+        t.start()
+        self._threads.append(t)
+        self.out.put(ProbeNote(time.time(), "다른 통신사 DNS 측정: " + ", ".join(n for n, _ in peers),
+                               peer_targets=",".join(f"{n}={ip}" for n, ip in peers)))
+
+    def _peer_loop(self, peers):
+        pingers = [(name, winapi.Pinger(ip)) for name, ip in peers]
+        seq = {name: 0 for name, _ in peers}
+        try:
+            while not self._stop_evt.is_set():
+                t0 = time.time()
+                for name, p in pingers:
+                    if self._stop_evt.is_set() or not p.ok:
+                        continue
+                    rtt = p.echo(PING_TIMEOUT_MS)
+                    seq[name] += 1
+                    self.out.put(PingResult("peer:" + name, seq[name], time.time(), rtt))
+                self._stop_evt.wait(max(0.0, isp_pick.PEER_INTERVAL_SEC - (time.time() - t0)))
+        finally:
+            for _, p in pingers:
+                p.close()
+
     def _slow_loop(self):
         last_key = (self.info.ssid, self.info.bssid)
         while not self._stop_evt.is_set():
@@ -295,6 +364,8 @@ class LiveProbeSet:
                     self._start_stream("gw", self.info.gateway)
             dns = dns_query_ms(self.info.dns_server, self.dns_name)
             tcp = tcp_connect_ms(self.tcp_host, self.tcp_port)
+            isp_dns_on = bool(self.isp_host) and isp_pick.sends_dns(self.isp_kind)
+            isp_dns = dns_query_ms(self.isp_host, self.dns_name) if isp_dns_on else None
             self.out.put(SlowSample(
                 ts=time.time(), connected=wifi.get("connected"), ssid=wifi.get("ssid"),
                 bssid=wifi.get("bssid"), channel=wifi.get("channel"), band=wifi.get("band"),
@@ -302,7 +373,8 @@ class LiveProbeSet:
                 rssi_source=wifi.get("rssi_source"), rx_rate_mbps=wifi.get("rx_rate_mbps"),
                 tx_rate_mbps=wifi.get("tx_rate_mbps"),
                 dns_ms=dns, dns_ok=None if not self.info.dns_server else dns is not None,
-                tcp_ms=tcp, tcp_ok=tcp is not None))
+                tcp_ms=tcp, tcp_ok=tcp is not None,
+                isp_dns_ms=isp_dns, isp_dns_ok=(isp_dns is not None) if isp_dns_on else None))
             self._stop_evt.wait(max(0.0, self.slow_interval - (time.time() - t0)))
 
     def _read_bytes(self):

@@ -7,7 +7,10 @@ METRICS = [
     "rssi_med", "dns_med", "dns_fail_pct", "tcp_med", "bg_mbps",
 ]
 # 판정에는 안 쓰고 설명에만 쓰는 지표 (기준 통계에는 같이 저장한다)
-INFO_METRICS = ["rx_rate_med"]
+# isp_*: 통신사 구간 (2026-11-26, 통신사 DNS 또는 통신사 입구). 지금은 측정·저장만 하고 판정에는 안 씀
+#        (판정에 넣는 건 판정 담당 팀원이. 참고용 초안 브랜치 q09009-isp-rules-draft). 기준점 통계에 저장해 두어 나중에 쓸 수 있게
+# peer_*: 다른 통신사 DNS (5초 간격 ping, 통신사 섞어서). 국내 다른 통신사와의 연결. 역시 측정·저장만
+INFO_METRICS = ["rx_rate_med", "isp_rtt_p90", "isp_loss_pct", "isp_dns_med", "peer_rtt_p90", "peer_loss_pct"]
 
 # 신호 세기(rssi_med)를 무엇으로 계산할지. thresholds.json 의 rssi_source.
 #   signal_pct : netsh 신호 % 를 dBm 으로 환산 (%/2 - 100). 실시간으로 따라온다. (기본)
@@ -101,6 +104,9 @@ def window_stats(w, rssi_src="signal_pct", jitter="mean"):
     배경 트래픽(bg_mbps)은 윈도우 안 1초 트래픽 값들의 p90 (RTT p90 과 같은 방식이라 다운로드의 시작·끝을 같이 따라간다)."""
     gw_p90, gw_loss, gw_jit, gw_sent = _ping_stats(w.gw, jitter)
     ext_p90, ext_loss, ext_jit, ext_sent = _ping_stats(w.ext, jitter)
+    isp_p90, isp_loss, _isp_jit, isp_sent = _ping_stats(getattr(w, "isp", None) or [], jitter)
+    peers = getattr(w, "peer", None) or []
+    peer_ok = [p.rtt_ms for p in peers if p.rtt_ms is not None]
 
     connected = None
     for s in reversed(w.slow):
@@ -124,9 +130,17 @@ def window_stats(w, rssi_src="signal_pct", jitter="mean"):
         "tcp_med": median(s.tcp_ms for s in w.slow if s.tcp_ok),
         "tcp_fail_pct": _fail_pct(s.tcp_ok for s in w.slow),
         "bg_mbps": percentile(bg, 90),
+        "isp_rtt_p90": isp_p90,
+        "isp_loss_pct": isp_loss,
+        "isp_dns_med": median(getattr(s, "isp_dns_ms", None) for s in w.slow if getattr(s, "isp_dns_ok", None)),
+        "isp_dns_fail_pct": _fail_pct(getattr(s, "isp_dns_ok", None) for s in w.slow),
         "connected": connected,
         "gw_sent": gw_sent,
         "ext_sent": ext_sent,
+        "isp_sent": isp_sent,
+        "peer_rtt_p90": percentile(peer_ok, 90),
+        "peer_loss_pct": (100.0 * (len(peers) - len(peer_ok)) / len(peers)) if peers else None,
+        "peer_sent": len(peers),
         "slow_n": len(w.slow),
     }
 

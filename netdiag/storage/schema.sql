@@ -14,6 +14,9 @@ CREATE TABLE IF NOT EXISTS baselines (
     gw_ping_ok    INTEGER NOT NULL DEFAULT 1,   -- 0: 이 네트워크는 공유기 ping이 막혀 있음
     ext_ping_ok   INTEGER NOT NULL DEFAULT 1,
     ext_target    TEXT    NOT NULL DEFAULT '8.8.8.8',  -- 기준 측정에 쓴 외부 ping 대상 (진단도 이걸로)
+    isp_target    TEXT,                         -- config-v5: 통신사 구간 대상 (통신사 DNS·통신사 입구, 진단도 이걸로)
+    isp_kind      TEXT,                         -- 'dns' | 'known_dns' | 'hop'
+    isp_ping_ok   INTEGER NOT NULL DEFAULT 1,
     hidden        INTEGER NOT NULL DEFAULT 0,   -- 1: 사용자가 목록에서 지움 (측정값·통계·진단 세션 연결은 그대로)
     favorite      INTEGER NOT NULL DEFAULT 0,   -- 1: 즐겨찾기 (시작 화면 표에서 맨 위, 보이는 순서에만 씀)
     created_at    INTEGER NOT NULL,
@@ -42,6 +45,10 @@ CREATE TABLE IF NOT EXISTS sessions (
     gw_ping_ok    INTEGER,
     ext_ping_ok   INTEGER,
     ext_target    TEXT    DEFAULT '8.8.8.8',    -- 외부 ping 대상 (도중에 바뀌면 바뀐 대상, 경위는 note)
+    isp_target    TEXT,                         -- config-v5: 통신사 구간 대상 (측정 시작 뒤 정해지면 기록)
+    isp_kind      TEXT,
+    isp_ping_ok   INTEGER,
+    peer_targets  TEXT,                         -- 다른 통신사 DNS 'KT=168.126.63.1,LG유플러스=164.124.101.2'
     note          TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_sessions_baseline ON sessions(baseline_id, kind);
@@ -74,7 +81,29 @@ CREATE TABLE IF NOT EXISTS slow_samples (
     dns_ok        INTEGER,
     tcp_ms        REAL,
     tcp_ok        INTEGER,
+    isp_dns_ms    REAL,                         -- config-v5: 통신사 DNS 에 직접 질의
+    isp_dns_ok    INTEGER,
     PRIMARY KEY (session_id, ts)
+) WITHOUT ROWID;
+
+-- 3-2. 통신사 구간 ping 응답 하나하나 (config-v5). ping_results 의 대상 제약(gw, ext)을 바꾸려면 표를 다시 만들어야
+--      해서 (기존 측정 DB 를 건드림) 따로 둔다
+CREATE TABLE IF NOT EXISTS isp_ping_results (
+    session_id    INTEGER NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+    seq           INTEGER NOT NULL,
+    ts            INTEGER NOT NULL,
+    rtt_ms        REAL,                         -- NULL = 손실
+    PRIMARY KEY (session_id, seq)
+) WITHOUT ROWID;
+
+-- 3-3. 다른 통신사 DNS ping (5초 간격, 국내 다른 통신사와의 연결 기준점. 측정·저장만)
+CREATE TABLE IF NOT EXISTS peer_ping_results (
+    session_id    INTEGER NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+    peer          TEXT    NOT NULL,             -- 통신사 이름 ('KT', 'LG유플러스', 'SK브로드밴드')
+    seq           INTEGER NOT NULL,
+    ts            INTEGER NOT NULL,
+    rtt_ms        REAL,                         -- NULL = 손실
+    PRIMARY KEY (session_id, peer, seq)
 ) WITHOUT ROWID;
 
 -- 5. 1초 트래픽 (기본 인터페이스만)

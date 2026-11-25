@@ -55,6 +55,16 @@ class Storage:
         ("events", "llm_error", "TEXT"),
         ("baselines", "hidden", "INTEGER NOT NULL DEFAULT 0"),
         ("baselines", "favorite", "INTEGER NOT NULL DEFAULT 0"),
+        # config-v5: 통신사 구간
+        ("baselines", "isp_target", "TEXT"),
+        ("baselines", "isp_kind", "TEXT"),
+        ("baselines", "isp_ping_ok", "INTEGER NOT NULL DEFAULT 1"),
+        ("sessions", "isp_target", "TEXT"),
+        ("sessions", "isp_kind", "TEXT"),
+        ("sessions", "isp_ping_ok", "INTEGER"),
+        ("slow_samples", "isp_dns_ms", "REAL"),
+        ("slow_samples", "isp_dns_ok", "INTEGER"),
+        ("sessions", "peer_targets", "TEXT"),
     ]
 
     def _migrate(self):
@@ -121,27 +131,32 @@ class Storage:
         now = ms(time.time())
         with self.lock, self.conn:
             c = self.conn
-            srow = c.execute("SELECT ext_target FROM sessions WHERE id = ?", (session_id,)).fetchone()
+            srow = c.execute("SELECT ext_target, isp_target, isp_kind FROM sessions WHERE id = ?",
+                             (session_id,)).fetchone()
             ext_target = (srow["ext_target"] if srow else None) or DEFAULT_EXT_TARGET
+            isp_target, isp_kind = (srow["isp_target"], srow["isp_kind"]) if srow else (None, None)
+            isp_ok = _b(availability.get("isp", True))
             row = c.execute("SELECT id FROM baselines WHERE name = ?", (name,)).fetchone()
             if row:
                 bid = row["id"]
                 # 시간대·요일·장소도 새 측정 것으로 (자동 선택이 기록된 측정 시간대를 보므로)
                 # 숨겼던(목록에서 지운) 기준이면 다시 보이게 한다 (같은 이름으로 새로 측정했으므로)
                 c.execute("""UPDATE baselines SET place=?, time_slot=?, day_type=?, ssid=?, gw_ping_ok=?, ext_ping_ok=?,
-                             ext_target=?, updated_at=?, hidden=0 WHERE id=?""",
+                             ext_target=?, isp_target=?, isp_kind=?, isp_ping_ok=?, updated_at=?, hidden=0 WHERE id=?""",
                           (place, slot, day, ssid, _b(availability.get("gw", True)), _b(availability.get("ext", True)),
-                           ext_target, now, bid))
+                           ext_target, isp_target, isp_kind, isp_ok, now, bid))
                 # 이전 기준 측정 세션 삭제 (ping/slow/traffic은 CASCADE로 같이 삭제됨)
                 c.execute("DELETE FROM sessions WHERE baseline_id=? AND kind='baseline' AND id<>?",
                           (bid, session_id))
                 c.execute("DELETE FROM baseline_stats WHERE baseline_id=?", (bid,))
             else:
                 bid = c.execute("""INSERT INTO baselines(name, place, time_slot, day_type, ssid,
-                                   gw_ping_ok, ext_ping_ok, ext_target, created_at, updated_at)
-                                   VALUES (?,?,?,?,?,?,?,?,?,?)""",
+                                   gw_ping_ok, ext_ping_ok, ext_target, isp_target, isp_kind, isp_ping_ok,
+                                   created_at, updated_at)
+                                   VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)""",
                                 (name, place, slot, day, ssid, _b(availability.get("gw", True)),
-                                 _b(availability.get("ext", True)), ext_target, now, now)).lastrowid
+                                 _b(availability.get("ext", True)), ext_target, isp_target, isp_kind, isp_ok,
+                                 now, now)).lastrowid
             c.execute("UPDATE sessions SET baseline_id=? WHERE id=?", (bid, session_id))
             c.executemany("""INSERT INTO baseline_stats(baseline_id, metric, n, median, p10, p90, max, computed_at)
                              VALUES (?,?,?,?,?,?,?,?)""",
@@ -150,27 +165,38 @@ class Storage:
         return bid
 
     # ---------- 세션 ----------
-    def create_session(self, kind, cfg, baseline_id=None, place=None, net=None, ext_target=None):
+    def create_session(self, kind, cfg, baseline_id=None, place=None, net=None, ext_target=None,
+                       isp_target=None, isp_kind=None):
         net = net or {}
         return self._q("""INSERT INTO sessions(kind, baseline_id, config_json, started_at, place,
-                          ssid, bssid, band, channel, gateway_ip, dns_server, interface, ext_target)
-                          VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                          ssid, bssid, band, channel, gateway_ip, dns_server, interface, ext_target,
+                          isp_target, isp_kind)
+                          VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
                        (kind, baseline_id, json.dumps(cfg, ensure_ascii=False), ms(time.time()), place,
                         net.get("ssid"), net.get("bssid"), net.get("band"), net.get("channel"),
                         net.get("gateway"), net.get("dns_server"), net.get("interface"),
-                        ext_target or DEFAULT_EXT_TARGET)).lastrowid
+                        ext_target or DEFAULT_EXT_TARGET, isp_target, isp_kind)).lastrowid
 
     def set_session_ext_target(self, session_id, ext_target):
         self._q("UPDATE sessions SET ext_target=? WHERE id=?", (ext_target, session_id))
+
+    def set_session_peers(self, session_id, peer_targets):
+        """다른 통신사 DNS 목록 'KT=168.126.63.1,…' 을 기록 (측정 시작 뒤 정해지면)."""
+        self._q("UPDATE sessions SET peer_targets=? WHERE id=?", (peer_targets, session_id))
+
+    def set_session_isp_target(self, session_id, isp_target, isp_kind):
+        """config-v5: 측정을 시작한 뒤 통신사 구간 대상이 정해지면 기록 (기준점 저장 때 이 값을 씀)."""
+        self._q("UPDATE sessions SET isp_target=?, isp_kind=? WHERE id=?", (isp_target, isp_kind, session_id))
 
     def finish_session(self, session_id, status, note=None, availability=None):
         """note 는 기존 메모 뒤에 덧붙인다 (측정 중에 남긴 메모를 지우지 않게)."""
         availability = availability or {}
         self.append_session_note(session_id, note)
         self._q("""UPDATE sessions SET status=?, ended_at=?,
-                   gw_ping_ok=COALESCE(?, gw_ping_ok), ext_ping_ok=COALESCE(?, ext_ping_ok) WHERE id=?""",
+                   gw_ping_ok=COALESCE(?, gw_ping_ok), ext_ping_ok=COALESCE(?, ext_ping_ok),
+                   isp_ping_ok=COALESCE(?, isp_ping_ok) WHERE id=?""",
                 (status, ms(time.time()), _b(availability.get("gw")),
-                 _b(availability.get("ext")), session_id))
+                 _b(availability.get("ext")), _b(availability.get("isp")), session_id))
 
     def append_session_note(self, session_id, text):
         if not text:
@@ -216,22 +242,34 @@ class Storage:
 
     # ---------- 측정값 ----------
     def insert_items(self, session_id, items):
-        pings, slows, traffic = [], [], []
+        pings, isp_pings, peer_pings, slows, traffic = [], [], [], [], []
         for x in items:
             if isinstance(x, PingResult):
-                pings.append((session_id, x.target, x.seq, ms(x.ts), x.rtt_ms))
+                if x.target.startswith("peer:"):
+                    peer_pings.append((session_id, x.target[5:], x.seq, ms(x.ts), x.rtt_ms))
+                elif x.target == "isp":
+                    isp_pings.append((session_id, x.seq, ms(x.ts), x.rtt_ms))
+                else:
+                    pings.append((session_id, x.target, x.seq, ms(x.ts), x.rtt_ms))
             elif isinstance(x, SlowSample):
                 slows.append((session_id, ms(x.ts), _b(x.connected), x.ssid, x.bssid, x.channel, x.band,
                               x.rssi_dbm, x.signal_pct, x.rssi_source, x.rx_rate_mbps, x.tx_rate_mbps,
-                              x.dns_ms, _b(x.dns_ok), x.tcp_ms, _b(x.tcp_ok)))
+                              x.dns_ms, _b(x.dns_ok), x.tcp_ms, _b(x.tcp_ok), x.isp_dns_ms, _b(x.isp_dns_ok)))
             elif isinstance(x, TrafficSample):
                 traffic.append((session_id, ms(x.ts), x.rx_kbps, x.tx_kbps))
         with self.lock, self.conn:
             c = self.conn
             if pings:
                 c.executemany("INSERT OR IGNORE INTO ping_results VALUES (?,?,?,?,?)", pings)
-            if slows:
-                c.executemany("INSERT OR IGNORE INTO slow_samples VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)", slows)
+            if isp_pings:
+                c.executemany("INSERT OR IGNORE INTO isp_ping_results VALUES (?,?,?,?)", isp_pings)
+            if peer_pings:
+                c.executemany("INSERT OR IGNORE INTO peer_ping_results VALUES (?,?,?,?,?)", peer_pings)
+            if slows:       # 칸 이름을 적어서 넣음 (칸을 ALTER 로 더한 예전 DB 는 칸 순서가 다를 수 있음)
+                c.executemany("""INSERT OR IGNORE INTO slow_samples(session_id, ts, connected, ssid, bssid, channel, band,
+                                 rssi_dbm, signal_pct, rssi_source, rx_rate_mbps, tx_rate_mbps, dns_ms, dns_ok,
+                                 tcp_ms, tcp_ok, isp_dns_ms, isp_dns_ok)
+                                 VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""", slows)
             if traffic:
                 c.executemany("INSERT OR IGNORE INTO traffic_samples VALUES (?,?,?,?)", traffic)
 
@@ -240,6 +278,10 @@ class Storage:
         out = []
         for r in self._all("SELECT * FROM ping_results WHERE session_id=?", (session_id,)):
             out.append(PingResult(r["target"], r["seq"], sec(r["ts"]), r["rtt_ms"]))
+        for r in self._all("SELECT * FROM isp_ping_results WHERE session_id=?", (session_id,)):
+            out.append(PingResult("isp", r["seq"], sec(r["ts"]), r["rtt_ms"]))
+        for r in self._all("SELECT * FROM peer_ping_results WHERE session_id=?", (session_id,)):
+            out.append(PingResult("peer:" + r["peer"], r["seq"], sec(r["ts"]), r["rtt_ms"]))
         for r in self._all("SELECT * FROM slow_samples WHERE session_id=?", (session_id,)):
             out.append(SlowSample(
                 ts=sec(r["ts"]), connected=None if r["connected"] is None else bool(r["connected"]),
@@ -247,7 +289,9 @@ class Storage:
                 rssi_dbm=r["rssi_dbm"], signal_pct=r["signal_pct"], rssi_source=r["rssi_source"],
                 rx_rate_mbps=r["rx_rate_mbps"], tx_rate_mbps=r["tx_rate_mbps"],
                 dns_ms=r["dns_ms"], dns_ok=None if r["dns_ok"] is None else bool(r["dns_ok"]),
-                tcp_ms=r["tcp_ms"], tcp_ok=None if r["tcp_ok"] is None else bool(r["tcp_ok"])))
+                tcp_ms=r["tcp_ms"], tcp_ok=None if r["tcp_ok"] is None else bool(r["tcp_ok"]),
+                isp_dns_ms=r.get("isp_dns_ms"),
+                isp_dns_ok=None if r.get("isp_dns_ok") is None else bool(r["isp_dns_ok"])))
         for r in self._all("SELECT * FROM traffic_samples WHERE session_id=?", (session_id,)):
             out.append(TrafficSample(sec(r["ts"]), r["rx_kbps"], r["tx_kbps"]))
         out.sort(key=lambda x: x.ts)
