@@ -126,12 +126,27 @@ class NavButton(QAbstractButton):
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing)
         on = self.isChecked()
-        bg = theme.SELECT_SOFT if on else theme.GREY_SOFT if self._hover else None
-        if bg:
-            p.setPen(Qt.NoPen)
-            p.setBrush(QColor(bg))
-            p.drawRoundedRect(QRectF(self.rect()), 8, 8)
-        fg = theme.ACCENT if on else theme.MUTED
+        rail = self.parent() if isinstance(self.parent(), NavRail) else None
+        if rail is not None:
+            # 고른 칸 표시(바탕·남색 아이콘·글자)는 바가 정한 칸 기준. 버튼의 '고름' 상태로 정하지 않음: 마우스로 누르면
+            # Qt 가 클릭 신호 전에 버튼을 바로 다시 그려서, 그 기준이면 새 칸이 먼저 칠해지고 출발 칸을 잃었음 (11-25)
+            # 바탕이 이 칸에 걸친 만큼 아이콘·글자도 회색 → 남색 (전환 중에는 서서히)
+            k = rail.presence(self)
+            bg = _mix(theme.CARD, theme.SELECT_SOFT, k)            # 아이콘 안 칠함은 지금 그 자리 바탕색으로
+            if k == 0 and self._hover and not rail.sliding():
+                bg = theme.GREY_SOFT
+                p.setPen(Qt.NoPen)
+                p.setBrush(QColor(bg))
+                p.drawRoundedRect(QRectF(self.rect()), 8, 8)
+        else:
+            k = 1.0 if on else 0.0
+            bg = theme.SELECT_SOFT if on else theme.GREY_SOFT if self._hover else None
+            if bg:
+                p.setPen(Qt.NoPen)
+                p.setBrush(QColor(bg))
+                p.drawRoundedRect(QRectF(self.rect()), 8, 8)
+        fg = _mix(theme.MUTED, theme.ACCENT, k)
+        on = k >= 0.5                            # 굵은 글씨도 바탕이 반 넘게 걸쳤을 때
         s = 22
         x = (self.width() - s) / 2
         y = 8 if self.caption else (self.height() - s) / 2
@@ -148,6 +163,14 @@ class NavButton(QAbstractButton):
             p.setPen(QColor(fg))
             p.drawText(QRectF(0, y + s + 4, self.width(), 18), Qt.AlignHCenter | Qt.AlignTop, self.caption)
         p.end()
+
+
+def _mix(a, b, k):
+    """색 a → b 를 k(0~1) 만큼 섞은 색 이름."""
+    ca, cb = QColor(a), QColor(b)
+    k = max(0.0, min(1.0, k))
+    return QColor(round(ca.red() + (cb.red() - ca.red()) * k), round(ca.green() + (cb.green() - ca.green()) * k),
+                  round(ca.blue() + (cb.blue() - ca.blue()) * k)).name()
 
 
 class NavRail(QFrame):
@@ -184,16 +207,92 @@ class NavRail(QFrame):
         self.settings.clicked.connect(self.settingsClicked)
         self.group.addButton(self.settings)
         lay.addWidget(self.settings, 0, Qt.AlignHCenter)
+        self._key = None                         # 바가 표시하는 고른 칸 (버튼의 '고름' 상태와 따로, set_current 로만 바뀜)
+        self._follow = None                      # 화면 전환을 따라 움직이는 중: (시작 자리, 끝 자리, 진행 0~1)
 
     def current(self):
         return next((k for k, b in self.btns.items() if b.isChecked()), None)
 
-    def set_current(self, key):
-        """화면이 바뀔 때 고른 칸 표시만 (selected 신호는 안 냄)."""
+    def _checked_button(self):
+        return next((b for b in (*self.btns.values(), self.settings) if b.isChecked()), None)
+
+    def _button(self, key):
+        return self.settings if key == "settings" else self.btns.get(key)
+
+    def pill_rect(self):
+        """지금 그리는 고른 칸 바탕 (화면 전환을 따라 움직이는 중이면 그 위치, 아니면 바가 표시하는 칸)."""
+        if self._follow is not None:
+            a, b, t = self._follow
+            return QRectF(a.x() + (b.x() - a.x()) * t, a.y() + (b.y() - a.y()) * t,
+                          a.width() + (b.width() - a.width()) * t, a.height() + (b.height() - a.height()) * t)
+        b = self._button(self._key) if self._key else self._checked_button()
+        return QRectF(b.geometry()) if b else None
+
+    def sliding(self):
+        return self._follow is not None
+
+    def set_current(self, key, follow=False):
+        """화면이 바뀔 때 고른 칸 표시만 (selected 신호는 안 냄).
+        follow=True: 이전 칸에서 새 칸으로 가는 길을 잡아 두고, 위치는 화면 전환이 follow_to(t) 로 정한다
+        (11-25 사용자: 하이라이트가 오른쪽 화면 움직임과 딱 같이. 따로 타이머를 돌리면 미세하게 어긋남). 길이 생기면 True."""
+        old = self.pill_rect() if self._key or self._follow is not None else None   # 출발 = 바가 표시하던 자리
+        self._follow = None
         if key in self.btns:
             self.btns[key].setChecked(True)
         elif key == "settings":
             self.settings.setChecked(True)
+        if self._button(key) is not None:
+            self._key = key
+        new = self.pill_rect()
+        if follow and old is not None and new is not None and old != new and self.isVisible():
+            self._follow = (QRectF(old), QRectF(new), 0.0)
+        self._repaint_buttons()
+        self.update()
+        return self._follow is not None
+
+    def peek(self, key):
+        """(휠로 끄는 중) 칸은 바꾸지 않고, 지금 칸에서 key 칸으로 가는 길만 잡아 둠 → follow_to(t) 로 따라감.
+        놓아서 제자리로 돌아오면 end_follow() 로 원래 칸, 넘어가면 set_current(key)."""
+        old, b = self.pill_rect(), self._button(key)
+        if old is not None and b is not None:
+            self._follow = (QRectF(old), QRectF(b.geometry()), 0.0)
+            self._repaint_buttons()
+            self.update()
+
+    def follow_to(self, t):
+        if self._follow is not None:
+            a, b, _ = self._follow
+            self._follow = (a, b, t)
+            self.update()
+            self._repaint_buttons()              # 칸마다 아이콘·글자색이 바탕 위치를 따라 바뀜
+
+    def presence(self, btn):
+        """고른 칸 바탕이 이 버튼에 걸친 정도 (0~1, 세로로 겹친 비율)."""
+        r, g = self.pill_rect(), QRectF(btn.geometry())
+        if r is None or g.height() <= 0:
+            return 0.0
+        return max(0.0, min(r.bottom(), g.bottom()) - max(r.top(), g.top())) / g.height()
+
+    def end_follow(self):
+        if self._follow is not None:
+            self._follow = None
+            self._repaint_buttons()
+            self.update()
+
+    def _repaint_buttons(self):
+        for b in (*self.btns.values(), self.settings):
+            b.update()
+
+    def paintEvent(self, e):
+        super().paintEvent(e)
+        r = self.pill_rect()
+        if r is not None:
+            p = QPainter(self)
+            p.setRenderHint(QPainter.Antialiasing)
+            p.setPen(Qt.NoPen)
+            p.setBrush(QColor(theme.SELECT_SOFT))
+            p.drawRoundedRect(r, 8, 8)
+            p.end()
 
     def set_running(self, key):
         """진행 중인 측정이 있는 칸에 점 (None = 없음)."""

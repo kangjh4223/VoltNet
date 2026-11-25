@@ -6,7 +6,7 @@ import sys
 import time
 import unicodedata
 
-from netdiag.experimental.scan import build_candidates, load_switch_config, group_targets, router_key
+from netdiag.experimental.scan import build_candidates, load_switch_config, group_targets, merge_recent, router_key
 
 
 def _fmt(v, unit="", nd=0):
@@ -96,6 +96,17 @@ def cmd_wifi_scan(args):
         print(f"저장했어요: {path}")
 
 
+_SCAN_CACHE = {}   # 어댑터(guid)마다 최근 본 공유기·네트워크 (scan.merge_recent). 화면·probe·switch 처럼 한 프로세스에서 여러 번 스캔할 때
+
+
+def _recent(it, bss, nets, cfg):
+    """이번 스캔 + 최근 scan_keep_sec 안에 본 것 (0 이면 이번 스캔만)."""
+    keep = cfg.get("scan_keep_sec", 90)
+    if not keep:
+        return bss, nets
+    return merge_recent(_SCAN_CACHE.setdefault(it.get("guid_str") or str(it["guid"]), {}), bss, nets, time.time(), keep)
+
+
 def _scan_rows(wlan_desc, cfg, do_scan=True):
     from netdiag.experimental.wlanapi import Wlan, pick_interface
     with Wlan() as w:
@@ -104,7 +115,8 @@ def _scan_rows(wlan_desc, cfg, do_scan=True):
             return None, []
         if do_scan:
             w.scan(it["guid"], cfg["scan_wait_sec"])
-        return it, build_candidates(w.bss_list(it["guid"]), w.available_networks(it["guid"]), cfg)
+        bss, nets = _recent(it, w.bss_list(it["guid"]), w.available_networks(it["guid"]), cfg)
+        return it, build_candidates(bss, nets, cfg)
 
 
 def _ask_open(opens):
@@ -386,6 +398,8 @@ def _run_probes(alias, targets, cfg, args, t_start, created):
     memo = _memo(args)
     salt = memo["salt"] if memo else None
     adapter = pl.wifi_state(meas).get("description")
+    step = getattr(args, "on_step", None) or (lambda _d: None)   # 화면용 진행 (2026-11-25): 잴 목록 → 지금 재는 Wi-Fi
+    step({"phase": "plan", "ssids": [r["ssid"] for r in targets]})
     for i_r, r in enumerate(targets):
         if time.perf_counter() - t_start > pc["budget_sec"]:
             print(f"  {r['ssid']}: 시간 제한({pc['budget_sec']}초)으로 건너뜀")
@@ -408,6 +422,7 @@ def _run_probes(alias, targets, cfg, args, t_start, created):
                             "measured_on": meas, "was_connected": r["connected"], "connect_ok": False,
                             "connect_sec": 0.0, "note": f"저장된 정보: {known_bad}", "from_memo": True})
             continue
+        step({"phase": "start", "i": i_r + 1, "n": len(targets), "ssid": r["ssid"]})
         print(f"  {r['ssid']}{' (열린 Wi-Fi)' if r['open'] else ''} 연결 중…", end="", flush=True)
         prof, note = r["profile"], ""
         if r["open"] and not prof:

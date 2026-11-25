@@ -1,6 +1,6 @@
 """실험 기능 wifi-scan 의 순수 함수 (IE 파서, 후보 순위)."""
 from netdiag.experimental.ies import parse_ies
-from netdiag.experimental.scan import build_candidates, group_targets, load_comparable, router_key
+from netdiag.experimental.scan import build_candidates, group_targets, load_comparable, merge_recent, router_key
 
 CFG = {"min_rssi_dbm": -70, "client_streams": 2,
        "prescore": {"rssi_best": -50, "rssi_worst": -80, "w_signal": 50, "rate_ref_mbps": 1200, "w_rate": 20,
@@ -144,3 +144,48 @@ def test_bss_load_used_when_all_candidates_have_it():
     assert load_comparable(rows)
     assert by["busy"]["parts"]["util"] < by["calm"]["parts"]["util"] < 0
     assert by["calm"]["prescore"] > by["busy"]["prescore"]
+
+
+# ---------- 최근 스캔 합치기 (2026-11-25, 카페 5G 가 스캔 4번 중 1번만 잡힘) ----------
+def _cafe_scan(with_5g):
+    bl = [bss("CAFE", "58:86:94:0c:35:ec", -34, band="2.4", ch=2)]
+    nets = [net("CAFE", connected=True)]
+    if with_5g:
+        bl.append(bss("CAFE_5G", "5a:86:94:4c:35:ec", -31, ch=128))
+        nets.append(net("CAFE_5G", profile=False))
+    return bl, nets
+
+
+def test_merge_recent_keeps_network_missed_by_one_scan():
+    cache = {}
+    merge_recent(cache, *_cafe_scan(True), now=100.0, keep_sec=90)
+    bl, nets = merge_recent(cache, *_cafe_scan(False), now=130.0, keep_sec=90)
+    rows = {r["ssid"]: r for r in build_candidates(bl, nets, CFG)}
+    assert "CAFE_5G" in rows
+    assert rows["CAFE_5G"]["reason"] == "저장된 비밀번호 없음"      # 네트워크 정보도 남아서 비밀번호 입력·복사 후보 그대로
+    assert rows["CAFE_5G"]["best"]["stale_sec"] == 30
+    assert rows["CAFE"]["connected"] and "stale_sec" not in rows["CAFE"]["best"]
+
+
+def test_merge_recent_drops_old_and_never_keeps_stale_connected():
+    cache = {}
+    merge_recent(cache, *_cafe_scan(True), now=100.0, keep_sec=90)
+    # 다른 Wi-Fi 로 옮긴 뒤: 예전 CAFE 는 남지만 '지금 연결' 이 아님
+    bl, nets = merge_recent(cache, [bss("HOME", "aa:00:00:00:00:01", -40)], [net("HOME", connected=True)],
+                            now=150.0, keep_sec=90)
+    rows = {r["ssid"]: r for r in build_candidates(bl, nets, CFG)}
+    assert rows["HOME"]["connected"] and not rows["CAFE"]["connected"]
+    bl, nets = merge_recent(cache, [bss("HOME", "aa:00:00:00:00:01", -40)], [net("HOME", connected=True)],
+                            now=200.0, keep_sec=90)
+    assert {r["ssid"] for r in build_candidates(bl, nets, CFG)} == {"HOME"}   # 100초 지난 것은 빠짐
+
+
+def test_merge_recent_keeps_every_row_of_a_network():
+    # Windows 목록은 같은 SSID 가 '저장된 프로필 줄' + '프로필 없는 줄' 두 줄. 둘 다 남아야 저장된 Wi-Fi 로 보임
+    cache = {}
+    bl = [bss("CAFE", "58:86:94:0c:35:ec", -34, band="2.4", ch=2), bss("CAFE_5G", "5a:86:94:4c:35:ec", -31, ch=128)]
+    nets = [net("CAFE", connected=True), net("CAFE_5G"), net("CAFE_5G", profile=False)]
+    merge_recent(cache, bl, nets, now=100.0, keep_sec=90)
+    bl, nets = merge_recent(cache, *_cafe_scan(False), now=110.0, keep_sec=90)
+    rows = {r["ssid"]: r for r in build_candidates(bl, nets, CFG)}
+    assert rows["CAFE_5G"]["profile"] == "CAFE_5G" and rows["CAFE_5G"]["eligible"]

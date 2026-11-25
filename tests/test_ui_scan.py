@@ -30,6 +30,21 @@ def test_signal_and_method_lines():
     assert SV.signal_text(None) == "-"
 
 
+def test_live_rows_and_summary():
+    # 빠른 측정 중: 잴 목록 안에서 지금 줄 '측정 중…', 앞은 '측정 완료', 뒤는 '대기' (2026-11-25)
+    svc = SimWifiService(delay=0)
+    rows = SV.table(svc.scan())
+    live = {"plan": ["SIM_WiFi", "SIM_WiFi_5G", "SIM_Hotspot"], "cur": "SIM_WiFi_5G"}
+    by = {r["ssid"]: r for r in SV.live_rows(rows, live)}
+    assert (by["SIM_WiFi"]["status"], by["SIM_WiFi_5G"]["status"], by["SIM_Hotspot"]["status"]) == \
+        ("측정 완료", "측정 중…", "대기")
+    assert by["SIM_WiFi_5G"]["tone"] == "ok" and by["SIM_Hotspot"]["tone"] == "muted"
+    assert by["Cafe_Free"]["status"] == "비밀번호 필요"            # 잴 목록 밖은 그대로
+    assert SV.live_summary(live) == ("2 / 3 측정 중 · SIM_WiFi_5G", 1 / 3)
+    assert SV.live_summary({"plan": ["a", "b"], "cur": None}) == ("후보 2개 측정 준비 중…", 0.0)
+    assert SV.live_summary(None) == ("", None)
+
+
 pytest.importorskip("PySide6")
 pytest.importorskip("pyqtgraph")
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
@@ -474,3 +489,152 @@ def test_measure_failure_reasons_are_short():
                       "note": "측정 어댑터가 이 보안 방식(WPA3-Enterprise)을 지원하지 않아요"}], "decision": {}}
     row = _row(scan, "SIM_Hotspot", m)
     assert row["status"] == "외장 어댑터 미지원 (WPA3-Enterprise)" and row["tone"] == "warn"
+
+
+def test_refresh_icon_spins_while_scanning():
+    # 새로고침을 누르면 찾는 동안 ↻ 가 돌고, 목록이 오면 제자리로 (2026-11-25)
+    from netdiag.config import load_config
+    from netdiag.engine import Engine
+    from netdiag.probes.sim import SimProbeSet
+    from netdiag.storage.db import Storage
+    from netdiag.ui.app import build, make_app
+    app = make_app()
+    cfg = {**load_config(), "llm": {"provider": "none"}}
+    svc = SimWifiService(delay=0.4)
+    eng = Engine(Storage(":memory:"), cfg, lambda: SimProbeSet("normal", seed=1), wifi=svc)
+    ctl, win = build(eng, cfg, sim=True, baseline_sec=30)
+    win.show()
+    win.rail.btns["scan"].click()
+    assert _pump(app, 5, lambda: win.scan.scan is not None and eng.wifi_busy is None)
+    assert _pump(app, 3, lambda: not win.scan._spin.isActive())      # 처음 자동 스캔의 돌기가 제자리에서 멈춤
+    win.scan.refresh.click()
+    assert win.scan._spin.isActive() and win.scan.refresh.toolTip() == "새로고침 중"
+    assert _pump(app, 1, lambda: win.scan._angle != 0)                 # 실제로 돌고 있음
+    assert _pump(app, 5, lambda: eng.wifi_busy is None)
+    assert _pump(app, 3, lambda: not win.scan._spin.isActive())      # 원래 모양까지 마저 돌고 멈춤
+    assert win.scan._angle == 0 and win.scan.refresh.toolTip() == "새로고침"
+    win._closing = True
+    win.close()
+
+
+def test_spin_stops_exactly_at_original_shape():
+    from netdiag.ui.screens.scan import SPIN_STEP, spin_next
+    assert spin_next(0, False) == (SPIN_STEP, False)
+    assert spin_next(354, False)[0] == (354 + SPIN_STEP) % 360
+    for start in (5.0, 100.0, 270.0, 359.5):          # 어디서 멈춰도
+        a, done, steps, last = start, False, [], None
+        while not done:
+            a, done = spin_next(a, True)
+            if not done:
+                steps.append(a - (last if last is not None else start))
+                last = a
+            assert len(steps) < 200
+        assert a == 0.0                                   # 원래 모양(0°)에서 멈춤, 되돌아가지 않음
+        assert all(x > 0 for x in steps)                  # 늘 앞으로만
+        if len(steps) >= 3:
+            assert steps[-1] <= steps[0]                  # 끝으로 갈수록 느려짐
+
+
+def test_measure_progress_shows_on_top_and_in_rows():
+    # 빠른 측정 버튼은 머리줄(↻ 옆), 진행은 위쪽 요약 + 진행 바 + 줄 상태, 끝나면 사라짐 (2026-11-25)
+    from netdiag.config import load_config
+    from netdiag.engine import Engine
+    from netdiag.probes.sim import SimProbeSet
+    from netdiag.storage.db import Storage
+    from netdiag.ui.app import build, make_app
+    app = make_app()
+    cfg = {**load_config(), "llm": {"provider": "none"}}
+    svc = SimWifiService(delay=0.3, external="Wi-Fi 2")
+    eng = Engine(Storage(":memory:"), cfg, lambda: SimProbeSet("normal", seed=1), wifi=svc)
+    ctl, win = build(eng, cfg, sim=True, baseline_sec=30)
+    win.show()
+    win.rail.btns["scan"].click()
+    sc = win.scan
+    assert _pump(app, 5, lambda: sc.scan is not None and eng.wifi_busy is None)
+    head_y = sc.measure_btn.mapTo(sc, sc.measure_btn.rect().topLeft()).y()
+    grid_y = sc.grid_box.mapTo(sc, sc.grid_box.rect().topLeft()).y()
+    assert head_y < grid_y                                           # 버튼이 목록 위
+    sc.measure_btn.click()
+    assert _pump(app, 5, lambda: any(r["status"] == "측정 중…" for r in sc._rows))
+    assert sc.bar.isVisibleTo(sc) and "측정 중 ·" in sc.progress.text()
+    app.processEvents()
+    assert sc.progress.mapTo(sc, sc.progress.rect().topLeft()).y() <         sc.grid_box.mapTo(sc, sc.grid_box.rect().topLeft()).y()      # 진행도 목록 위
+    assert _pump(app, 8, lambda: sc.measured is not None and eng.wifi_busy is None)
+    assert sc.live is None and not sc.bar.isVisibleTo(sc)
+    assert not any(r["status"] in ("측정 중…", "대기") for r in sc._rows)
+    assert sc.switch_btn.isVisibleTo(sc)
+    assert sc.switch_btn.mapTo(sc, sc.switch_btn.rect().topLeft()).y() < \
+        sc.grid_box.mapTo(sc, sc.grid_box.rect().topLeft()).y()      # 갈아타기도 목록 위
+    win._closing = True
+    win.close()
+
+
+def test_rail_click_animates_screen_and_pill():
+    # 왼쪽 바를 누르면 0.2초 동안 화면이 겹쳐 바뀌고(덮는 그림) 고른 칸 바탕이 미끄러짐 → 끝나면 진짜 화면·새 칸 (2026-11-25)
+    from netdiag.config import load_config
+    from netdiag.engine import Engine
+    from netdiag.probes.sim import SimProbeSet
+    from netdiag.storage.db import Storage
+    from netdiag.ui.app import build, make_app
+    from netdiag.ui.main_window import ScreenFade
+    app = make_app()
+    cfg = {**load_config(), "llm": {"provider": "none"}}
+    eng = Engine(Storage(":memory:"), cfg, lambda: SimProbeSet("normal", seed=1), wifi=SimWifiService(delay=0))
+    ctl, win = build(eng, cfg, sim=True, baseline_sec=30)
+    assert win.anim_ms == 0                                          # 테스트·캡처는 끔
+    win.show()
+    _pump(app, 0.3, lambda: False)
+    win.rail.btns["scan"].click()                                    # 꺼져 있으면 바로 바뀜
+    assert win._fade is None and win.stack.currentWidget() is win.scan and not win.rail.sliding()
+    _pump(app, 3, lambda: eng.wifi_busy is None)
+    win.anim_ms = 200
+    win.rail.btns["home"].click()                                    # 위 칸으로
+    assert isinstance(win._fade, ScreenFade) and win._fade.dir == -1 and win.rail.sliding()
+    start = win.rail.pill_rect()
+    win._fade._step(0.5)                                             # 하이라이트는 화면 전환과 같은 진행값으로 움직임
+    mid = win.rail.pill_rect()
+    end = type(mid)(win.rail.btns["home"].geometry())
+    assert abs(mid.y() - (start.y() + end.y()) / 2) < 0.01
+    win._fade._step(0.0)
+    assert win.rail.presence(win.rail.btns["scan"]) == 1.0 and win.rail.presence(win.rail.btns["home"]) == 0.0
+    win._fade._step(1.0)                                             # 아이콘·글자색도 바탕을 따라 (끝나면 새 칸이 남색)
+    assert win.rail.presence(win.rail.btns["home"]) == 1.0 and win.rail.presence(win.rail.btns["scan"]) == 0.0
+    assert win.stack.currentWidget() is win.home                     # 진짜 화면은 바로 바뀌어 있음 (위에 그림만 덮음)
+    win.rail.btns["base"].click()                                    # 빠르게 연달아: 하던 전환은 끝내고 새로
+    assert win._fade is not None and win._fade.dir == 1
+    assert _pump(app, 2, lambda: win._fade is None and not win.rail.sliding())
+    assert win.stack.currentWidget() is win.first
+    b = win.rail.btns["base"]
+    assert win.rail.pill_rect() == type(win.rail.pill_rect())(b.geometry())   # 고른 칸 바탕이 새 칸에 딱 멈춤
+    win._closing = True
+    win.close()
+
+
+def test_rail_highlight_moves_on_real_mouse_click():
+    # 마우스로 누르면 Qt 가 클릭 신호 전에 버튼을 바로 다시 그림 → 예전엔 그때 출발 칸을 잃어 하이라이트가 그냥 넘어갔음 (11-25)
+    from PySide6.QtCore import Qt
+    from PySide6.QtTest import QTest
+    from netdiag.config import load_config
+    from netdiag.engine import Engine
+    from netdiag.probes.sim import SimProbeSet
+    from netdiag.storage.db import Storage
+    from netdiag.ui.app import build, make_app
+    app = make_app()
+    cfg = {**load_config(), "llm": {"provider": "none"}}
+    eng = Engine(Storage(":memory:"), cfg, lambda: SimProbeSet("normal", seed=1), wifi=SimWifiService(delay=0))
+    ctl, win = build(eng, cfg, sim=True, baseline_sec=30)
+    win.show()
+    _pump(app, 0.3, lambda: False)
+    r = win.rail
+    home = r.btns["home"]
+    QTest.mouseClick(home, Qt.LeftButton, Qt.NoModifier, home.rect().center())
+    _pump(app, 3, lambda: eng.wifi_busy is None)
+    win.anim_ms = 200
+    base = r.btns["base"]
+    QTest.mousePress(base, Qt.LeftButton, Qt.NoModifier, base.rect().center())
+    QTest.mouseRelease(base, Qt.LeftButton, Qt.NoModifier, base.rect().center())
+    assert r.sliding() and r.presence(home) == 1.0 and r.presence(base) == 0.0   # 출발 = 홈, 새 칸은 아직 안 칠함
+    assert _pump(app, 2, lambda: not r.sliding() and win._fade is None)
+    assert r.presence(base) == 1.0 and r.presence(home) == 0.0
+    win._closing = True
+    win.close()

@@ -24,6 +24,49 @@ def button(text, kind="primary"):
     return b
 
 
+REFRESH_CENTER = (0.5, 0.54)                     # ↻ 원의 중심 (아이콘 크기 비율). 도는 축도 여기
+
+
+def _refresh_glyph(p, s, color, angle):
+    """↻ 를 원 중심 기준 angle 도 돌려 그린다 (0 = 원래 모양). 그림 한가운데(0.5)가 아니라 원 중심(0.54)을 축으로 돌려야
+    원이 제자리에서 돈다 (11-25: 한가운데를 축으로 돌렸더니 원이 흔들려 보였음)."""
+    r = s * 0.30
+    cx, cy = s * REFRESH_CENTER[0], s * REFRESH_CENTER[1]
+    p.save()
+    p.translate(cx, cy)
+    p.rotate(angle)
+    p.drawArc(QRectF(-r, -r, 2 * r, 2 * r), 30 * 16, -300 * 16)   # 1시 반 → 시계 방향 → 12시
+    head = QPainterPath(QPointF(s * 0.17, -r))
+    head.lineTo(QPointF(-s * 0.03, -r - s * 0.13))
+    head.lineTo(QPointF(-s * 0.03, -r + s * 0.13))
+    head.closeSubpath()
+    p.setBrush(QColor(color))
+    p.setPen(Qt.NoPen)
+    p.drawPath(head)
+    p.restore()
+
+
+def spun_icon(kind, color, size, angle):
+    """돌아가는 ↻ (새로고침 중, 2026-11-25). 비트맵을 돌리지 않고 선을 원 중심 기준으로 돌려 다시 그린다 (작은 크기에서 번짐·떨림 없음).
+    버튼이 꺼져(setEnabled False) 있어도 흐려지지 않게 Disabled 모양도 같은 그림. kind 는 지금 'refresh' 만."""
+    from PySide6.QtGui import QIcon, QPixmap
+    icon = QIcon()
+    for scale in (1, 2):
+        s = size * scale
+        pm = QPixmap(s, s)
+        pm.fill(Qt.transparent)
+        p = QPainter(pm)
+        p.setRenderHint(QPainter.Antialiasing)
+        p.setPen(QPen(QColor(color), 1.6 * scale, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+        p.setBrush(Qt.NoBrush)
+        _refresh_glyph(p, s, color, angle)
+        p.end()
+        pm.setDevicePixelRatio(scale)
+        icon.addPixmap(pm, QIcon.Normal)
+        icon.addPixmap(pm, QIcon.Disabled)
+    return icon
+
+
 def line_icon(kind, color, size=16):
     """버튼·입력칸 안의 작은 아이콘 (글꼴 기호 대신 직접 그림): play(채운 ▶) / plus(+) / search(돋보기) /
     down·up(꺾쇠 ˅ ˄, 접기·펼치기)."""
@@ -48,16 +91,7 @@ def line_icon(kind, color, size=16):
             p.drawLine(QPointF(s * 0.5, s * 0.18), QPointF(s * 0.5, s * 0.82))
             p.drawLine(QPointF(s * 0.18, s * 0.5), QPointF(s * 0.82, s * 0.5))
         elif kind == "refresh":                  # 새로고침 ↻ (11-22 탐색 화면): 오른쪽 위가 트인 원호 + 12시 끝에서 오른쪽(시계 방향) 화살촉
-            r = s * 0.30
-            cx, cy = s * 0.5, s * 0.54
-            p.drawArc(QRectF(cx - r, cy - r, 2 * r, 2 * r), 30 * 16, -300 * 16)   # 1시 반 → 시계 방향 → 12시
-            head = QPainterPath(QPointF(cx + s * 0.17, cy - r))
-            head.lineTo(QPointF(cx - s * 0.03, cy - r - s * 0.13))
-            head.lineTo(QPointF(cx - s * 0.03, cy - r + s * 0.13))
-            head.closeSubpath()
-            p.setBrush(QColor(color))
-            p.setPen(Qt.NoPen)
-            p.drawPath(head)
+            _refresh_glyph(p, s, color, 0)
         elif kind in ("down", "up"):             # 꺾쇠 (11-22: 측정 지표 펼치기/접기)
             y0, y1 = (0.36, 0.64) if kind == "down" else (0.64, 0.36)
             path = QPainterPath(QPointF(s * 0.22, s * y0))

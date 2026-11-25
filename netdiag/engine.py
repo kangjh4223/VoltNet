@@ -258,7 +258,8 @@ class Engine:
 
         def run():
             try:
-                data = work(lambda line: self._emit("wifi_progress", kind=kind, text=line))
+                data = work(lambda x: self._emit("wifi_progress", kind=kind, step=x) if isinstance(x, dict)
+                            else self._emit("wifi_progress", kind=kind, text=x))   # dict = 측정 단계(줄 상태), 글자 = 진행 문구
                 self._emit(done_event, data=data, error=None)
             except Exception as e:                 # 실패도 화면에 (예외 메시지는 사용자용 문장)
                 self._emit(done_event, data=None, error=str(e) or repr(e))

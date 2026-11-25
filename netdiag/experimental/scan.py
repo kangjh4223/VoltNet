@@ -129,6 +129,33 @@ def load_comparable(rows):
     return bool(have) and all(have)
 
 
+def merge_recent(cache, bss_list, networks, now, keep_sec):
+    """이번 스캔에 없지만 최근 keep_sec 안에 본 공유기·네트워크를 다시 넣는다 (순수 함수, 2026-11-25).
+    스캔 한 번(4초)은 일부 공유기를 놓친다: 카페 5G(DFS 채널 128)가 연속 스캔 4번 중 1번만 잡힘. DFS 채널은 공유기 비콘을
+    들을 때까지 기다려야 하고, 연결된 채로 다른 채널을 잠깐씩만 둘러봐서. Windows Wi-Fi 창은 여러 번 본 결과를 모아서 늘 보임.
+    cache: {"bss": {bssid: (본 시각, 항목)}, "nets": {ssid: (본 시각, [항목들])}} 를 고쳐 쓴다.
+    네트워크 목록은 같은 SSID 가 여러 줄(저장된 프로필 줄 + 프로필 없는 줄)이라 SSID 마다 그 스캔의 줄을 모두 기억한다
+    (하나만 기억하면 프로필 없는 줄이 덮어써서 저장된 Wi-Fi 가 '비밀번호 없음'으로 보였음, 11/25 카페).
+    다시 넣은 항목에는 stale_sec(마지막으로 본 뒤 지난 초)를 붙이고, 네트워크는 connected=False 로 (지금 연결은 이번 스캔 것만).
+    반환: (합친 bss_list, 합친 networks)"""
+    bc, nc = cache.setdefault("bss", {}), cache.setdefault("nets", {})
+    for b in bss_list:
+        if b.get("bssid"):
+            bc[b["bssid"].lower()] = (now, b)
+    seen_ssid = {n["ssid"] for n in networks if n.get("ssid")}
+    for ssid in seen_ssid:
+        nc[ssid] = (now, [n for n in networks if n.get("ssid") == ssid])
+    for k in [k for k, (t, _) in bc.items() if now - t > keep_sec]:
+        del bc[k]
+    for k in [k for k, (t, _) in nc.items() if now - t > keep_sec]:
+        del nc[k]
+    fresh = {(b.get("bssid") or "").lower() for b in bss_list}
+    bss = list(bss_list) + [{**b, "stale_sec": round(now - t)} for k, (t, b) in bc.items() if k not in fresh]
+    nets = list(networks) + [{**n, "connected": False, "stale_sec": round(now - t)}
+                             for k, (t, ns) in nc.items() if k not in seen_ssid for n in ns]
+    return bss, nets
+
+
 def build_candidates(bss_list, networks, cfg):
     """SSID 마다 한 줄. Windows 가 SSID 안에서 어느 BSSID 에 붙을지는 고를 수 없으므로
     (netsh/WlanConnect 기본) 가장 강한 BSSID 를 대표로 쓰고, 나머지는 bssids 에 남긴다.
