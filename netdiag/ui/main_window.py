@@ -160,6 +160,17 @@ class MainWindow(QMainWindow):
         self.anim_ms = TRANSITION_MS if settings is not None and animations_enabled() else 0
         self._user_nav = False
         self._fade = None
+        # 끝까지 내린 뒤 휠을 더 굴리면 다음 칸으로 (11-25 사용자, scroll_nav). 앱 전체 휠을 가로채 보기만 함 (막지 않음)
+        from netdiag.ui.scroll_nav import NextHint, OverscrollGate
+        self._gate = OverscrollGate()
+        self._hint = NextHint(self.stack)
+        # 휠은 스크롤이 끝에 닿아 못 움직이면 부모로 올라와 이 창의 wheelEvent 까지 온다 (아직 움직이면 안 옴) → 그것만 셈.
+        # 스크롤이 실제로 움직인 때는 스크롤바 신호로만 앎 (앱 전체 이벤트를 가로채면 모든 그리기마다 파이썬이 불려 느려졌음:
+        # 빠른 테스트 3분 → 17분)
+        from PySide6.QtWidgets import QAbstractScrollArea
+        for scr in self.screens:
+            for sa in scr.findChildren(QAbstractScrollArea):
+                sa.verticalScrollBar().valueChanged.connect(self._scrolled)
         self.settings_scr.prefChanged.connect(self._pref_changed)
         self.settings_scr.adapterRefresh.connect(self._check_adapter)
         self.settings_scr.helperAction.connect(self._helper_action)
@@ -801,6 +812,47 @@ class MainWindow(QMainWindow):
         text = problem_text(new)
         self.toast.show_text(text, "warn")
         self.notify("외장 어댑터 드라이버 필요", text, warn=True)
+
+    # ------------------------------------------------------------------ 휠로 다음·이전 칸 (11-25)
+    def _scrolled(self, _v=None):
+        import time
+        self._gate.moved(time.monotonic())
+        self._hint.hide()
+
+    def wheelEvent(self, ev):
+        """화면 안 어디서도 쓰지 않은 휠 (스크롤이 끝이거나 스크롤 없는 화면). 드롭다운 등이 쓴 휠은 여기 안 옴."""
+        try:
+            self._overscroll(ev)
+        except Exception:                        # 화면 넘김은 덤 기능: 실패해도 그대로
+            pass
+        ev.ignore()
+
+    def _overscroll(self, ev):
+        import time
+        cur = self.stack.currentWidget()
+        if cur is None or self._fade is not None:
+            return
+        pos = self.stack.mapFrom(self, ev.position().toPoint())
+        if not self.stack.rect().contains(pos):
+            return                               # 오른쪽 화면 위에서 굴린 것만 (왼쪽 바·머리글 X)
+        dy = ev.angleDelta().y()
+        if not dy:
+            return
+        down = dy < 0
+        order = list(self.rail.btns)             # 홈 → 진단 → (탐색) → 기준점. 설정은 따로라 뺌
+        tab = self.tab_of.get(cur)
+        if tab not in order:
+            return
+        i = order.index(tab) + (1 if down else -1)
+        if not 0 <= i < len(order):
+            return                               # 맨 위·맨 아래 칸
+        progress, fire = self._gate.push(1 if down else -1, dy, time.monotonic())
+        if fire:
+            self._hint.hide()
+            self._by_user(self.go, order[i])
+        elif progress > 0:
+            name = self.rail.btns[order[i]].caption
+            self._hint.show_progress(f"계속 {'내리면' if down else '올리면'} {name}", progress, at_top=not down)
 
     def nativeEvent(self, event_type, message):
         """Windows 메시지: 제목 표시줄 없애기(NCCALCSIZE), 끌기·크기 조절 영역 알려 주기(NCHITTEST),
