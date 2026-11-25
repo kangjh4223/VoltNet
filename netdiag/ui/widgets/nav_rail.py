@@ -127,15 +127,22 @@ class NavButton(QAbstractButton):
         p.setRenderHint(QPainter.Antialiasing)
         on = self.isChecked()
         rail = self.parent() if isinstance(self.parent(), NavRail) else None
-        if on and rail is not None:              # 고른 칸 바탕은 바가 그림 (칸 사이를 미끄러짐, 11-25)
-            bg = None if rail.sliding() else theme.SELECT_SOFT     # 미끄러지는 중엔 아이콘 안 칠함도 흰 바탕으로
+        if rail is not None and rail.sliding():
+            # 고른 칸 바탕이 미끄러지는 중: 바탕이 이 칸에 걸친 만큼 아이콘·글자도 회색 → 남색으로 물듦 (11-25 사용자:
+            # 바탕은 옅어서 안 보이고 남색 글자만 바로 넘어가 '하이라이트가 순간이동'처럼 보였음)
+            k = rail.presence(self)
+            bg = _mix(theme.CARD, theme.SELECT_SOFT, k)            # 아이콘 안 칠함은 지금 그 자리 바탕색으로
+        elif on and rail is not None:            # 고른 칸 바탕은 바가 그림
+            k, bg = 1.0, theme.SELECT_SOFT
         else:
+            k = 1.0 if on else 0.0
             bg = theme.SELECT_SOFT if on else theme.GREY_SOFT if self._hover else None
             if bg:
                 p.setPen(Qt.NoPen)
                 p.setBrush(QColor(bg))
                 p.drawRoundedRect(QRectF(self.rect()), 8, 8)
-        fg = theme.ACCENT if on else theme.MUTED
+        fg = _mix(theme.MUTED, theme.ACCENT, k)
+        on = k >= 0.5                            # 굵은 글씨도 바탕이 반 넘게 걸쳤을 때
         s = 22
         x = (self.width() - s) / 2
         y = 8 if self.caption else (self.height() - s) / 2
@@ -152,6 +159,14 @@ class NavButton(QAbstractButton):
             p.setPen(QColor(fg))
             p.drawText(QRectF(0, y + s + 4, self.width(), 18), Qt.AlignHCenter | Qt.AlignTop, self.caption)
         p.end()
+
+
+def _mix(a, b, k):
+    """색 a → b 를 k(0~1) 만큼 섞은 색 이름."""
+    ca, cb = QColor(a), QColor(b)
+    k = max(0.0, min(1.0, k))
+    return QColor(round(ca.red() + (cb.red() - ca.red()) * k), round(ca.green() + (cb.green() - ca.green()) * k),
+                  round(ca.blue() + (cb.blue() - ca.blue()) * k)).name()
 
 
 class NavRail(QFrame):
@@ -233,6 +248,14 @@ class NavRail(QFrame):
             a, b, _ = self._follow
             self._follow = (a, b, t)
             self.update()
+            self._repaint_buttons()              # 칸마다 아이콘·글자색이 바탕 위치를 따라 바뀜
+
+    def presence(self, btn):
+        """고른 칸 바탕이 이 버튼에 걸친 정도 (0~1, 세로로 겹친 비율)."""
+        r, g = self.pill_rect(), QRectF(btn.geometry())
+        if r is None or g.height() <= 0:
+            return 0.0
+        return max(0.0, min(r.bottom(), g.bottom()) - max(r.top(), g.top())) / g.height()
 
     def end_follow(self):
         if self._follow is not None:

@@ -595,6 +595,10 @@ def test_rail_click_animates_screen_and_pill():
     mid = win.rail.pill_rect()
     end = type(mid)(win.rail.btns["home"].geometry())
     assert abs(mid.y() - (start.y() + end.y()) / 2) < 0.01
+    win._fade._step(0.0)
+    assert win.rail.presence(win.rail.btns["scan"]) == 1.0 and win.rail.presence(win.rail.btns["home"]) == 0.0
+    win._fade._step(1.0)                                             # 아이콘·글자색도 바탕을 따라 (끝나면 새 칸이 남색)
+    assert win.rail.presence(win.rail.btns["home"]) == 1.0 and win.rail.presence(win.rail.btns["scan"]) == 0.0
     assert win.stack.currentWidget() is win.home                     # 진짜 화면은 바로 바뀌어 있음 (위에 그림만 덮음)
     win.rail.btns["base"].click()                                    # 빠르게 연달아: 하던 전환은 끝내고 새로
     assert win._fade is not None and win._fade.dir == 1
