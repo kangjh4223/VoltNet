@@ -16,6 +16,19 @@ COLS = ("이름", "신호", "대역", "점수", "상태")
 TONE = {"ok": theme.BLUE, "warn": theme.ORANGE, "muted": theme.MUTED, "plain": theme.TEXT}
 PAD = 28
 SPIN_MS, SPIN_STEP = 30, 12                  # 새로고침 아이콘: 30ms 마다 12도 = 0.9초에 한 바퀴
+SPIN_EASE, SPIN_MIN = 0.18, 1.5              # 멈출 때: 남은 각도의 18%씩(최소 1.5도) → 원래 모양에서 스르르 멈춤
+
+
+def spin_next(angle, stopping):
+    """다음 각도와 멈춤 여부 (순수 함수). 도는 중엔 SPIN_STEP 씩. 멈추는 중이면 360(= 원래 모양)까지 남은 만큼
+    감속하며 가서 정확히 360 에서 멈춘다 (멈춤 직전에 지나치거나 어중간한 각도에서 서지 않게)."""
+    if not stopping:
+        return (angle + SPIN_STEP) % 360, False
+    rest = 360 - angle
+    step = min(SPIN_STEP, max(SPIN_MIN, rest * SPIN_EASE))
+    if step >= rest - 0.01:
+        return 0.0, True
+    return angle + step, False
 PICK_ROW = "#D9E3F2" if theme.MODE != "dark" else "#25365A"     # 목록에서 고른 줄 (남색 계열, 추천·지금 연결 줄보다 진하게)
 
 
@@ -64,7 +77,8 @@ class ScanScreen(QWidget):
         self._spin = QTimer(self)                # 찾는 동안 ↻ 가 돎 → 끝나면 제자리 (2026-11-25 사용자: 새로고침이 되는지 몰라서)
         self._spin.setInterval(SPIN_MS)
         self._spin.timeout.connect(self._spin_step)
-        self._angle = 0
+        self._angle = 0.0
+        self._stopping = False
         head.addWidget(self.refresh)
         col.addLayout(head)
         self.current = label("", wrap=True)
@@ -149,18 +163,25 @@ class ScanScreen(QWidget):
             self.render()
 
     def _set_spinning(self, on):
-        if on and not self._spin.isActive():
-            self._angle = 0
-            self.refresh.setToolTip("새로고침 중")
-            self._spin.start()
-        elif not on and self._spin.isActive():
-            self._spin.stop()
-            self._angle = 0
-            self.refresh.setIcon(line_icon("refresh", theme.MUTED, 20))
-            self.refresh.setToolTip("새로고침")
+        """on: 돌기 시작(이미 돌면 그대로, 멈추는 중이면 다시 돎). off: 바로 서지 않고 원래 모양(0°)까지 마저 돌며 감속해 멈춤."""
+        if on:
+            self._stopping = False
+            if not self._spin.isActive():
+                self._angle = 0.0
+                self.refresh.setToolTip("새로고침 중")
+                self._spin.start()
+        elif self._spin.isActive():
+            self._stopping = True
 
     def _spin_step(self):
-        self._angle = (self._angle + SPIN_STEP) % 360
+        self._angle, done = spin_next(self._angle, self._stopping)
+        if done:
+            self._spin.stop()
+            self._stopping = False
+            self._angle = 0.0
+            self.refresh.setIcon(line_icon("refresh", theme.MUTED, 20))
+            self.refresh.setToolTip("새로고침")
+            return
         self.refresh.setIcon(spun_icon("refresh", theme.BLUE, 20, self._angle))
 
     def set_share(self, on):

@@ -491,11 +491,30 @@ def test_refresh_icon_spins_while_scanning():
     win.show()
     win.rail.btns["scan"].click()
     assert _pump(app, 5, lambda: win.scan.scan is not None and eng.wifi_busy is None)
-    assert not win.scan._spin.isActive()
+    assert _pump(app, 3, lambda: not win.scan._spin.isActive())      # 처음 자동 스캔의 돌기가 제자리에서 멈춤
     win.scan.refresh.click()
     assert win.scan._spin.isActive() and win.scan.refresh.toolTip() == "새로고침 중"
     assert _pump(app, 1, lambda: win.scan._angle != 0)                 # 실제로 돌고 있음
-    assert _pump(app, 5, lambda: eng.wifi_busy is None and not win.scan._spin.isActive())
+    assert _pump(app, 5, lambda: eng.wifi_busy is None)
+    assert _pump(app, 3, lambda: not win.scan._spin.isActive())      # 원래 모양까지 마저 돌고 멈춤
     assert win.scan._angle == 0 and win.scan.refresh.toolTip() == "새로고침"
     win._closing = True
     win.close()
+
+
+def test_spin_stops_exactly_at_original_shape():
+    from netdiag.ui.screens.scan import SPIN_STEP, spin_next
+    assert spin_next(0, False) == (SPIN_STEP, False)
+    assert spin_next(354, False)[0] == (354 + SPIN_STEP) % 360
+    for start in (5.0, 100.0, 270.0, 359.5):          # 어디서 멈춰도
+        a, done, steps, last = start, False, [], None
+        while not done:
+            a, done = spin_next(a, True)
+            if not done:
+                steps.append(a - (last if last is not None else start))
+                last = a
+            assert len(steps) < 200
+        assert a == 0.0                                   # 원래 모양(0°)에서 멈춤, 되돌아가지 않음
+        assert all(x > 0 for x in steps)                  # 늘 앞으로만
+        if len(steps) >= 3:
+            assert steps[-1] <= steps[0]                  # 끝으로 갈수록 느려짐
