@@ -102,3 +102,19 @@ def test_far_drag_moves_to_next_tab_and_back_up():
     assert win.stack.currentWidget() is win.idle
     win._closing = True
     win.close()
+
+
+def test_start_diagnosis_button_animates_to_diagnosis_screen():
+    # 홈의 [진단 시작] → 진단이 시작되면 진단 화면으로 넘어갈 때도 바 클릭과 같은 전환 (11-25 사용자: 적용 안 됐음)
+    app, eng, win = _window()
+    win.rail.btns["home"].click()
+    _pump(app, 0.5, lambda: False)
+    seen = []
+    orig = win._show
+    win._show = lambda w: (seen.append((w, win._user_nav)), orig(w))[1]
+    win.home.startDiagnosis.emit(None)
+    assert _pump(app, 5, lambda: any(w is win.diag for w, _ in seen))
+    assert any(w is win.diag and by_user for w, by_user in seen)        # 사용자가 시작한 전환으로 (애니메이션)
+    eng.stop_diagnosis() if hasattr(eng, "stop_diagnosis") else None
+    win._closing = True
+    win.close()

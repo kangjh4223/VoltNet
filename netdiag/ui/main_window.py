@@ -3,7 +3,7 @@
 기준점 = 이름 입력(①) / 측정 중·결과. 측정은 한 번에 하나라(Engine 하나) 진단 중에는 기준점 측정을, 기준점 측정 중에는
 진단을 막고 이유를 보여 준다. 다른 탭을 봐도 측정값은 진행 중인 화면으로 계속 넘긴다 (돌아왔을 때 그래프가 비지 않게)."""
 from PySide6.QtCore import Qt
-from PySide6.QtGui import QCursor, QGuiApplication
+from PySide6.QtGui import QCursor, QGuiApplication, QPainter
 from PySide6.QtWidgets import (QAbstractButton, QApplication, QComboBox, QHBoxLayout, QLineEdit, QMainWindow, QMessageBox,
                                QStackedWidget, QVBoxLayout, QWidget)
 
@@ -35,18 +35,20 @@ TRANSITION_MS = 320          # 왼쪽 바 전환: 휴대폰처럼 페이지째 �
 BLUR_OLD_AT, BLUR_NEW_UNTIL = 0.5, 0.7   # 떠나는 화면은 반쯤 넘어가면 다 흐림, 들어오는 화면은 70% 지점에서 선명 (11-25 사용자)
 
 
-def soft_blur(pm, factor=14):
-    """스냅샷을 흐리게 (작게 줄였다가 부드럽게 다시 키움, 두 번). 전환마다 한 번만 만들어서 가볍다."""
+def soft_blur(pm, factor=7):
+    """스냅샷을 흐리게: 절반 크기로 줄여 그 안에서 작게 줄였다 부드럽게 키우기를 두 번 (11-25: 원래 크기로 하면 150% 배율
+    1896x1028 한 장 15ms 라 전환 시작이 멈칫. 다른 스레드로 돌려도 파이썬 잠금 때문에 화면 타이머가 기다려서 소용없었음).
+    결과는 절반 해상도 그림 (그릴 때 선명한 그림 크기로 늘려 그림, ScreenFade._draw). 흐린 그림이라 해상도 차이는 안 보임."""
     from PySide6.QtCore import QSize
     if pm.isNull():
         return pm
-    size, dpr = pm.size(), pm.devicePixelRatio()
-    out = pm
-    for f in (factor, factor // 2):
-        small = out.scaled(QSize(max(1, size.width() // f), max(1, size.height() // f)),
+    dpr = pm.devicePixelRatio()
+    half = QSize(max(1, pm.width() // 2), max(1, pm.height() // 2))
+    out = pm.scaled(half, Qt.IgnoreAspectRatio, Qt.FastTransformation)
+    for f in (factor, max(2, factor // 2)):
+        small = out.scaled(QSize(max(1, half.width() // f), max(1, half.height() // f)),
                            Qt.IgnoreAspectRatio, Qt.SmoothTransformation)
-        out = small.scaled(size, Qt.IgnoreAspectRatio, Qt.SmoothTransformation)
-    out.setDevicePixelRatio(dpr)
+        out = small.scaled(half, Qt.IgnoreAspectRatio, Qt.SmoothTransformation)
     return out
 
 
@@ -78,6 +80,15 @@ class ScreenFade(QWidget):
             self.anim.setDuration(ms)
             self.anim.setEasingCurve(QEasingCurve.InOutCubic)
             self._then = self.finish
+            # 시계는 첫 장면을 그린 뒤부터 (첫 장면은 창 전체를 처음 그려서 40~70ms. 그동안 시계가 돌면 움직임 앞부분이
+            # 건너뛰어져 '툭' 끊겨 보였음, 11-25 측정). 첫 장면이 안 그려져도 0.1초 뒤엔 시작
+            from PySide6.QtCore import QTimer
+            self._pending = True
+            QTimer.singleShot(100, self._start)
+
+    def _start(self):
+        if getattr(self, "_pending", False) and self._then is not None:
+            self._pending = False
             self.anim.start()
 
     def _step(self, v):
@@ -103,9 +114,13 @@ class ScreenFade(QWidget):
     def _draw(self, p, sharp, blur, y, amount):
         p.setOpacity(1.0)
         p.drawPixmap(0, y, sharp)
-        if amount > 0:
+        if amount > 0 and blur is not None:      # 흐린 그림은 절반 해상도: 선명한 그림과 같은 크기로 늘려 그림
+            from PySide6.QtCore import QRectF
+            ds = sharp.deviceIndependentSize()
             p.setOpacity(amount)
-            p.drawPixmap(0, y, blur)
+            p.setRenderHint(QPainter.SmoothPixmapTransform)
+            p.drawPixmap(QRectF(0, y, ds.width(), ds.height()), blur, QRectF(blur.rect()))
+            p.setRenderHint(QPainter.SmoothPixmapTransform, False)
 
     def paintEvent(self, e):
         from PySide6.QtGui import QColor, QPainter
@@ -123,6 +138,9 @@ class ScreenFade(QWidget):
             p.setOpacity(self.t)
             p.drawPixmap(0, 0, self.new_pm)
         p.end()
+        if getattr(self, "_pending", False):
+            from PySide6.QtCore import QTimer
+            QTimer.singleShot(0, self._start)
 
     def finish(self):
         if self._done is None:
@@ -348,10 +366,22 @@ class MainWindow(QMainWindow):
             d = (order.index(b) > order.index(a)) - (order.index(b) < order.index(a)) \
                 if a in order and b in order else 0
             w.layout().activate() if w.layout() else None
-            self._fade = ScreenFade(self.stack, old_pm, w.grab(), d, self.anim_ms, self._fade_done,
+            new_pm = w.grab()
+            self._freeze(w)                      # 덮여 있는 동안 진짜 화면은 안 그림 (실시간 그래프가 전환을 끊었음, 11-25)
+            self._fade = ScreenFade(self.stack, old_pm, new_pm, d, self.anim_ms, self._fade_done,
                                     on_step=self.rail.follow_to)
 
+    def _freeze(self, w):
+        self._frozen = w
+        w.setUpdatesEnabled(False)
+
+    def _thaw(self):
+        w, self._frozen = getattr(self, "_frozen", None), None
+        if w is not None:
+            w.setUpdatesEnabled(True)            # 다시 켜면 한 번 새로 그림 (그동안 쌓인 측정값까지)
+
     def _fade_done(self, fade):
+        self._thaw()
         self.rail.end_follow()
         if self._fade is fade:
             self._fade = None
@@ -399,8 +429,9 @@ class MainWindow(QMainWindow):
     def _start_diagnosis(self, name):
         """홈·대기 화면의 [진단 시작]. 이미 진단 중이면 진단 화면으로만 (홈 버튼이 '진단 화면 보기')."""
         if self.engine.state == DIAGNOSIS:
-            self._show(self.diag)
+            self._by_user(self._show, self.diag)
             return
+        self._diag_by_user = True                # 시작되면 진단 화면으로 넘어갈 때도 바 클릭과 같은 애니메이션 (11-25 사용자)
         self.ctl.start_diagnosis(name)
 
     def _sync_idle(self):
@@ -476,7 +507,11 @@ class MainWindow(QMainWindow):
             self.diag.begin(self.engine.session_info(), self.engine.baseline_overview(), self.ctl.restart_before)
             self.ctl.restart_before = None
             self._sync_state()
-            self._show(self.diag)
+            if getattr(self, "_diag_by_user", False):
+                self._diag_by_user = False
+                self._by_user(self._show, self.diag)
+            else:
+                self._show(self.diag)
         elif t == "network_change" and self.engine.state == DIAGNOSIS and d.get("new"):
             self._set_subtitle(f"Wi-Fi · {d['new']}")       # 진단 중 Wi-Fi 가 바뀌면 머리글도 (판정은 다시 시작)
         elif t in ("window", "verdict_change", "explanation"):
@@ -932,6 +967,7 @@ class MainWindow(QMainWindow):
                 target.layout().activate()
             fade = ScreenFade(self.stack, cur.grab(), target.grab(), direction, 0, None,
                               on_step=self.rail.follow_to, interactive=True)
+            self._freeze(cur)                    # 끄는 동안 아래 진짜 화면은 안 그림
             self._peek = {"tab": order[i], "fade": fade}
             self.rail.peek(order[i])
         self._peek["fade"].set_t(t)
@@ -960,6 +996,7 @@ class MainWindow(QMainWindow):
         if pk is None:
             return
         pk["fade"].close_now()
+        self._thaw()
         self.rail.end_follow()
         if committed:
             self.go(pk["tab"])                   # 진짜 화면 바꿈 (그림은 이미 끝 위치라 애니메이션 없이)
@@ -970,6 +1007,7 @@ class MainWindow(QMainWindow):
         if pk is not None:
             import time
             pk["fade"].close_now()
+            self._thaw()
             self.rail.end_follow()
             self._drag.finish(time.monotonic(), False)
 
