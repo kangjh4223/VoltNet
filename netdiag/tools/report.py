@@ -109,6 +109,9 @@ def replay_config(s, cfg):
         if "own_traffic_symptoms" not in (sess.get("rules") or {}):
             # v1~v3 세션의 설정에는 이 칸이 없다 = '내 트래픽 포화'를 RTT 로만 보던 규칙 (지금 설정의 any 를 물려받지 않게)
             merged["rules"] = dict(merged.get("rules") or {}, own_traffic_symptoms="rtt")
+        if "segment_ratio" not in (sess.get("rules") or {}):
+            # v4 이하 세션의 설정에는 구간 비교 칸이 없다 = 2·4번 예외 없음 (지금 설정의 v5 예외를 물려받지 않게)
+            merged["rules"] = {k: v for k, v in (merged.get("rules") or {}).items() if not k.startswith("segment")}
         return merged
     return cfg
 

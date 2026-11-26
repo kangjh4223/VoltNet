@@ -11,7 +11,7 @@
   "_rssi_source": "신호 세기 소스. signal_pct = netsh 신호 % 환산(%/2-100, 실시간), netsh_rssi = netsh 'Rssi' 줄(이 PC 드라이버는 가끔만 갱신). 신호 % 가 없으면 rssi_dbm",
 
   "baseline": {
-    "duration_sec": 600,
+    "duration_sec": 1800,
     "exclude_bg_mbps": 3.0,
     "stability_max_ratio": 1.5,
     "stability_abs_ms": 10.0,
@@ -38,6 +38,9 @@
     "disconnect_loss_pct": 80,
     "internet_down_loss_pct": 80,
     "own_traffic_symptoms": "any",
+    "segment_ratio": 2,
+    "segment_min_ms": 10,
+    "_segment": "config-v5 (2026-11-26): 2번 신호 약함(나쁨)·4번 Wi-Fi 혼잡에 걸려도 외부 지표 나쁨 + 공유기 손실 정상 + 공유기 바깥 증가(외부 RTT - 공유기 RTT, 기준 중앙값 대비) >= segment_min_ms 이고 >= segment_ratio x Wi-Fi 증가(공유기 RTT, 최소 1 ms)면 회선 문제. 칸이 없으면(v4 이하) 예외 없음. 근거: 3단계 회선 창 비율 중앙 4.5 (p10 2.2), 실제 혼잡 창 최대 약 -0.1",
     "_comment": "config-v4 (2026-11-20): '내 트래픽 포화'의 두 번째 조건. any = 성능 지표(공유기 RTT·손실·지터, 외부 RTT·손실, DNS 응답·실패율, TCP) 하나라도 나쁨. rtt = 공유기 또는 외부 RTT 나쁨만 (v1~v3, 이 칸이 없으면 rtt)"
   },
 

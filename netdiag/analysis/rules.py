@@ -5,7 +5,7 @@
 """
 from dataclasses import dataclass, field
 
-from netdiag.analysis.status import EXT_METRICS, GW_METRICS, LEVEL_KO, is_bad, is_very_bad
+from netdiag.analysis.status import EXT_METRICS, GW_METRICS, LEVEL_KO, UNKNOWN, is_bad, is_very_bad
 
 NORMAL = "정상"
 DISCONNECTED = "공유기 연결 끊김"
@@ -67,6 +67,44 @@ def _make(label, status, evidence, **detail):
     return Verdict(label, _confidence(status, evidence), evidence, detail)
 
 
+def segment_increase(status):
+    """구간별로 평소보다 늘어난 시간 (config-v5). -> (Wi-Fi 구간 증가 ms, 공유기 바깥 증가 ms) 또는 None.
+    Wi-Fi 구간 = 공유기 RTT, 공유기 바깥 = 외부 RTT - 공유기 RTT. 둘 다 '느린 10%'(p90) 값과 기준점 중앙값으로 계산.
+    3단계(회선을 같은 Wi-Fi 휴대폰으로 채움): Wi-Fi +1 ms vs 바깥 +205 ms. 실제 혼잡은 반대 (바깥은 그대로)."""
+    gw, ext = status.get("gw_rtt_p90") or {}, status.get("ext_rtt_p90") or {}
+    if UNKNOWN in (gw.get("level"), ext.get("level")):
+        return None
+    vals = (gw.get("value"), gw.get("base_median"), ext.get("value"), ext.get("base_median"))
+    if any(v is None for v in vals):
+        return None
+    g, gb, e, eb = vals
+    return g - gb, (e - g) - (eb - gb)
+
+
+def _outside_dominant(stats, status, rules, ext_bad):
+    """config-v5 구간 비교 예외 (2·4번): Wi-Fi 쪽 규칙에 걸렸어도 공유기 바깥이 압도적으로 늘었으면 회선 문제.
+    조건: 외부 지표 나쁨 + 공유기 손실 정상 + 바깥 증가 >= segment_min_ms + 바깥 증가 >= segment_ratio x Wi-Fi 증가(최소 1 ms).
+    비슷하게 늘었으면 None (지금처럼 가까운 구간 먼저). 공유기 손실이 나쁘면 무선 문제라 None.
+    rules.segment_ratio 칸이 없으면(v4 이하 설정) 예외 없음."""
+    k = rules.get("segment_ratio")
+    if not k or not ext_bad or is_bad(status, "gw_loss_pct"):
+        return None
+    inc = segment_increase(status)
+    if inc is None:
+        return None
+    wifi, outside = inc
+    if outside >= rules.get("segment_min_ms", 0) and outside >= k * max(wifi, 1.0):
+        return {"wifi_ms": round(wifi, 1), "outside_ms": round(outside, 1)}
+    return None
+
+
+def _isp(stats, status, rules, availability, ext_bad, **detail):
+    ext_loss = stats.get("ext_loss_pct")
+    down = (availability.get("ext", True) and ext_loss is not None
+            and ext_loss >= rules["internet_down_loss_pct"])     # 외부 ping 이 '모름'이면 손실률로 단정하지 않음
+    return _make(ISP, status, ext_bad, internet_down=down, **detail)
+
+
 def diagnose(stats, status, cfg, availability=None):
     availability = availability or {"gw": True, "ext": True}
     rules = cfg["rules"]
@@ -83,8 +121,14 @@ def diagnose(stats, status, cfg, availability=None):
             availability.get("gw", True) and gw_loss is not None and gw_loss >= rules["disconnect_loss_pct"]):
         return Verdict(DISCONNECTED, "높음", ["gw_loss_pct"])
 
-    # 2. 신호 약함
-    if is_very_bad(status, "rssi_med") or (bad("rssi_med") and (gw_bad or ext_bad)):
+    # 2. 신호 약함 (매우 나쁨은 단독으로도)
+    #    config-v5: 신호 '나쁨'이어도 공유기 바깥이 압도적으로 늘었으면 회선 문제 (신호 경고는 detail.weak_signal 로 같이)
+    if is_very_bad(status, "rssi_med"):
+        return _make(WEAK_SIGNAL, status, ["rssi_med"] + gw_bad)
+    if bad("rssi_med") and (gw_bad or ext_bad):
+        seg = _outside_dominant(stats, status, rules, ext_bad)
+        if seg:
+            return _isp(stats, status, rules, availability, ext_bad, segment=seg, weak_signal=True)
         return _make(WEAK_SIGNAL, status, ["rssi_med"] + gw_bad)
 
     # 3. 내 트래픽 포화 (내 트래픽도 공유기 RTT를 올리므로 혼잡보다 먼저)
@@ -100,15 +144,17 @@ def diagnose(stats, status, cfg, availability=None):
         return _make(OWN_TRAFFIC, status, ["bg_mbps", "gw_rtt_p90", "ext_rtt_p90"])
 
     # 4. Wi-Fi 혼잡·간섭
+    #    config-v5: 공유기 지표가 나빠도 공유기 바깥이 압도적으로 늘었으면 회선 문제 (3단계 0/14 의 원인:
+    #    회선이 막히면 공유기 응답도 가끔 튀어서 '나쁨' 경계를 넘고, 4번이 5번보다 먼저 걸렸음)
     if not bad("rssi_med") and gw_bad:
+        seg = _outside_dominant(stats, status, rules, ext_bad)
+        if seg:
+            return _isp(stats, status, rules, availability, ext_bad, segment=seg)
         return _make(CONGESTION, status, gw_bad)
 
     # 5. 회선(통신사) 문제
     if not gw_bad and ext_bad:
-        ext_loss = stats.get("ext_loss_pct")
-        down = (availability.get("ext", True) and ext_loss is not None
-                and ext_loss >= rules["internet_down_loss_pct"])     # 외부 ping 이 '모름'이면 손실률로 단정하지 않음
-        return _make(ISP, status, ext_bad, internet_down=down)
+        return _isp(stats, status, rules, availability, ext_bad)
 
     # 6. DNS 문제
     if not gw_bad and not ext_bad and (bad("dns_med") or bad("dns_fail_pct")):

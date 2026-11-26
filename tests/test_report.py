@@ -266,3 +266,19 @@ def test_report_replays_v1_v3_sessions_with_rtt_own_traffic_rule():
     assert replay_config(s4, cfg)["rules"]["own_traffic_symptoms"] == "any"
     assert cfg["rules"]["own_traffic_symptoms"] == "any"                  # 지금 설정은 건드리지 않음
     assert replay_config({"note": "1차(조정용)"}, cfg) is cfg
+
+
+def test_report_replays_v4_sessions_without_v5_segment_exception():
+    """config-v5 구간 비교(2·4번 예외)는 지금 설정에만 있다. 칸이 없는 예전 동결 세션 재생은 예외 없이 (결과가 안 바뀜)."""
+    import json
+    from netdiag.config import load_config
+    from netdiag.tools.report import replay_config
+    cfg = load_config()
+    old = json.loads(json.dumps(cfg))
+    for k in [k for k in old["rules"] if k.startswith("segment") or k == "_segment"]:
+        del old["rules"][k]
+    s4 = {"note": "실험: own_download / 4차(config-v4) @ abc", "config_json": json.dumps(old)}
+    assert not any(k.startswith("segment") for k in replay_config(s4, cfg)["rules"])
+    s5 = {"note": "실험: own_download / 4차(config-v5) @ abc", "config_json": json.dumps(cfg)}
+    assert replay_config(s5, cfg)["rules"]["segment_ratio"] == cfg["rules"]["segment_ratio"]
+    assert cfg["rules"]["segment_ratio"] == 2                              # 지금 설정은 건드리지 않음

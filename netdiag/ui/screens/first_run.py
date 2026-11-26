@@ -79,8 +79,9 @@ class FirstRunScreen(QWidget):
         self.title = label(FIRST_TITLE, "h2")
         self.title.setAlignment(Qt.AlignHCenter)
         col.addWidget(self.title)
-        desc = label("10분간 네트워크를 측정하여 평소 상태를 기준점으로 저장합니다.<br>"
-                     "진단 시 이 기준점과 비교하여 <b>문제 구간</b>을 판정합니다.", "muted", wrap=True, rich=True)
+        desc = label(f"{T.span(duration_sec)}간 네트워크를 측정하여 평소 상태를 기준점으로 저장합니다.<br>"
+                     "진단 시 이 기준점과 비교하여 <b>문제 구간</b>을 판정합니다.<br>"
+                     "시간대(새벽·오전·오후·저녁)마다 따로 재 두면 더 정확합니다.", "muted", wrap=True, rich=True)
         desc.setAlignment(Qt.AlignHCenter)
         col.addWidget(desc)
         nrow = QHBoxLayout()                     # 지금 네트워크: 회색 상자 대신 흐린 글씨 한 줄

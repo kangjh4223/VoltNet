@@ -145,7 +145,7 @@ def phase2_condition(baseline, ssid):
         return "Wi-Fi 에 연결되어 있지 않아요. Wi-Fi 에 연결한 뒤 다시 시작하세요."
     if baseline is None:
         return (f"지금 Wi-Fi({ssid})에서 잰 기준이 없습니다. 동결 실험은 기준과 비교해야 해서, "
-                "먼저 baseline --name <이름> 으로 10분 기준을 측정하세요.")
+                "먼저 baseline --name <이름> 으로 기준을 측정하세요.")
     if baseline.get("ssid") and baseline["ssid"] != ssid:
         return (f"기준 '{baseline['name']}' 은 다른 Wi-Fi({baseline['ssid']})에서 잰 기준입니다. 지금 Wi-Fi 는 {ssid} 입니다. "
                 "같은 Wi-Fi 의 기준으로만 동결 실험을 할 수 있습니다 (기준 목록: python -m netdiag list).")

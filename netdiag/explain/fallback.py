@@ -32,6 +32,26 @@ def weak_signal_text(detail):
             f"공유기에 가까이 가면 개선됩니다.")
 
 
+ISP_FIRST = "공유기까지는 정상이지만 인터넷 구간의 응답이 나빠졌습니다."
+
+
+def isp_text(detail=None, isp=None):
+    """'회선(통신사) 문제' 문구. config-v5 구간 비교로 나온 판정(detail.segment)은 공유기 응답도 조금 느려진 상태라
+    첫 문장을 '늘어난 시간 대부분이 바깥'으로, 신호도 나빴으면(detail.weak_signal) 신호 안내를 덧붙인다."""
+    d = detail or {}
+    text = FALLBACK["회선(통신사) 문제"]
+    seg = d.get("segment")
+    if seg and (seg.get("wifi_ms") or 0) >= 1:
+        text = text.replace(ISP_FIRST, f"공유기까지의 응답도 조금 느려졌지만, 늘어난 시간 대부분(약 {seg['outside_ms']:.0f}ms)이 "
+                                       f"공유기 바깥 인터넷 구간에서 생겼습니다.")
+    if isp:                                       # 통신사를 알면 어디에 문의할지 이름으로 (PR #2)
+        text = text.replace("통신사 회선 문제일 수 있으므로 통신사에 문의하세요",
+                            f"{isp} 회선 문제일 수 있으므로 {isp} 고객센터에 문의하세요")
+    if d.get("weak_signal"):
+        text += " Wi-Fi 신호도 평소보다 약하므로 공유기에 가까이 가면 함께 나아질 수 있습니다."
+    return text
+
+
 def fallback_text(label, evidence=None, detail=None, isp=None):
     """기본 문구. evidence: build_payload 의 '근거 지표' 목록 [{항목, 평소, 현재, 단위, 상태}]. detail: 판정 상세.
     isp: 통신사 이름 (lineinfo, 알면). '회선(통신사) 문제' 안내에서 어디에 문의할지 이름으로 알려 준다.
@@ -49,9 +69,8 @@ def fallback_text(label, evidence=None, detail=None, isp=None):
                     f"잠시 후 다시 진단하세요.")
         return (f"여러 항목이 함께 나빠졌습니다: {', '.join(items)}. 원인을 하나로 특정하기 어려우므로 "
                 f"잠시 후 다시 진단하세요.")
-    if label == "회선(통신사) 문제" and isp:                 # 통신사를 알면 어디에 문의할지 이름으로 (PR #2)
-        return FALLBACK[label].replace("통신사 회선 문제일 수 있으므로 통신사에 문의하세요",
-                                       f"{isp} 회선 문제일 수 있으므로 {isp} 고객센터에 문의하세요")
+    if label == "회선(통신사) 문제":
+        return isp_text(detail, isp)
     return FALLBACK.get(label, FALLBACK["복합·불확실"])
 
 

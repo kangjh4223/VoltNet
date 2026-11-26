@@ -298,3 +298,47 @@ def test_baseline_excludes_windows_by_traffic_p90():
               else x for x in items]
     res = compute_baseline(bursty, CFG)
     assert res.windows_excluded > 0 and res.ok
+
+
+# ---------------------------------------------------------------- config-v5 구간 비교 (2·4번 예외)
+def diag(**over):
+    stats = {**NORMAL_STATS, **over}
+    return diagnose(stats, evaluate(stats, BASE, CFG), CFG)
+
+
+def test_v5_isp_with_gw_spikes_is_isp_not_congestion():
+    """3단계: 회선이 막히면 공유기 응답도 가끔 튀어 '나쁨'(16 ms 이상) → v4 는 혼잡. 바깥 증가가 압도적이면 회선."""
+    v = diag(gw_rtt_p90=20, ext_rtt_p90=250)          # Wi-Fi +17, 바깥 (250-20)-(33-3) = +200
+    assert v.label == ISP and v.detail["segment"] == {"wifi_ms": 17, "outside_ms": 200}
+    assert v.evidence == ["ext_rtt_p90"]
+    v4 = {**CFG, "rules": {k: x for k, x in CFG["rules"].items() if not k.startswith("segment")}}
+    stats = {**NORMAL_STATS, "gw_rtt_p90": 20, "ext_rtt_p90": 250}
+    assert diagnose(stats, evaluate(stats, BASE, v4), v4).label == CONGESTION    # 칸이 없으면 v4 그대로
+
+
+def test_v5_real_congestion_stays_congestion():
+    assert diag(gw_rtt_p90=454, gw_jitter=60, ext_rtt_p90=480).label == CONGESTION   # 바깥은 그대로 (+-4)
+    assert diag(gw_rtt_p90=60, ext_rtt_p90=100).label == CONGESTION     # 둘 다 비슷하게: 바깥 +10 < 2 x 57
+    assert diag(gw_rtt_p90=30).label == CONGESTION                     # 외부는 정상
+
+
+def test_v5_gw_loss_bad_stays_congestion():
+    assert diag(gw_rtt_p90=20, gw_loss_pct=8, ext_rtt_p90=250).label == CONGESTION   # 무선에서 사라짐
+
+
+def test_v5_outside_must_be_large_enough():
+    """외부 손실만 나쁘고 바깥 RTT 증가가 segment_min_ms 미만이면 예외 없음 (지금처럼 가까운 구간)."""
+    assert diag(gw_jitter=30, ext_loss_pct=10).label == CONGESTION
+
+
+def test_v5_weak_signal_with_outside_dominant_is_isp_with_warning():
+    v = diag(rssi_med=-70, ext_rtt_p90=200)                # 신호 나쁨 + 공유기 정상 + 바깥만 크게
+    assert v.label == ISP and v.detail.get("weak_signal") and v.detail["segment"]["outside_ms"] > 100
+    assert diag(rssi_med=-70, gw_rtt_p90=25).label == WEAK_SIGNAL               # 공유기 쪽이 나쁨
+    assert diag(rssi_med=-80, ext_rtt_p90=200).label == WEAK_SIGNAL             # 매우 나쁨은 그대로
+
+
+def test_v5_unknown_ext_ping_has_no_exception():
+    stats = {**NORMAL_STATS, "gw_rtt_p90": 20, "ext_rtt_p90": 250}
+    status = evaluate(stats, BASE, CFG, {"gw": True, "ext": False})
+    assert diagnose(stats, status, CFG, {"gw": True, "ext": False}).label == CONGESTION

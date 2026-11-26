@@ -871,7 +871,7 @@ class MainWindow(QMainWindow):
 
     def _hide_baseline(self, name):
         if self._ask("기준점 삭제", f"‘{name}’ 기준점을 목록에서 삭제하시겠습니까?\n\n삭제 후에는 진단에 사용되지 않으며, "
-                     f"다시 사용하려면 10분간 새로 측정해야 합니다.", "삭제", "취소"):
+                     f"다시 사용하려면 {T.span(self.ctl.baseline_duration())}간 새로 측정해야 합니다.", "삭제", "취소"):
             if self.ctl.hide_baseline(name):
                 self.show_start()
 

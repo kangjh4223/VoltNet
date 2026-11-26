@@ -237,3 +237,15 @@ def test_polish_frozen_module_messages():
         "외부 ping 8.8.8.8 이 처음 15개 연속 실패했지만 TCP 연결은 되어 외부 ping 대상을 1.1.1.1 (으)로 변경했습니다."
     assert polish("신호 측정값이 없어요.") == "신호 측정값이 없습니다."
     assert polish("그대로인 문장") == "그대로인 문장" and polish(None) is None
+
+
+def test_isp_text_for_v5_segment_and_weak_signal():
+    """config-v5 구간 비교로 나온 회선 판정: 공유기 응답도 조금 느려졌다는 문장 + (신호 나쁨이면) 신호 안내."""
+    from netdiag.explain.fallback import ISP_FIRST
+    plain = fallback_text("회선(통신사) 문제", [], {"internet_down": False})
+    assert plain == FALLBACK["회선(통신사) 문제"] and plain.startswith(ISP_FIRST)
+    t = fallback_text("회선(통신사) 문제", [], {"segment": {"wifi_ms": 17, "outside_ms": 200}})
+    assert ISP_FIRST not in t and "약 200ms" in t and "공유기 바깥" in t
+    t = fallback_text("회선(통신사) 문제", [], {"segment": {"wifi_ms": 0, "outside_ms": 150}, "weak_signal": True},
+                      isp="SK브로드밴드")
+    assert t.startswith(ISP_FIRST) and "SK브로드밴드 고객센터" in t and t.endswith("함께 나아질 수 있습니다.")

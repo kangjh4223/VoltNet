@@ -2,7 +2,7 @@
 
 사용 예
   python -m netdiag demo                              # Windows 없이 전체 흐름 확인 (가상 데이터, 몇 초)
-  python -m netdiag baseline --name "도서관 저녁"      # 기준 측정 10분 (이름은 자유롭게)
+  python -m netdiag baseline --name "도서관 저녁"      # 기준 측정 30분 (config-v5, 이름은 자유롭게)
   python -m netdiag baseline --name 테스트 --sim --minutes 2
   python -m netdiag diagnose                          # 진단 (Wi-Fi 에 맞는 기준 자동 선택)
   python -m netdiag diagnose --sim                    # 시뮬레이션 진단
