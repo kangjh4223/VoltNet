@@ -1,8 +1,8 @@
-"""③ 진단 화면: 판정 배너 + 구간 4칸, 그래프 4개, 숫자 카드 5개, 설명, 판정 기록."""
+"""③ 진단 화면: 판정 원 + 안내, 구간 4칸·조작 카드, 측정 지표(그래프 4개, 숫자 카드 5개). 11-27 판정 기록 칸 없앰."""
 import time
 
 from PySide6.QtCore import Qt, QTimer, Signal
-from PySide6.QtWidgets import QBoxLayout, QComboBox, QFrame, QHBoxLayout, QScrollArea, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QComboBox, QFrame, QScrollArea, QVBoxLayout, QWidget
 
 from netdiag.analysis.rules import NORMAL, WARMUP
 from netdiag.config import measured_label
@@ -11,14 +11,13 @@ from netdiag.models import PingResult
 from netdiag.ui import text as T
 from netdiag.ui import theme
 from netdiag.ui import viewmodel as VM
-from netdiag.ui.widgets.common import button, hline, label, vline
+from netdiag.ui.widgets.common import button, label
 from netdiag.ui.widgets.explanation import ExplanationPanel
 from netdiag.ui.widgets.metrics_panel import GRAPHS, MetricsPanel
-from netdiag.ui.widgets.timeline import Timeline
 from netdiag.ui.widgets.verdict_banner import VerdictBanner
 
 DEFAULT_ITEM = "일반 기준값 (정확도 낮음)"
-EXPLAIN_MIN_H = 224       # 넓은 창: 안내 카드 최소 높이 (explanation.py 와 같은 값, 옆 판정 기록이 3줄쯤 보이게)
+PAGE_MARGINS = ((26, 22, 26, 26), (14, 14, 14, 18))   # 회색 바탕 안쪽 여백 (넓은 창, 좁은 창)
 # 11-22: 그래프 숨기기 버튼 삭제 (사용자 결정) -> 그래프는 늘 보임. 예전에 저장한 'diagnosis/graphs_hidden' 은 안 읽음
 
 
@@ -35,8 +34,8 @@ class DiagnosisScreen(QWidget):
         self.series = VM.LiveSeries(cfg.get("rssi_source", "signal_pct"))
         self.info, self.result, self.before, self.start_ts = None, None, None, None
         self.current_name = None
-        # 11-22 패널 기반: 판정 띠(조작 포함) / 안내 | 판정 기록 (흰 면, 구분선)
-        # / 아래 지표는 회색 바탕 위 카드 그대로
+        # 11-27 (사용자 결정, 진단 화면 목업): 회색 바탕 위 카드 — 위 = 판정 원 + 안내 카드 | 구간·조작 카드,
+        # 아래 = 측정 지표 흰 카드 하나. 판정 기록 칸은 없앰
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(0)
@@ -44,12 +43,12 @@ class DiagnosisScreen(QWidget):
         area.setWidgetResizable(True)
         area.setFrameShape(QFrame.NoFrame)
         page = QWidget()
-        page.setObjectName("page")               # 회색 바탕 (지표 카드 영역)
+        page.setObjectName("page")               # 회색 바탕
         area.setWidget(page)
         lay.addWidget(area)
-        top = QVBoxLayout(page)
-        top.setContentsMargins(0, 0, 0, 0)
-        top.setSpacing(0)
+        top = self.top = QVBoxLayout(page)
+        top.setContentsMargins(*PAGE_MARGINS[0])
+        top.setSpacing(22)
 
         self.banner = VerdictBanner()
         if sim_scenarios:
@@ -60,7 +59,7 @@ class DiagnosisScreen(QWidget):
             self.sim.textActivated.connect(self.simScenario)
         self.banner.add_control(label("비교 기준", "muted"))
         self.combo = self.banner.add_control(QComboBox(), stretch=1)
-        self.combo.setMinimumWidth(160)            # 왼쪽 칸 안에 한 줄로 들어가게 (남는 폭을 차지)
+        self.combo.setMinimumWidth(160)            # 카드 안에 한 줄로 들어가게 (남는 폭을 차지)
         # 11-22: 긴 기준점 이름이 들어와도 최소 폭이 늘지 않게 (늘면 창 최소 폭보다 넓어져 오른쪽이 잘렸음). 넘치면 글자를 줄임
         self.combo.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
         self.combo.setMinimumContentsLength(12)
@@ -69,52 +68,29 @@ class DiagnosisScreen(QWidget):
         self.status.setMinimumWidth(self.status.fontMetrics().horizontalAdvance("● 진단 중 00:00:00") + 6)   # 시간이 흘러도 폭 그대로
         self.stop_btn = self.banner.add_control(button("진단 중지", "secondary"))
         self.stop_btn.clicked.connect(self.stopRequested)
+        self.explain = ExplanationPanel()        # 판정 원 바로 아래 (할 일)
+        self.explain.recheck.connect(lambda: self.recheckRequested.emit(VM.snapshot(self.result)))
+        self.banner.add_left(self.explain)
         top.addWidget(self.banner)
 
-        # 결론(판정) → 안내·판정 기록(할 일) → 근거(그래프·지표) 순서
-        brow_w = QWidget()
-        brow_w.setObjectName("plainpanel")
-        brow_w.setAttribute(Qt.WA_StyledBackground, True)
-        brow = self.brow = QHBoxLayout(brow_w)
-        brow.setContentsMargins(8, 0, 8, 0)
-        brow.setSpacing(0)
-        self.explain = ExplanationPanel()
-        self.explain.recheck.connect(lambda: self.recheckRequested.emit(VM.snapshot(self.result)))
-        self.timeline = Timeline()
-        for w in (self.explain, self.timeline):
-            w.setObjectName("plainpanel")        # 카드 테두리 없이 흰 면
-        brow.addWidget(self.explain, 7)
-        sep = self.sep_lay = QVBoxLayout()
-        sep.setContentsMargins(0, 18, 0, 18)
-        self.sep = vline()
-        sep.addWidget(self.sep)
-        brow.addLayout(sep)
-        brow.addWidget(self.timeline, 3)
-        top.addWidget(brow_w)
-        top.addWidget(hline())
-
-        self.metrics = MetricsPanel(self.window_sec)   # 지표: 회색 바탕 위 카드 (기준점 측정 화면과 같은 위젯, 11-22)
+        self.metrics = MetricsPanel(self.window_sec, margins=(22, 18, 22, 20))   # 근거: 흰 카드 하나 (기준점 측정 화면과 같은 위젯)
+        self.metrics.setObjectName("metricscard")
         top.addWidget(self.metrics)
         top.addStretch(1)
         self.graphs, self.cards, self.legend = self.metrics.graphs, self.metrics.cards, self.metrics.legend
         self.refs = {}
         self.settings = settings
-
+        self.verdict_since = (None, None)        # (확정 판정, 그 판정이 시작된 시각) — '…째 유지/지속' (예전엔 판정 기록에서 찾음)
 
         self.clock = QTimer(self)
         self.clock.timeout.connect(self._tick_clock)
 
     def set_compact(self, compact):
-        """좁은 창 (11-22 사용자 결정): 판정 → 구간 → 안내 → 판정 기록 → 측정 지표(접힘)를 세로로.
-        넓은 창은 예전 배치 그대로 (판정 | 구간, 안내 | 판정 기록, 지표 늘 펼침)."""
+        """좁은 창 (11-22 사용자 결정): 판정 원·안내 → 구간·조작 카드 → 측정 지표(접힘)를 세로로.
+        넓은 창은 판정·안내 | 구간·조작 카드, 아래 지표 늘 펼침."""
         self.banner.set_compact(compact)
-        self.brow.setDirection(QBoxLayout.TopToBottom if compact else QBoxLayout.LeftToRight)
-        self.sep.setVisible(not compact)
-        self.sep_lay.setContentsMargins(0, 0 if compact else 18, 0, 0 if compact else 18)   # 숨긴 세로선의 여백이 빈칸으로 남지 않게
-        self.brow.setStretch(0, 0 if compact else 7)     # 세로일 때 안내 칸이 늘어나 판정 기록과 벌어지지 않게
-        self.brow.setStretch(2, 0 if compact else 3)
-        self.timeline.set_compact(compact)
-        self.explain.setMinimumHeight(0 if compact else EXPLAIN_MIN_H)   # 옆 판정 기록에 맞추던 높이 (좁으면 필요 없음)
+        self.top.setContentsMargins(*PAGE_MARGINS[1 if compact else 0])
+        self.top.setSpacing(14 if compact else 22)
         self.metrics.set_compact(compact)
 
     # ------------------------------------------------------------------ 시작
@@ -145,9 +121,8 @@ class DiagnosisScreen(QWidget):
         self.explain.set_compare(None)
         self.explain.btn_recheck.setEnabled(True)
         self.stop_btn.setEnabled(True)
-        self.timeline.clear()
+        self.verdict_since = (None, None)
         self.banner.chain.stop_pulses()          # 이전 진단의 ping 막대가 남지 않게
-        self.timeline.add("진단 시작", f"기준: {self.current_name or '일반 기준값'}", ts=self.start_ts)
         self._render(None)
         self.clock.start(1000)
 
@@ -197,8 +172,7 @@ class DiagnosisScreen(QWidget):
             if not (first and r.verdict == NORMAL):
                 self.series.mark(r.ts, VM.mark_label(r.verdict))
             self.series.verdict(r.ts, r.verdict)
-            sub = "첫 판정" if first else T.confidence(r.confidence)
-            self.timeline.add(T.verdict_name(r.verdict), sub, problem=r.verdict != NORMAL, ts=r.ts)
+            self.verdict_since = (r.verdict, r.ts)
             if r.verdict == NORMAL:
                 self.explain.set_text(fallback_text(NORMAL), False)
         elif t == "explanation":
@@ -240,13 +214,11 @@ class DiagnosisScreen(QWidget):
             self.cards[c["key"]].set(c)
 
     def _since(self, r):
-        """지금 확정 판정이 시작된 시각: 판정 기록에서 마지막 변경 시각."""
+        """지금 확정 판정이 시작된 시각 (마지막 판정 변경 이벤트)."""
         if r is None or r.verdict == WARMUP:
             return None
-        for ts, title, _, _ in self.timeline.entries:
-            if title == T.verdict_name(r.verdict):
-                return ts
-        return None
+        verdict, ts = self.verdict_since
+        return ts if verdict == r.verdict else None
 
     def _render_graphs(self):
         self.metrics.render_series(self.series, self.refs)

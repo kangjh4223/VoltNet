@@ -191,7 +191,7 @@ def test_auto_search_then_auto_switch():
     win.close()
 
 def test_dual_toggle_runs_and_reports():
-    """예비 자동 전환 (설정 스위치): 켜면 백그라운드에서 돌고, 전환·복귀를 알림 + 판정 기록, 도는 동안 탐색 측정은 막음, 끄면 멈춤."""
+    """예비 자동 전환 (설정 스위치): 켜면 백그라운드에서 돌고, 전환·복귀를 알림 (11-27 판정 기록 칸 대신 dual_notices), 도는 동안 탐색 측정은 막음, 끄면 멈춤."""
     svc = SimWifiService(delay=0.05, external="Wi-Fi 2")
     svc.dual_script = [("search", {}), ("switch", {"backup_ssid": "SIM_Hotspot"}), ("return", {})]
     app, eng, win = _scan_window(svc)
@@ -200,7 +200,7 @@ def test_dual_toggle_runs_and_reports():
     assert _pump(app, 3, lambda: s.dual.isEnabled())
     s.dual.click()
     assert win.prefs.get("switch/dual") and _pump(app, 3, eng.dual_running)
-    titles = lambda: [e[1] for e in win.diag.timeline.entries]
+    titles = lambda: [t for t, _ in win.dual_notices]
     assert _pump(app, 5, lambda: "예비 Wi-Fi 로 전환" in titles() and "원래 Wi-Fi 로 복귀" in titles())
     assert "지켜보는 중" in s.dual_row.desc.text()
     assert not eng.request_wifi_measure()                            # 외장을 쓰는 중이라 측정 막음

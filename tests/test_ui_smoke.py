@@ -621,24 +621,28 @@ def test_every_window_gets_square_corners_filter(app):
         app.removeEventFilter(f)
 
 
-def test_verdict_title_icon_without_box(app):
-    """판정 이름 (11-22): 상자 없이 아이콘 + 큰 글씨. 판정 중 = 도는 원호, 정상 = 초록 체크 + 파랑, 문제 = 주황 삼각형.
-    '현재 판정' 글씨 색은 판정과 상관없이 같음."""
+def test_verdict_circle_and_no_timeline(app):
+    """진단 화면 (11-27 목업): 판정 이름은 큰 원 안 (판정 중 = 회색 원 + 도는 원호, 정상 = 진한 초록, 문제 = 주황),
+    긴 이름은 두 줄. 판정 기록 칸은 없고 '…째 유지'는 판정 변경 시각으로 계산."""
     from netdiag.ui import theme
     from netdiag.ui.viewmodel import Banner
-    from netdiag.ui.widgets.verdict_banner import VerdictBanner
+    from netdiag.ui.widgets.verdict_banner import CIRCLE, VerdictBanner
     b = VerdictBanner()
     b.show()
-    seen = set()
-    for kind, title, icon, color in (("warmup", "판정 중", "spin", theme.TEXT), ("normal", "정상", "ok", theme.BLUE),
-                                     ("problem", "Wi-Fi 혼잡·간섭", "warn", theme.ORANGE)):
+    for kind, title in (("warmup", "판정 중"), ("normal", "정상"), ("problem", "인터넷 회선 문제")):
         b.set_banner(Banner(kind, title, "근거"), [])
-        st = b.title.styleSheet()
-        assert b.icon.kind == icon and color in st and "border:" not in st
-        assert b.icon.timer.isActive() is (icon == "spin")                  # 판정 중일 때만 돎
-        seen.add(b.caption.styleSheet())
-    assert len(seen) == 1 and theme.MUTED in seen.pop()
+        assert b.title.text() == title and b.title.kind == kind
+        assert b.title.timer.isActive() is (kind == "warmup")              # 판정 중일 때만 돎
+    assert CIRCLE["normal"][0] == theme.GREEN_STRONG and CIRCLE["problem"][0] == theme.ORANGE
+    font, lines = b.title._lines(round(b.title.d * 0.21), b.title.d * 0.74)
+    assert font is None                                                   # 가장 큰 글씨로는 안 들어감
+    font, lines = b.title._lines(round(b.title.d * 0.15), b.title.d * 0.74)
+    assert lines == ["인터넷", "회선 문제"]                                # 두 줄로
+    assert not b.title.grab().isNull()
     b.close()
+    eng, ctl, win = _window(app)
+    assert not hasattr(win.diag, "timeline") and win.diag.metrics.objectName() == "metricscard"
+    win.close()
 
 
 def test_window_min_width_keeps_graphs_uncut(app):

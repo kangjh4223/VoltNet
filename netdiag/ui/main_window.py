@@ -190,6 +190,7 @@ class MainWindow(QMainWindow):
         self._closing = False
         self.tray = None                 # 알림 영역 아이콘 (attach_tray). 있으면 측정 중 X 는 창만 숨김
         self.quit_requested = False      # 아이콘 메뉴 '완전히 종료'
+        self.dual_notices = []           # 예비 자동 전환·복귀 알림 기록 (11-27, 판정 기록 칸 대신)
         self._baseline_done = False
 
         dur = controller.baseline_duration()
@@ -647,9 +648,9 @@ class MainWindow(QMainWindow):
         return True
 
     def _dual_notice(self, title, text):
-        """전환·복귀: 알림 + 판정 기록 한 줄 (창을 안 보고 있으면 Windows 알림)."""
+        """전환·복귀: 화면 알림 (창을 안 보고 있으면 Windows 알림). 11-27 판정 기록 칸이 없어져 기록 대신 dual_notices 에 남김."""
         self.toast.show_text(f"{title}: {text}")
-        self.diag.timeline.add(title, text)
+        self.dual_notices.append((title, text))
         self.notify(title, text)
 
     def _helper_action(self, action):

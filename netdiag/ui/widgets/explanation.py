@@ -16,7 +16,7 @@ class ExplanationPanel(Card):
 
     def __init__(self):
         super().__init__(margins=(24, 18, 24, 18), spacing=10)
-        self.setMinimumHeight(224)          # 옆 판정 기록이 3줄쯤 보이게 (판정 기록 높이는 이 카드가 정함)
+        self.setObjectName("netcard")       # 11-27: 판정 원 아래 흰 카드 (판정 기록 칸이 없어져 높이를 맞출 필요 없음)
         top = QHBoxLayout()
         top.addWidget(label("안내", "h2"))
         top.addStretch(1)
