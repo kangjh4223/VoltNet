@@ -404,3 +404,16 @@ def test_metrics_summary_for_collapsed_panel():
     text, problem = VM.metrics_summary(bad)
     assert problem and text == "평소보다 나쁨 2개: 공유기 RTT, 외부 RTT · 내 기기 트래픽 많음"
     assert VM.metrics_summary({"bg_mbps": {"level": "very_bad"}}) == ("내 기기 트래픽 많음", False)   # 사용량만 많음은 문제 아님
+
+
+
+def test_live_series_ignores_isp_and_peer_pings():
+    """외부 RTT 그래프·손실 칸 띠는 8.8.8.8(ext) ping 만 (11-27: 통신사 DNS·다른 통신사 DNS ping 이 섞였던 버그)."""
+    from netdiag.models import PingResult
+    ls = VM.LiveSeries()
+    now = 1_700_000_000.0
+    ls.feed([PingResult("ext", 1, now, 45.0), PingResult("isp", 1, now, 10.0), PingResult("peer:SK브로드밴드", 1, now, None),
+             PingResult("gw", 1, now, 4.0)])
+    assert [v for _, v in ls.s["ext_rtt_p90"].points] == [45.0] and not ls.s["ext_rtt_p90"].losses
+    assert [v for _, v in ls.s["gw_rtt_p90"].points] == [4.0]
+    assert list(ls.pings["ext"]) == [True] and list(ls.pings["gw"]) == [True]

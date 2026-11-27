@@ -515,6 +515,10 @@ class LiveSeries:
     def feed(self, items):
         for x in items:
             if isinstance(x, PingResult):
+                # 그래프는 공유기·외부(8.8.8.8) ping 만. 11-27: config-v5 의 통신사 DNS('isp')·다른 통신사 DNS('peer:…') ping 이
+                # '공유기가 아니면 외부'로 들어가 외부 RTT 선·손실 점에 섞였음 (그 지표는 아직 화면에 안 보여 줌)
+                if x.target not in ("gw", "ext"):
+                    continue
                 self.s["gw_rtt_p90" if x.target == "gw" else "ext_rtt_p90"].add(x.ts, x.rtt_ms)
                 if x.target in self.pings:
                     self.pings[x.target].append(x.rtt_ms is not None)
