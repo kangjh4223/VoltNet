@@ -622,7 +622,7 @@ def test_verdict_circle_and_no_timeline(app):
     assert not b.title.grab().isNull()
     b.close()
     eng, ctl, win = _window(app)
-    assert not hasattr(win.diag, "timeline") and win.diag.metrics.objectName() == "metricscard"
+    assert not hasattr(win.diag, "timeline") and win.diag.metrics.objectName() == "section"   # 11-27 저녁: 섹션
     win.close()
 
 

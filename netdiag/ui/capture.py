@@ -166,6 +166,11 @@ class CaptureFlow(QObject):
         yield "정상 복귀", (lambda: self.verdict() == NORMAL), 200
         yield self.sleep(3)
         self.preview_weak_signal()
+        # 경고 줄이 생긴 뒤 배치가 끝나기 전에 찍으면 그래프 카드가 눌려 찍힘 (11-27). 기다리면 진짜 판정이 미리보기를 덮어서
+        # 배치 요청만 바로 처리
+        from PySide6.QtCore import QCoreApplication, QEvent
+        for _ in range(3):
+            QCoreApplication.sendPostedEvents(None, QEvent.LayoutRequest)
         self.shot("12_preview_normal_weak_signal", w.diag)
         QTimer.singleShot(0, w.close)
         yield "닫기 확인", (lambda: isinstance(QApplication.activeModalWidget(), QMessageBox)), 10

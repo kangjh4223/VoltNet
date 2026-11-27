@@ -11,13 +11,13 @@ from netdiag.models import PingResult
 from netdiag.ui import text as T
 from netdiag.ui import theme
 from netdiag.ui import viewmodel as VM
-from netdiag.ui.widgets.common import button, label
+from netdiag.ui.widgets.common import button, hline, label
 from netdiag.ui.widgets.explanation import ExplanationPanel
 from netdiag.ui.widgets.metrics_panel import GRAPHS, MetricsPanel
 from netdiag.ui.widgets.verdict_banner import VerdictBanner
 
 DEFAULT_ITEM = "일반 기준값 (정확도 낮음)"
-PAGE_MARGINS = ((26, 22, 26, 26), (14, 14, 14, 18))   # 회색 바탕 안쪽 여백 (넓은 창, 좁은 창)
+METRICS_PAD = ((32, 22, 32, 26), (16, 16, 16, 18))    # 측정 지표 섹션 안쪽 여백 (넓은 창. 좁은 창은 MetricsPanel 이 좌우 14)
 # 11-22: 그래프 숨기기 버튼 삭제 (사용자 결정) -> 그래프는 늘 보임. 예전에 저장한 'diagnosis/graphs_hidden' 은 안 읽음
 
 
@@ -33,8 +33,8 @@ class DiagnosisScreen(QWidget):
         self.series = VM.LiveSeries(cfg.get("rssi_source", "signal_pct"))
         self.info, self.result, self.start_ts = None, None, None
         self.current_name = None
-        # 11-27 (사용자 결정, 진단 화면 목업): 회색 바탕 위 카드 — 위 = 판정 원 + 안내 카드 | 구간·조작 카드,
-        # 아래 = 측정 지표 흰 카드 하나. 판정 기록 칸은 없앰
+        # 11-27 (사용자 결정, 진단 화면 목업): 위 = 판정 원 + 안내 | 구간·조작, 아래 = 측정 지표. 판정 기록 칸은 없앰.
+        # 같은 날 저녁: 카드 대신 섹션 — 흰 바탕, 테두리 없이 가로·세로 구분선으로 나눔 (측정 지표 안의 그래프·숫자 카드는 그대로)
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(0)
@@ -42,12 +42,13 @@ class DiagnosisScreen(QWidget):
         area.setWidgetResizable(True)
         area.setFrameShape(QFrame.NoFrame)
         page = QWidget()
-        page.setObjectName("page")               # 회색 바탕
+        page.setObjectName("diagpage")           # 흰 바탕 (섹션)
+        page.setStyleSheet(f"#diagpage {{ background: {theme.CARD}; }}")
         area.setWidget(page)
         lay.addWidget(area)
         top = self.top = QVBoxLayout(page)
-        top.setContentsMargins(*PAGE_MARGINS[0])
-        top.setSpacing(22)
+        top.setContentsMargins(0, 0, 0, 0)
+        top.setSpacing(0)
 
         self.banner = VerdictBanner()
         if sim_scenarios:
@@ -70,9 +71,10 @@ class DiagnosisScreen(QWidget):
         self.explain = ExplanationPanel()        # 판정 원 바로 아래 (할 일)
         self.banner.add_left(self.explain)
         top.addWidget(self.banner)
+        top.addWidget(hline())
 
-        self.metrics = MetricsPanel(self.window_sec, margins=(22, 18, 22, 20))   # 근거: 흰 카드 하나 (기준점 측정 화면과 같은 위젯)
-        self.metrics.setObjectName("metricscard")
+        self.metrics = MetricsPanel(self.window_sec, margins=METRICS_PAD[0])   # 근거 섹션 (기준점 측정 화면과 같은 위젯)
+        self.metrics.setObjectName("section")
         top.addWidget(self.metrics)
         top.addStretch(1)
         self.graphs, self.cards, self.legend = self.metrics.graphs, self.metrics.cards, self.metrics.legend
@@ -87,8 +89,6 @@ class DiagnosisScreen(QWidget):
         """좁은 창 (11-22 사용자 결정): 판정 원·안내 → 구간·조작 카드 → 측정 지표(접힘)를 세로로.
         넓은 창은 판정·안내 | 구간·조작 카드, 아래 지표 늘 펼침."""
         self.banner.set_compact(compact)
-        self.top.setContentsMargins(*PAGE_MARGINS[1 if compact else 0])
-        self.top.setSpacing(14 if compact else 22)
         self.metrics.set_compact(compact)
 
     # ------------------------------------------------------------------ 시작

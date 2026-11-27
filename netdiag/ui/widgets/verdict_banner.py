@@ -6,7 +6,7 @@ from PySide6.QtGui import QColor, QPainter, QPen
 from PySide6.QtWidgets import QBoxLayout, QFrame, QHBoxLayout, QVBoxLayout, QWidget
 
 from netdiag.ui import theme
-from netdiag.ui.widgets.common import StatusIcon, hline, label
+from netdiag.ui.widgets.common import StatusIcon, hline, label, vline
 from netdiag.ui.widgets.segment_chain import SegmentChain
 
 
@@ -18,6 +18,7 @@ CIRCLE = {"warmup": (theme.MUTED, theme.GREY_SOFT, theme.GREY_SOFT), "normal": (
           "problem": (theme.ORANGE, theme.ORANGE_SOFT, theme.ORANGE_SOFT),
           "uncertain": (theme.ORANGE, theme.ORANGE_SOFT, theme.ORANGE_SOFT)}
 CIRCLE_D = (224, 180)     # 원 지름 (넓은 창, 좁은 창)
+SECTION_PAD = ((32, 24, 32, 24), (16, 16, 16, 16))   # 위쪽 섹션 안쪽 여백 (넓은 창, 좁은 창)
 
 
 class VerdictCircle(QWidget):
@@ -116,14 +117,15 @@ class VerdictCircle(QWidget):
 
 
 class VerdictBanner(QWidget):
-    """진단 화면 위쪽 (11-27 목업): 왼쪽 = 판정 원 + 근거 한 줄 (+ 진단 화면이 넣는 안내 카드),
-    오른쪽 = 흰 카드 하나에 구간 그림·이름표 4개, 맨 아래 가로선 + 조작 줄(비교 기준·진단 시간·진단 중지, 시뮬레이션 상황)."""
+    """진단 화면 위쪽: 왼쪽 섹션 = 판정 원 (+ 진단 화면이 넣는 안내), 세로 구분선, 오른쪽 섹션 = '구간 상태' 구간 그림·이름표 4개,
+    맨 아래 가로선 + 조작 줄(비교 기준·진단 시간·진단 중지, 시뮬레이션 상황).
+    11-27 저녁 (사용자 결정): 카드 대신 섹션 — 흰 바탕에 테두리 없이 구분선으로만 나눔. 좁은 창은 위아래 + 가로 구분선."""
 
     def __init__(self):
         super().__init__()
         self.row = QHBoxLayout(self)
-        self.row.setContentsMargins(0, 0, 0, 0)
-        self.row.setSpacing(24)
+        self.row.setContentsMargins(*SECTION_PAD[0])
+        self.row.setSpacing(32)
         left = QWidget()
         self.left = QVBoxLayout(left)
         self.left.setContentsMargins(0, 0, 0, 0)
@@ -141,13 +143,18 @@ class VerdictBanner(QWidget):
         wr.addStretch(1)
         self.left.addWidget(self.warn_row)
         self.row.addWidget(left, 1)
+        self.vsep = vline()                      # 왼쪽·오른쪽 섹션 구분선 (좁은 창은 가로선)
+        self.hsep = hline()
+        self.hsep.hide()
+        self.row.addWidget(self.vsep)
+        self.row.addWidget(self.hsep)
 
-        self.card = QFrame()                     # 구간 그림 + 조작 줄 카드
-        self.card.setObjectName("netcard")
+        self.card = QFrame()                     # 구간 상태 섹션 (테두리 없음)
+        self.card.setObjectName("section")
         cl = QVBoxLayout(self.card)
-        cl.setContentsMargins(24, 18, 24, 14)
+        cl.setContentsMargins(0, 0, 0, 0)
         cl.setSpacing(10)
-        cl.addWidget(label("구간 상태", "h2"))    # 11-27: 제목 (안내·측정 지표 카드와 같은 형식). 요약 한 줄은 AI 같아서 뺌 (사용자)
+        cl.addWidget(label("구간 상태", "h2"))    # 11-27: 섹션 제목 (안내·측정 지표와 같은 형식). 요약 한 줄은 AI 같아서 뺌 (사용자)
         cl.addStretch(1)
         self.chain = SegmentChain()
         cl.addWidget(self.chain)
@@ -168,9 +175,12 @@ class VerdictBanner(QWidget):
         return w
 
     def set_compact(self, compact):
-        """좁은 창: 왼쪽(판정·안내)과 오른쪽(구간·조작) 카드를 위아래로, 원은 조금 작게."""
+        """좁은 창: 왼쪽(판정·안내)과 오른쪽(구간·조작) 섹션을 위아래로 (세로선 대신 가로선), 원은 조금 작게."""
         self.row.setDirection(QBoxLayout.TopToBottom if compact else QBoxLayout.LeftToRight)
-        self.row.setSpacing(14 if compact else 24)
+        self.row.setSpacing(16 if compact else 32)
+        self.row.setContentsMargins(*SECTION_PAD[1 if compact else 0])
+        self.vsep.setVisible(not compact)
+        self.hsep.setVisible(compact)
         self.title.set_diameter(CIRCLE_D[1] if compact else CIRCLE_D[0])
 
     def add_control(self, w, stretch=0, sim=False):

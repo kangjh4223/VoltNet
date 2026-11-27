@@ -11,7 +11,8 @@ class ExplanationPanel(Card):
 
     def __init__(self):
         super().__init__(margins=(24, 18, 24, 18), spacing=10)
-        self.setObjectName("netcard")       # 11-27: 판정 원 아래 흰 카드 (판정 기록 칸이 없어져 높이를 맞출 필요 없음)
+        # 11-27 저녁: 화면은 섹션으로 바꿨지만 안내만은 판정 원과 붙어 보이지 않게 테두리 카드로 (사용자)
+        self.setObjectName("netcard")
         top = QHBoxLayout()
         top.addWidget(label("안내", "h2"))
         top.addStretch(1)                        # 11-27: 오른쪽 '안내를 만든 시각'은 뺌 (사용자)
