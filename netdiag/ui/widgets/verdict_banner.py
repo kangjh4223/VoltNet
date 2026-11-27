@@ -130,9 +130,6 @@ class VerdictBanner(QWidget):
         self.left.setSpacing(12)
         self.title = VerdictCircle()
         self.left.addWidget(self.title, 0, Qt.AlignHCenter)
-        self.sub = label("", wrap=True)
-        self.sub.setAlignment(Qt.AlignHCenter)
-        self.left.addWidget(self.sub)
         self.warn = label("", wrap=True)
         self.warn_row = QWidget()
         wr = QHBoxLayout(self.warn_row)
@@ -148,8 +145,9 @@ class VerdictBanner(QWidget):
         self.card = QFrame()                     # 구간 그림 + 조작 줄 카드
         self.card.setObjectName("netcard")
         cl = QVBoxLayout(self.card)
-        cl.setContentsMargins(22, 18, 22, 14)
+        cl.setContentsMargins(24, 18, 24, 14)
         cl.setSpacing(10)
+        cl.addWidget(label("구간 상태", "h2"))    # 11-27: 제목 (안내·측정 지표 카드와 같은 형식). 요약 한 줄은 AI 같아서 뺌 (사용자)
         cl.addStretch(1)
         self.chain = SegmentChain()
         cl.addWidget(self.chain)
@@ -183,10 +181,7 @@ class VerdictBanner(QWidget):
     def set_banner(self, banner, segments):
         kind = banner.kind if banner else "warmup"
         self.title.set_state(kind, banner.title if banner else "판정 중")
-        self.sub.setStyleSheet(f"color: {theme.MUTED}; font-size: 14px; background: transparent;")
         self.warn.setStyleSheet(f"color: {theme.ORANGE}; font-size: 14px; font-weight: 700; background: transparent;")
-        self.sub.setText(banner.sub if banner else "")
-        self.sub.setVisible(bool(self.sub.text()))
         self.warn.setText(banner.warn if banner and banner.warn else "")
         self.warn_row.setVisible(bool(banner and banner.warn))
         self.chain.set_segments(segments)

@@ -313,7 +313,7 @@ def test_diagnosis_screen_renders_own_traffic_as_my_usage(app):
     assert d.combo.currentText().startswith("일반 기준값")
     d.on_event(Event("explanation", {"event_id": 1, "text": "설명이에요.", "ok": False}))
     assert d.explain.body.text() == "설명이에요."
-    assert re.fullmatch(r"\d\d:\d\d:\d\d", d.explain.meta.text())            # 작은 글씨는 시각만
+    assert not hasattr(d.explain, "meta")                                  # 11-27: 안내 시각 표시 없음
     win.close()
 
 

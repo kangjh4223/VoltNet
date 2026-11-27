@@ -20,7 +20,7 @@ from PySide6.QtWidgets import QFrame, QGridLayout, QHBoxLayout, QSizePolicy, QVB
 from netdiag.ui import theme
 from netdiag.ui.widgets.common import draw_wifi, label
 
-ICON = 34                 # 장소 아이콘 크기
+ICON = 40                 # 장소 아이콘 크기 (11-27: 34 → 40, 진단 화면 구간 카드 여백 줄이기)
 LEG_SEC = 1.0             # ping 막대가 선 하나를 지나는 시간 (초). 0.5 는 휙 지나가 깜빡여 보여서 ping 간격(약 1초)에 맞춤
 LOST_STOP = 0.55          # 답이 없던 ping 이 마지막 선의 어디까지 가는지 (그다음 흐려짐)
 LOST_FADE = 0.3           # 흐려지는 데 걸리는 선 비율
@@ -100,7 +100,7 @@ class Place(QWidget):
         col.setSpacing(4)
         col.addWidget(PlaceIcon(kind), 0, Qt.AlignHCenter)
         nm = label(name)
-        nm.setStyleSheet(f"color: {theme.MUTED}; font-size: 12px; background: transparent;")
+        nm.setStyleSheet(f"color: {theme.MUTED}; font-size: 13px; background: transparent;")
         nm.setAlignment(Qt.AlignHCenter)
         col.addWidget(nm)
 
@@ -171,7 +171,7 @@ class Link(QWidget):
         p.setPen(pen)
         p.drawLine(QPointF(3, y), QPointF(self.width() - 3, y))
         f = self.font()
-        f.setPixelSize(12)
+        f.setPixelSize(13)
         p.setFont(f)
         p.setPen(QColor(theme.MUTED))            # 선 이름(Wi-Fi / 인터넷 회선)은 늘 회색 (11-22)
         p.drawText(QRectF(0, 0, self.width(), y - 4), Qt.AlignHCenter | Qt.AlignBottom, self.caption)
@@ -196,7 +196,7 @@ class Pill(QFrame):
         super().__init__()
         self.setObjectName("pill")
         row = QHBoxLayout(self)
-        row.setContentsMargins(14, 9, 14, 9)    # 11-22: 카드처럼 (여백 크게, 흰 바탕·테두리·둥근 모서리)
+        row.setContentsMargins(16, 12, 16, 12)  # 11-22: 카드처럼 (흰 바탕·테두리·둥근 모서리). 11-27: 9 → 12px (조금 크게)
         row.setSpacing(10)
         self.title = label(prefix)
         self.state = label("확인 중")
@@ -215,8 +215,8 @@ class Pill(QFrame):
             self.setStyleSheet(f"#pill {{ background: {bg}; border: {line}; border-radius: 6px; }}")
         else:                                    # 정상 쪽: 상자 없이 (11-21). 자리는 같아서 글씨 위치가 안 움직임
             self.setStyleSheet("#pill { background: transparent; border: 1px solid transparent; border-radius: 6px; }")
-        self.title.setStyleSheet(f"color: {theme.MUTED}; font-size: 13px; background: transparent;")
-        self.state.setStyleSheet(f"color: {fg}; font-size: 13px; font-weight: 800; background: transparent;")   # 11-22: 앞 글자(신호·응답)와 같은 크기 (15 → 13px)
+        self.title.setStyleSheet(f"color: {theme.MUTED}; font-size: 14px; background: transparent;")
+        self.state.setStyleSheet(f"color: {fg}; font-size: 14px; font-weight: 800; background: transparent;")   # 앞 글자(신호·응답)와 같은 크기 (11-27: 13 → 14px)
         self.state.setText(text)
 
 
@@ -228,7 +228,7 @@ class SegmentChain(QWidget):
         g = QGridLayout(self)
         g.setContentsMargins(0, 0, 0, 0)
         g.setHorizontalSpacing(4)
-        g.setVerticalSpacing(8)
+        g.setVerticalSpacing(12)
         self.pulses = []                         # [(시작 시각, 'gw'|'ext', 답이 왔는지, 공유기까지 갔는지)] ping 막대
         self.gw_ok = True                        # 직전 공유기 ping 결과 (답 없는 외부 ping 을 어디서 멈출지)
         self.timer = QTimer(self)
@@ -242,13 +242,13 @@ class SegmentChain(QWidget):
         g.addWidget(Place("internet", "인터넷"), 0, 4, Qt.AlignTop | Qt.AlignHCenter)
         self.boxes = {k: Pill(t) for k, t in PILL_PREFIX.items()}
         first = QVBoxLayout()                    # 첫 길(Wi-Fi) 아래: 신호 + 응답
-        first.setSpacing(6)
+        first.setSpacing(10)
         first.addWidget(self.boxes["wifi"])
         first.addWidget(self.boxes["gw"])
         first.addStretch(1)
         g.addLayout(first, 1, 1)
         second = QVBoxLayout()                   # 둘째 길(인터넷 회선) 아래: 응답 + DNS 응답
-        second.setSpacing(6)
+        second.setSpacing(10)
         second.addWidget(self.boxes["ext"])
         second.addWidget(self.boxes["dns"])
         second.addStretch(1)

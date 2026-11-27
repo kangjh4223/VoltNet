@@ -2,8 +2,6 @@
 제목 옆 작은 글씨는 안내를 만든 시각만 (LLM 을 쓰지 않아서 'LLM 설명/기본 안내' 구분은 없앰).
 11-20: [지금 불편해요] 는 화면에서 뺌 (DB 에 표시만 남기고 다시 보여 주는 곳이 없었음. Engine.mark_discomfort·콘솔 mark 는 그대로).
 [조치 후 다시 확인] 은 확정 판정이 문제일 때만 보임 (정상이면 고칠 게 없어서 '조치 후'가 어색함)."""
-import time
-
 from PySide6.QtCore import Signal
 from PySide6.QtWidgets import QHBoxLayout
 
@@ -19,9 +17,7 @@ class ExplanationPanel(Card):
         self.setObjectName("netcard")       # 11-27: 판정 원 아래 흰 카드 (판정 기록 칸이 없어져 높이를 맞출 필요 없음)
         top = QHBoxLayout()
         top.addWidget(label("안내", "h2"))
-        top.addStretch(1)
-        self.meta = label("", "faint")
-        top.addWidget(self.meta)
+        top.addStretch(1)                        # 11-27: 오른쪽 '안내를 만든 시각'은 뺌 (사용자)
         self.lay.addLayout(top)
         self.compare = label("", wrap=True)
         self.compare.setStyleSheet(f"background: {theme.BLUE_SOFT}; color: {theme.BLUE}; border-radius: 8px; "
@@ -43,7 +39,6 @@ class ExplanationPanel(Card):
     def set_text(self, text, llm_ok=False):
         """llm_ok 는 이벤트 형식 때문에 받기만 한다 (화면에는 시각만)."""
         self.body.setText(text)
-        self.meta.setText(time.strftime("%H:%M:%S"))
 
     def set_recheck_visible(self, show):
         """문제 판정일 때만 [조치 후 다시 확인]."""
@@ -55,4 +50,3 @@ class ExplanationPanel(Card):
 
     def reset(self):
         self.body.setText("첫 판정 후 안내가 표시됩니다.")
-        self.meta.setText("")
