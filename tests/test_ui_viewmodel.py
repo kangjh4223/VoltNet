@@ -128,16 +128,6 @@ def test_graph_header_and_cards_use_plain_words():
     assert "차단" in blocked["gw_jitter"]["sub"] and "TCP" in blocked["ext_loss_pct"]["sub"]
 
 
-def test_before_after_line():
-    before = VM.snapshot(_res(gw_rtt_p90=48, gw_loss_pct=7, gw_jitter=14))
-    after = VM.snapshot(_res(gw_rtt_p90=13))
-    assert VM.before_after(before, after) == "조치 전: Wi-Fi 혼잡·간섭 → 조치 후: 정상 (공유기 RTT 48ms → 13ms)"
-    traffic = VM.snapshot(_res(bg_mbps=17, gw_rtt_p90=25, ext_rtt_p90=120))
-    assert "(공유기 RTT 25ms" in VM.before_after(traffic, after)        # 배경 트래픽보다 응답 지표를 보여 줌
-    assert VM.before_after(VM.snapshot(_res()), after) == "조치 전: 정상 → 조치 후: 정상"
-    assert VM.before_after(None, after) is None and VM.snapshot(None) is None
-
-
 def test_baseline_rows_and_match_text():
     ts = time.mktime((2026, 11, 15, 14, 0, 0, 0, 0, -1))
     ov = [{"name": "도서관-오후-평일", "ssid": "LIB_WiFi", "duration_sec": 599, "measured_at": ts, "time_slot": "오후",
@@ -337,8 +327,6 @@ def test_isp_verdict_shown_as_internet_line():
     assert VM.mark_label(ISP) == "인터넷 회선 문제 감지"
     r = _res(ext_loss_pct=15)
     assert r.verdict == ISP and VM.banner(r, 900, 1000).title == "인터넷 회선 문제"
-    line = VM.before_after({"verdict": ISP, "evidence": [], "stats": {}}, {"verdict": NORMAL, "evidence": [], "stats": {}})
-    assert line.startswith("조치 전: 인터넷 회선 문제 → 조치 후: 정상")
 
 
 def test_graph_top_follows_baseline():

@@ -33,7 +33,6 @@ class AppController(QObject):
         super().__init__(parent)
         self.engine, self.cfg, self.sim, self.baseline_sec = engine, cfg, sim, baseline_sec
         self.starting = False
-        self.restart_before = None      # [조치 후 다시 확인] 전의 판정 요약 (조치 전후 비교용)
         self._posts = queue.Queue()
         self._after_stop = []
         self.timer = QTimer(self)
@@ -217,9 +216,8 @@ class AppController(QObject):
             self._after_stop.append(then)
         self.engine.stop()
 
-    def restart_diagnosis(self, baseline_name, before=None):
-        """[조치 후 다시 확인] / 진단 중 기준 변경: 지금 진단을 끝내고 새 진단을 시작한다."""
-        self.restart_before = before
+    def restart_diagnosis(self, baseline_name):
+        """진단 중 비교 기준 변경: 지금 진단을 끝내고 새 진단을 시작한다 (11-27: [조치 후 다시 확인] 은 뺌)."""
         self.stop(then=lambda: self.start_diagnosis(baseline_name))
 
     def set_sim_scenario(self, name):

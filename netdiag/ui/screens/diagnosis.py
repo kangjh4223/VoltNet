@@ -23,7 +23,6 @@ PAGE_MARGINS = ((26, 22, 26, 26), (14, 14, 14, 18))   # 회색 바탕 안쪽 여
 
 class DiagnosisScreen(QWidget):
     stopRequested = Signal()
-    recheckRequested = Signal(object)          # 조치 전 판정 요약
     baselineChangeRequested = Signal(str)
     simScenario = Signal(str)
 
@@ -32,7 +31,7 @@ class DiagnosisScreen(QWidget):
         self.cfg = cfg
         self.window_sec = cfg["window_sec"]
         self.series = VM.LiveSeries(cfg.get("rssi_source", "signal_pct"))
-        self.info, self.result, self.before, self.start_ts = None, None, None, None
+        self.info, self.result, self.start_ts = None, None, None
         self.current_name = None
         # 11-27 (사용자 결정, 진단 화면 목업): 회색 바탕 위 카드 — 위 = 판정 원 + 안내 카드 | 구간·조작 카드,
         # 아래 = 측정 지표 흰 카드 하나. 판정 기록 칸은 없앰
@@ -69,7 +68,6 @@ class DiagnosisScreen(QWidget):
         self.stop_btn = self.banner.add_control(button("진단 중지", "secondary"))
         self.stop_btn.clicked.connect(self.stopRequested)
         self.explain = ExplanationPanel()        # 판정 원 바로 아래 (할 일)
-        self.explain.recheck.connect(lambda: self.recheckRequested.emit(VM.snapshot(self.result)))
         self.banner.add_left(self.explain)
         top.addWidget(self.banner)
 
@@ -94,8 +92,8 @@ class DiagnosisScreen(QWidget):
         self.metrics.set_compact(compact)
 
     # ------------------------------------------------------------------ 시작
-    def begin(self, info, overview, before=None):
-        self.info, self.result, self.before = info, None, before
+    def begin(self, info, overview):
+        self.info, self.result = info, None
         self.start_ts = info["start"] if info else time.time()
         self.series.clear()
         self.current_name = info.get("baseline_name") if info else None
@@ -118,8 +116,6 @@ class DiagnosisScreen(QWidget):
             self.graphs[m].set_baseline(base.get(m))
         self.refs = VM.card_refs(base, self.cfg)
         self.explain.reset()
-        self.explain.set_compare(None)
-        self.explain.btn_recheck.setEnabled(True)
         self.stop_btn.setEnabled(True)
         self.verdict_since = (None, None)
         self.banner.chain.stop_pulses()          # 이전 진단의 ping 막대가 남지 않게
@@ -141,13 +137,10 @@ class DiagnosisScreen(QWidget):
             self.revert_combo()
 
     def set_busy(self, busy):
-        self.explain.btn_recheck.setEnabled(not busy)
-        self.explain.btn_recheck.setText("준비 중…" if busy else "조치 후 다시 확인")
         self.combo.setEnabled(not busy)
 
     def stopping(self):
         self.stop_btn.setEnabled(False)
-        self.explain.btn_recheck.setEnabled(False)
         self.status.setText("마무리하는 중…")
 
     # ------------------------------------------------------------------ 이벤트
@@ -163,9 +156,6 @@ class DiagnosisScreen(QWidget):
             self.result = d["result"]
             self.series.feed_window(self.result.ts, self.result.stats)
             self._render(self.result)
-            if self.before and self.result.changed and self.result.verdict != WARMUP:
-                self.explain.set_compare(VM.before_after(self.before, VM.snapshot(self.result)))
-                self.before = None
         elif t == "verdict_change":
             r = d["result"]
             first = r.previous is None
@@ -202,7 +192,6 @@ class DiagnosisScreen(QWidget):
                            pending=r.raw.label if r else None)
         self.banner.set_banner(b, segs)
         warm = r is None or r.verdict == WARMUP
-        self.explain.set_recheck_visible(not warm and r.verdict != NORMAL)     # 고칠 게 있을 때만
         base = info.get("baseline_stats") or {}
         for m, _ in GRAPHS:
             value, unit, badge, sub = VM.graph_header(m, r.stats if r else {}, r.status if r else {}, base, self.window_sec)

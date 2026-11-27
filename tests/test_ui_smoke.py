@@ -331,30 +331,11 @@ def test_close_while_measuring_stops_session_first(app, tmp_path):
     assert sessions and all(s["status"] == "completed" for s in sessions)   # running 으로 남지 않음
 
 
-def test_recheck_button_only_on_problem_verdict(app):
-    """[지금 불편해요] 는 화면에 없음. [조치 후 다시 확인] 은 확정 판정이 문제일 때만 (11-20)."""
+def test_no_mark_or_recheck_buttons(app):
+    """안내 카드에 [지금 불편해요](11-20)·[조치 후 다시 확인](11-27)·조치 전후 비교 줄 없음."""
     eng, ctl, win = _window(app)
-    d = win.diag
-    assert not hasattr(d.explain, "btn_mark")
-    base = {"gw_rtt_p90": {"median": 3, "p10": 2, "p90": 6}, "ext_rtt_p90": {"median": 33, "p10": 30, "p90": 48},
-            "gw_loss_pct": {"median": 0, "p90": 0}, "gw_jitter": {"median": 1, "p90": 2},
-            "ext_loss_pct": {"median": 0, "p90": 0}, "rssi_med": {"median": -55, "p90": -53},
-            "dns_med": {"median": 15, "p90": 22}, "tcp_med": {"median": 36, "p90": 45}}
-    ok = {"gw_rtt_p90": 4, "gw_loss_pct": 0, "gw_jitter": 1, "ext_rtt_p90": 35, "ext_loss_pct": 0,
-          "rssi_med": -55, "dns_med": 16, "dns_fail_pct": 0, "tcp_med": 38, "bg_mbps": 0.2, "gw_sent": 60}
-
-    def res(**over):
-        stats = {**ok, **over}
-        status = evaluate(stats, base, CFG)
-        raw = diagnose(stats, status, CFG)
-        return WindowResult(time.time(), stats, status, raw, raw.label, raw.confidence, True, None)
-    d.begin({"session_id": 1, "start": time.time() - 90, "net": None, "baseline_name": None, "baseline_stats": base,
-             "ext_target": "8.8.8.8", "availability": {"gw": True, "ext": True}}, [])
-    assert d.explain.btn_recheck.isHidden()                                  # 판정 중
-    for r, shown in ((res(), False), (res(gw_rtt_p90=25, ext_rtt_p90=120, bg_mbps=17), True),
-                     (res(ext_rtt_p90=200), True), (res(), False)):
-        d.on_event(Event("window", {"result": r}))
-        assert d.explain.btn_recheck.isHidden() is (not shown), r.verdict
+    e = win.diag.explain
+    assert not hasattr(e, "btn_mark") and not hasattr(e, "btn_recheck") and not hasattr(e, "compare")
     win.close()
 
 

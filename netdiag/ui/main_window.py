@@ -283,7 +283,6 @@ class MainWindow(QMainWindow):
         self.base_run.goHome.connect(self.show_start)
         self.base_run.retry.connect(self.show_new_baseline)
         self.diag.stopRequested.connect(self._stop_diagnosis)
-        self.diag.recheckRequested.connect(self._recheck)
         self.diag.baselineChangeRequested.connect(self._change_baseline)
         self.diag.simScenario.connect(self.ctl.set_sim_scenario)
         self._adapter_seen = None                    # 마지막으로 본 외장 (다시 꽂힘 감지)
@@ -525,8 +524,7 @@ class MainWindow(QMainWindow):
             self.base_run.on_done(d["ok"], d["message"])
             self._sync_state()
         elif t == "diagnosis_started":
-            self.diag.begin(self.engine.session_info(), self.engine.baseline_overview(), self.ctl.restart_before)
-            self.ctl.restart_before = None
+            self.diag.begin(self.engine.session_info(), self.engine.baseline_overview())
             self._sync_state()
             if getattr(self, "_diag_by_user", False):
                 self._diag_by_user = False
@@ -891,15 +889,10 @@ class MainWindow(QMainWindow):
         if self.stack.currentWidget() is self.diag:
             self.go("diag")
 
-    def _recheck(self, before):
-        self.diag.stopping()
-        self.toast.show_text("같은 기준점으로 새 진단을 시작합니다 (첫 판정까지 약 1분).")
-        self.ctl.restart_diagnosis(self.diag.current_name, before)
-
     def _change_baseline(self, name):
         if self._ask("비교 기준 변경", f"비교 기준을 ‘{name}’(으)로 변경하면 현재 진단을 종료하고 새 진단을 시작합니다. 계속하시겠습니까?"):
             self.diag.stopping()
-            self.ctl.restart_diagnosis(name, None)
+            self.ctl.restart_diagnosis(name)
         else:
             self.diag.revert_combo()
 
