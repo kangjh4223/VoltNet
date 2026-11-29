@@ -548,6 +548,18 @@ def default_route():
                 "Select-Object -First 1).InterfaceAlias"]).strip()
 
 
+RESCAN_WAIT_SEC = 4.0   # 연결 요청이 거절됐을 때 다시 스캔하고 기다리는 시간
+
+
+def rescan(alias, wait_sec=RESCAN_WAIT_SEC):
+    """alias 어댑터로 주변 Wi-Fi 를 새로 스캔 (WlanScan). 스캔했으면 True, 어댑터·API 를 못 쓰면 False."""
+    try:
+        _on_iface(alias, lambda w, g: w.scan(g, wait_sec))
+        return True
+    except Exception:
+        return False
+
+
 def disconnect(alias):
     run(["netsh", "wlan", "disconnect", f"interface={alias}"])
 
@@ -579,6 +591,12 @@ def connect(alias, profile, ssid, timeout=20.0, retries=2, trace=None):
     tries, other, t_req = 0, None, t0
     if not (cur.get("connected") and cur.get("ssid") == ssid):
         ok, out = request()
+        if not ok and rescan(alias):
+            # 이 어댑터의 주변 목록에 그 네트워크가 아직 없으면 Windows 가 요청을 바로 거절함 ('프로필에 지정된 네트워크에
+            # 연결할 수 없습니다'). 계기 (2026-11-29 집, bench 2번): 5G·무밴드 이름에 붙어 있던 내장이 2.4G 를 목록에 안 갖고
+            # 있어서 원래 Wi-Fi 로 못 돌아오고 라운드가 빠짐. 직접 스캔하자 바로 붙음 → 스캔하고 한 번 더 요청
+            log(None, "스캔")
+            ok, out = request()
         if not ok:
             return False, time.perf_counter() - t0, (None, None, None), f"연결 요청 실패: {out.strip()[:80]}"
         t_req = time.perf_counter()
