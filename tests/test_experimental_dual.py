@@ -84,6 +84,22 @@ def test_choose_backup_prefers_other_line_then_other_router():
     assert info == {"same_router": True, "same_radio": False, "same_line": True}
 
 
+def test_choose_backup_by_score_for_congestion_and_weak_signal():
+    """혼잡·신호 약함은 같은 공유기의 다른 대역으로도 풀려서 점수 순 (11-29 집: 핫스팟 72점 대신 5G 87점)."""
+    from netdiag.analysis.rules import CONGESTION, ISP, UNCERTAIN, WEAK_SIGNAL
+    pr = ("09:a5:0b:be:8", "2.4")
+    res = [{"ssid": "home_2.4G", "was_connected": True, "postscore": 57, "radio": pr},
+           {"ssid": "home_5G", "postscore": 85, "radio": ("09:a5:0b:be:8", "5"), "line": {"same_as_current": True}},
+           {"ssid": "hotspot", "postscore": 72, "radio": ("1a:fb:03:13:ef:6", "5"), "line": {"same_as_current": False}},
+           {"ssid": "same_radio", "postscore": 99, "radio": pr}]
+    assert dual.choose_backup(res, pr, CONGESTION)["ssid"] == "home_5G"
+    assert dual.choose_backup(res, pr, WEAK_SIGNAL)["ssid"] == "home_5G"
+    assert dual.choose_backup(res, pr, ISP)["ssid"] == "hotspot"            # 회선 문제는 그대로 다른 회선 먼저
+    assert dual.choose_backup(res, pr, UNCERTAIN)["ssid"] == "hotspot"      # 그 밖(불확실·판정 없음)도 예전 순서
+    assert dual.choose_backup(res, pr)["ssid"] == "hotspot"
+    assert dual.choose_backup(res[:1] + res[3:], pr, CONGESTION) is None     # 같은 전파뿐이면 없음
+
+
 MAIN_CFG = {   # thresholds.json 의 해당 부분 (일반 기준값 + 나쁨 조건)
     "metrics": {"gw_rtt_p90": {"dir": "up", "mode": "ratio", "bad": {"ratio": 2.0, "abs": 10}, "very_bad": {"ratio": 3.0, "abs": 30}},
                 "gw_loss_pct": {"dir": "up", "mode": "diff", "bad": {"abs": 3}, "very_bad": {"abs": 10}},

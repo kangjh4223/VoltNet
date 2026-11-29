@@ -1234,7 +1234,7 @@ def cmd_wifi_dual(args):
             log["searches"].append({"t": time.time(), "verdict": verdict, "results": res})
             fit = [r for r in res if not r.get("excluded")
                    and dual.backup_fits(mode, dual.backup_info(r, primary_radio))]
-            best = dual.choose_backup(fit, primary_radio)
+            best = dual.choose_backup(fit, primary_radio, verdict)
             if best is None:
                 keep_prev()
                 return None, "이 원인에 효과 있는 후보가 없어요"
