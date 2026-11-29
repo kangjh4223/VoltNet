@@ -1164,7 +1164,7 @@ def cmd_wifi_dual(args):
                 quiet(False)
 
         def refresh():
-            """미리 붙여 두기: 예비를 다시 고름 (원인과 상관없이 다른 공유기·회선 우선, choose_backup). 못 고르면 예전 예비로."""
+            """미리 붙여 두기: 예비를 다시 고름 (원인과 상관없이 같은 공유기의 다른 대역 우선, choose_backup standby). 못 고르면 예전 예비로."""
             prev = bk["rec"]
             drop_backup_ping()
             print(f"\n[{time.strftime('%H:%M:%S')}] 예비를 다시 골라요…")
@@ -1178,7 +1178,7 @@ def cmd_wifi_dual(args):
                 return prev is not None and attach(prev)
             res = probe_quietly(cands)
             log["searches"].append({"t": time.time(), "verdict": None, "refresh": True, "results": res})
-            best = dual.choose_backup(res, primary_radio)
+            best = dual.choose_backup(res, primary_radio, standby=True)
             if best is not None:
                 describe(best, dual.backup_info(best, primary_radio))
                 if attach(best):
@@ -1293,7 +1293,7 @@ def cmd_wifi_dual(args):
                 detach()
 
         if standby:
-            best = dual.choose_backup(results, primary_radio)
+            best = dual.choose_backup(results, primary_radio, standby=True)
             if best is None and not ready:
                 print("\n예비로 쓸 후보가 없어요 (지금과 다른 공유기·대역에서 인터넷 되는 곳이 없음).")
                 for p in pingers.values():
