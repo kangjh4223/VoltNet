@@ -5,6 +5,8 @@ import os
 import pytest
 
 os.environ.setdefault("NETDIAG_NO_PREFS", "1")     # 테스트는 이 PC 의 화면 설정(어두운 테마 등)을 안 읽음
+# 기존 테스트는 규칙 판정을 확인한다 (thresholds.json 은 2026-11-30 부터 kNN). kNN 판정은 tests/test_knn.py 가 따로 확인
+os.environ.setdefault("NETDIAG_CLASSIFIER", "rules")
 
 
 @pytest.fixture(autouse=True)

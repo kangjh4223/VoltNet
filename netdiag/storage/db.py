@@ -172,7 +172,8 @@ class Storage:
                           ssid, bssid, band, channel, gateway_ip, dns_server, interface, ext_target,
                           isp_target, isp_kind)
                           VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
-                       (kind, baseline_id, json.dumps(cfg, ensure_ascii=False), ms(time.time()), place,
+                       (kind, baseline_id, json.dumps({k: v for k, v in cfg.items() if k != "_knn_model"},
+                                                      ensure_ascii=False), ms(time.time()), place,
                         net.get("ssid"), net.get("bssid"), net.get("band"), net.get("channel"),
                         net.get("gateway"), net.get("dns_server"), net.get("interface"),
                         ext_target or DEFAULT_EXT_TARGET, isp_target, isp_kind)).lastrowid
