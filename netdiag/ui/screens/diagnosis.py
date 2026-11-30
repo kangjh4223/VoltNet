@@ -42,7 +42,7 @@ class DiagnosisScreen(QWidget):
         area.setWidgetResizable(True)
         area.setFrameShape(QFrame.NoFrame)
         page = QWidget()
-        page.setObjectName("diagpage")           # 흰 바탕 (섹션)
+        page.setObjectName("diagpage")           # 흰 바탕 (섹션). 11-30: 판정 섹션만 회색 (VerdictBanner)
         page.setStyleSheet(f"#diagpage {{ background: {theme.CARD}; }}")
         area.setWidget(page)
         lay.addWidget(area)

@@ -11,14 +11,15 @@ from netdiag.ui.widgets.segment_chain import SegmentChain
 
 
 # 판정 원 (11-27 사용자 결정, 진단 화면 목업): (테두리·글자 색, 바탕 위·아래 색). 판정 중 = 회색 원 + 도는 파란 원호,
-# 정상 = 진한 초록, 문제 = 주황. 11-22 의 '아이콘 + 큰 글씨'(그 전엔 테두리 상자)를 대신함
-CIRCLE = {"warmup": (theme.MUTED, theme.GREY_SOFT, theme.GREY_SOFT), "normal": (theme.GREEN_STRONG, theme.GREEN_SOFT, theme.GREEN_SOFT),
+# 정상 = 진한 초록, 문제 = 주황. 11-30: 판정 중 원 안은 흰색 (판정 섹션이 회색 바탕이라). 11-22 의 '아이콘 + 큰 글씨'(그 전엔 테두리 상자)를 대신함
+CIRCLE = {"warmup": (theme.MUTED, theme.CARD, theme.CARD), "normal": (theme.GREEN_STRONG, theme.GREEN_SOFT, theme.GREEN_SOFT),
           "normal_warn": (theme.GREEN_STRONG, theme.GREEN_SOFT, theme.GREEN_SOFT),
           "busy": (theme.GREEN_STRONG, theme.GREEN_SOFT, theme.GREEN_SOFT),
           "problem": (theme.ORANGE, theme.ORANGE_SOFT, theme.ORANGE_SOFT),
           "uncertain": (theme.ORANGE, theme.ORANGE_SOFT, theme.ORANGE_SOFT)}
 CIRCLE_D = (224, 180)     # 원 지름 (넓은 창, 좁은 창)
 SECTION_PAD = ((32, 24, 32, 24), (16, 16, 16, 16))   # 위쪽 섹션 안쪽 여백 (넓은 창, 좁은 창)
+SPLIT = (9, 11)           # 넓은 창 판정 : 구간 상태 너비 = 4.5 : 5.5 (11-30 사용자 결정, 예전 5:5)
 
 
 class VerdictCircle(QWidget):
@@ -119,16 +120,20 @@ class VerdictCircle(QWidget):
 class VerdictBanner(QWidget):
     """진단 화면 위쪽: 왼쪽 섹션 = 판정 원 (+ 진단 화면이 넣는 안내), 세로 구분선, 오른쪽 섹션 = '구간 상태' 구간 그림·이름표 4개,
     맨 아래 가로선 + 조작 줄(비교 기준·진단 시간·진단 중지, 시뮬레이션 상황).
-    11-27 저녁 (사용자 결정): 카드 대신 섹션 — 흰 바탕에 테두리 없이 구분선으로만 나눔. 좁은 창은 위아래 + 가로 구분선."""
+    11-27 저녁 (사용자 결정): 카드 대신 섹션 — 흰 바탕에 테두리 없이 구분선으로만 나눔. 좁은 창은 위아래 + 가로 구분선.
+    11-30 (사용자 결정): 판정 섹션(판정 원 + 안내)만 회색 바탕 (BG). 그래서 여백은 줄 대신 섹션마다 안쪽에 둠."""
 
     def __init__(self):
         super().__init__()
         self.row = QHBoxLayout(self)
-        self.row.setContentsMargins(*SECTION_PAD[0])
-        self.row.setSpacing(32)
-        left = QWidget()
+        self.row.setContentsMargins(0, 0, 0, 0)  # 11-30: 판정 섹션 회색이 가장자리까지 닿게 여백은 섹션 안쪽에
+        self.row.setSpacing(0)
+        left = self.left_box = QWidget()
+        left.setObjectName("verdictsec")         # 11-30 (사용자): 판정 섹션만 회색 바탕
+        left.setAttribute(Qt.WA_StyledBackground, True)
+        left.setStyleSheet(f"#verdictsec {{ background: {theme.BG}; }}")
         self.left = QVBoxLayout(left)
-        self.left.setContentsMargins(0, 0, 0, 0)
+        self.left.setContentsMargins(*SECTION_PAD[0])
         self.left.setSpacing(12)
         self.title = VerdictCircle()
         self.left.addWidget(self.title, 0, Qt.AlignHCenter)
@@ -142,7 +147,7 @@ class VerdictBanner(QWidget):
         wr.addWidget(self.warn)
         wr.addStretch(1)
         self.left.addWidget(self.warn_row)
-        self.row.addWidget(left, 1)
+        self.row.addWidget(left, SPLIT[0])
         self.vsep = vline()                      # 왼쪽·오른쪽 섹션 구분선 (좁은 창은 가로선)
         self.hsep = hline()
         self.hsep.hide()
@@ -151,8 +156,8 @@ class VerdictBanner(QWidget):
 
         self.card = QFrame()                     # 구간 상태 섹션 (테두리 없음)
         self.card.setObjectName("section")
-        cl = QVBoxLayout(self.card)
-        cl.setContentsMargins(0, 0, 0, 0)
+        cl = self.card_lay = QVBoxLayout(self.card)
+        cl.setContentsMargins(*SECTION_PAD[0])
         cl.setSpacing(10)
         cl.addWidget(label("구간 상태", "h2"))    # 11-27: 섹션 제목 (안내·측정 지표와 같은 형식). 요약 한 줄은 AI 같아서 뺌 (사용자)
         cl.addStretch(1)
@@ -166,7 +171,7 @@ class VerdictBanner(QWidget):
         self.controls = QHBoxLayout()
         self.controls.setSpacing(12)
         cl.addLayout(self.controls)
-        self.row.addWidget(self.card, 1)
+        self.row.addWidget(self.card, SPLIT[1])
         self.set_banner(None, [])
 
     def add_left(self, w):
@@ -177,8 +182,9 @@ class VerdictBanner(QWidget):
     def set_compact(self, compact):
         """좁은 창: 왼쪽(판정·안내)과 오른쪽(구간·조작) 섹션을 위아래로 (세로선 대신 가로선), 원은 조금 작게."""
         self.row.setDirection(QBoxLayout.TopToBottom if compact else QBoxLayout.LeftToRight)
-        self.row.setSpacing(16 if compact else 32)
-        self.row.setContentsMargins(*SECTION_PAD[1 if compact else 0])
+        pad = SECTION_PAD[1 if compact else 0]
+        self.left.setContentsMargins(*pad)
+        self.card_lay.setContentsMargins(*pad)
         self.vsep.setVisible(not compact)
         self.hsep.setVisible(compact)
         self.title.set_diameter(CIRCLE_D[1] if compact else CIRCLE_D[0])
