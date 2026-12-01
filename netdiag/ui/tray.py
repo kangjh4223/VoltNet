@@ -13,7 +13,7 @@ from PySide6.QtWidgets import QApplication, QMenu, QSystemTrayIcon
 from netdiag.engine import BASELINE, DIAGNOSIS
 from netdiag.ui import text as T
 
-APP_NAME = "기준 비교 네트워크 진단"
+APP_NAME = "VoltNet"
 WARMUP = "판정 중"
 
 

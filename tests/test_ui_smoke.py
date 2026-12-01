@@ -825,3 +825,32 @@ def test_theme_switch_applies_immediately_and_back(app):
     finally:
         theme.apply_mode("light")
         win.close()
+
+
+def test_app_icon_follows_theme(app):
+    """앱 아이콘은 테마마다 다른 그림 (12-01): 바탕 없이(투명) 주황 너트·Wi-Fi + 번개. 번개 색이 밝게 = 남색, 어둡게 = 밝은 노랑.
+    테마를 바꾸면 창·왼쪽 위 아이콘도 바뀜."""
+    from netdiag.ui import theme
+    from netdiag.ui.widgets.common import AppIcon, app_icon_pixmap
+
+    def bolt_light(pm):                       # 번개 가운데의 밝기 (그림 아래쪽 가운데)
+        img = pm.toImage()
+        return img.pixelColor(round(img.width() * 0.5), round(img.height() * 0.70)).lightness()
+
+    for mode in ("light", "dark"):
+        img = app_icon_pixmap(64, mode).toImage()
+        assert not img.isNull() and img.pixelColor(1, 1).alpha() == 0          # 모서리는 투명 (바탕색과 겹침)
+    assert bolt_light(app_icon_pixmap(64, "light")) < 90 and bolt_light(app_icon_pixmap(64, "dark")) > 170
+    eng, ctl, win = _window(app)
+    icons = win.findChildren(AppIcon)
+    assert icons
+    try:
+        before = app.windowIcon().pixmap(64).toImage()
+        win.settings_scr._set("ui/theme", "dark")
+        assert app.windowIcon().pixmap(64).toImage() != before
+        assert bolt_light(icons[0].pm) > 170
+        win.settings_scr._set("ui/theme", "light")
+        assert bolt_light(icons[0].pm) < 90
+    finally:
+        theme.apply_mode("light")
+        win.close()
