@@ -13,7 +13,11 @@ from netdiag.ui import theme
 from netdiag.ui.widgets.common import button, label, line_icon, spun_icon
 
 COLS = ("이름", "신호", "대역", "점수", "상태")
-TONE = {"ok": theme.BLUE, "warn": theme.ORANGE, "muted": theme.MUTED, "plain": theme.TEXT}
+def tone_color(tone):
+    """상태 글자색 (테마를 바꾸면 그때 값을 읽게 함수로, 11-25)."""
+    return {"ok": theme.BLUE, "warn": theme.ORANGE, "muted": theme.MUTED, "plain": theme.TEXT}[tone]
+
+
 PAD = 28
 SPIN_MS, SPIN_STEP = 30, 12                  # 새로고침 아이콘: 30ms 마다 12도 = 0.9초에 한 바퀴
 SPIN_EASE, SPIN_MIN = 0.18, 1.5              # 멈출 때: 남은 각도의 18%씩(최소 1.5도) → 원래 모양에서 스르르 멈춤
@@ -29,7 +33,6 @@ def spin_next(angle, stopping):
     if step >= rest - 0.01:
         return 0.0, True
     return angle + step, False
-PICK_ROW = "#D9E3F2" if theme.MODE != "dark" else "#25365A"     # 목록에서 고른 줄 (남색 계열, 추천·지금 연결 줄보다 진하게)
 
 
 class ScanScreen(QWidget):
@@ -203,6 +206,11 @@ class ScanScreen(QWidget):
             return
         self.refresh.setIcon(spun_icon("refresh", theme.BLUE, 20, self._angle))
 
+    def retheme(self, old, new):
+        """테마를 바꿨을 때 (retheme.py): 그림으로 만든 새로고침 아이콘만 다시 (도는 중이면 다음 장면에서 새 색)."""
+        if not self._spin.isActive():
+            self.refresh.setIcon(line_icon("refresh", theme.MUTED, 20))
+
     def set_share(self, on):
         self.share = bool(on)
         self.render()
@@ -356,7 +364,7 @@ class ScanScreen(QWidget):
         for r, cells in zip(self._rows, self._cells):
             picked = r["ssid"] in self.selected
             for w, style, bg in cells:
-                w.setStyleSheet(f"{style} background: {PICK_ROW if picked else bg};")
+                w.setStyleSheet(f"{style} background: {theme.PICK_ROW if picked else bg};")
         ok, _why = self.targets()
         k = len(ok) + len(self.login_targets())
         n = len(self.selected)
@@ -416,7 +424,7 @@ class ScanScreen(QWidget):
                                  if r["dbm"] is not None else "")
             score_style = "font-weight: 800;" if r["score_kind"] == "measured" else f"color: {theme.MUTED};"
             cells = [(name, "font-weight: 800;"), (sig, ""), (r["band"], ""), (r["score"], score_style),
-                     (r["status"], f"color: {TONE[r['tone']]};")]
+                     (r["status"], f"color: {tone_color(r['tone'])};")]
             row_cells = []
             for c, (txt, style) in enumerate(cells):
                 w = label(txt, rich=True, wrap=c == 4)

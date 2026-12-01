@@ -12,8 +12,11 @@ from netdiag.ui.widgets.segment_chain import SegmentChain
 
 # 판정 이름: 상자 대신 아이콘 + 큰 글씨 (11-22 사용자 결정, 상자가 'AI 가 만든 화면' 같아서).
 # (아이콘, 글자 색): 판정 중 = 도는 파란 원호 + 검정, 정상 = 초록 체크 + 파랑, 문제 = 주황 삼각형 + 주황
-TITLE = {"warmup": ("spin", theme.TEXT), "normal": ("ok", theme.BLUE), "normal_warn": ("ok", theme.BLUE),
+def title_style(kind):
+    """판정 종류 -> (아이콘, 제목 색). 테마를 바꾸면 그때 값을 읽게 함수로 (11-25)."""
+    t = {"warmup": ("spin", theme.TEXT), "normal": ("ok", theme.BLUE), "normal_warn": ("ok", theme.BLUE),
          "busy": ("ok", theme.BLUE), "problem": ("warn", theme.ORANGE), "uncertain": ("warn", theme.ORANGE)}
+    return t.get(kind, t["warmup"])
 
 
 class VerdictIcon(QWidget):
@@ -155,7 +158,7 @@ class VerdictBanner(QFrame):
         self.setStyleSheet(f"#banner {{ background: {bg}; border: none; border-bottom: 1px solid {line}; }}")
         # '현재 판정' 글씨는 판정과 상관없이 늘 같은 색 (11-22: 판정 중일 때의 회색)
         self.caption.setStyleSheet(f"color: {theme.MUTED}; font-size: 13px; font-weight: 600; background: transparent;")
-        icon, color = TITLE.get(kind, TITLE["warmup"])
+        icon, color = title_style(kind)
         self.icon.set_kind(icon)
         self.title.setStyleSheet(f"color: {color}; font-size: 32px; font-weight: 800; background: transparent;")
         self.sub.setStyleSheet(f"color: {theme.MUTED if kind == 'warmup' else theme.TEXT}; font-size: 14px; "

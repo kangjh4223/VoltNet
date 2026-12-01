@@ -769,3 +769,59 @@ def test_window_notify_only_when_not_looking(app, tmp_path):
     assert not win.notify("c", "d") and notes == ["a"]
     tray.remove()
     win.close()
+
+
+def test_theme_switch_applies_immediately_and_back(app):
+    """설정에서 테마를 바꾸면 다시 시작하지 않고 바로 적용 (11-25). 화면은 그대로 (판정 기록 유지), 색만 바뀜."""
+    from netdiag.ui import theme
+    eng, ctl, win = _window(app)
+    base = {"gw_rtt_p90": {"median": 3, "p10": 2, "p90": 6}, "ext_rtt_p90": {"median": 33, "p10": 30, "p90": 48}}
+    stats = {"gw_rtt_p90": 25, "gw_loss_pct": 0, "gw_jitter": 1, "ext_rtt_p90": 120, "ext_loss_pct": 0,
+             "rssi_med": -55, "dns_med": 16, "dns_fail_pct": 0, "tcp_med": 38, "bg_mbps": 17, "gw_sent": 60}
+    status = evaluate(stats, base, CFG)
+    raw = diagnose(stats, status, CFG)
+    res = WindowResult(time.time(), stats, status, raw, raw.label, raw.confidence, True, "정상")
+    info = {"session_id": 1, "start": time.time() - 90, "net": None, "baseline_name": None,
+            "baseline_stats": base, "ext_target": "1.1.1.1", "availability": {"gw": True, "ext": True}}
+    d = win.diag
+    d.begin(info, [])
+    d.on_event(Event("verdict_change", {"event_id": 1, "result": res}))
+    d.on_event(Event("window", {"result": res}))
+    light = dict(theme.LIGHT_PALETTE)
+    dark = dict(theme.DARK_PALETTE)
+    assert theme.MODE == "light"
+    title_before = d.banner.title.text()
+
+    def all_styles():
+        from PySide6.QtWidgets import QApplication, QLabel
+        out = [app.styleSheet()]
+        for w in QApplication.allWidgets():
+            out.append(w.styleSheet())
+            if isinstance(w, QLabel):
+                out.append(w.text())
+        return "\n".join(out).upper()
+
+    try:
+        win.settings_scr._set("ui/theme", "dark")
+        assert theme.MODE == "dark" and theme.CARD == dark["CARD"] and theme.TONES["ok"][1] == dark["CARD"]
+        s = all_styles()
+        assert dark["BG"] in s and dark["CARD"] in s
+        for key in ("BG", "BORDER", "LINE", "MUTED", "BLUE", "ORANGE", "GREY_SOFT"):   # 밝은 값이 남지 않음
+            assert light[key].upper() not in s, key
+        assert d.banner.title.text() == title_before                          # 화면은 그대로
+        assert d.banner.title.styleSheet().upper().count(dark["ORANGE"]) == 1  # 문제 판정 제목은 어두운 주황
+        g = d.graphs["ext_rtt_p90"]
+        assert g.plot.backgroundBrush().color().name().upper() == dark["CARD"]
+        win.settings_scr._set("ui/theme", "light")
+        assert theme.MODE == "light"
+        s = all_styles()
+        for key in ("BG", "CARD", "BORDER", "MUTED", "BLUE", "ORANGE"):
+            assert dark[key].upper() not in s, key
+        assert light["BG"] in s
+        # 밝은 테마의 흰색은 CARD 와 ON_ACCENT 둘 다: 바탕은 CARD, 글자는 ON_ACCENT 로 되돌아감
+        old, new = theme.palette(), dict(dark)
+        assert theme.recolor("background: #FFFFFF; color: #FFFFFF;", old, new) == \
+            f"background: {dark['CARD']}; color: {dark['ON_ACCENT']};"
+    finally:
+        theme.apply_mode("light")
+        win.close()

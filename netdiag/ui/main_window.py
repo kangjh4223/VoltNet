@@ -559,11 +559,26 @@ class MainWindow(QMainWindow):
 
     def _pref_changed(self, key, value):
         if key == "ui/theme":
-            self.toast.show_text("다시 시작하면 적용됩니다.")
+            self._retheme(value)
         elif key == "switch/dual":
             self._dual(bool(value))
         elif key == "switch/share_band_password" and self.scan:
             self.scan.set_share(bool(value))
+
+    def _retheme(self, mode):
+        """테마 바로 적용 (11-25, 예전엔 다시 시작해야 했음). 화면은 그대로 두고 색만 바꿈 (retheme.py)."""
+        from netdiag.ui import retheme
+        if not retheme.apply(mode):
+            return
+        self._style_frame()
+        self.update()
+
+    def _style_frame(self):
+        """Windows 11 제목 표시줄 자리·테두리 색을 지금 테마로 (winframe. 안 되는 Windows 면 그대로)."""
+        if self.custom_frame and getattr(self, "_framed", False):
+            from netdiag.ui import theme
+            from netdiag.ui.winframe import style_window
+            style_window(int(self.winId()), theme.CARD, theme.TEXT, theme.BORDER)   # 각진 모서리·테두리 색
 
     def _dual(self, on):
         """예비 자동 전환 켜기/끄기 (설정 스위치, 시작할 때 저장값)."""
@@ -908,10 +923,9 @@ class MainWindow(QMainWindow):
         if not getattr(self, "_framed", False):
             self._framed = True
             if self.custom_frame:
-                from netdiag.ui import theme
-                from netdiag.ui.winframe import enable_custom_frame, style_window
+                from netdiag.ui.winframe import enable_custom_frame
                 enable_custom_frame(int(self.winId()))
-                style_window(int(self.winId()), theme.CARD, theme.TEXT, theme.BORDER)   # 각진 모서리·테두리 색
+                self._style_frame()
 
     def _driverless_notice(self, problems):
         """드라이버가 없는 USB 장치가 새로 보이면 한 번 알림 (11-23: 꽂았는데 아무 반응이 없어서 이유를 몰랐음)."""
