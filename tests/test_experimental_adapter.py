@@ -321,3 +321,44 @@ def test_connect_does_not_count_old_network_right_after_request(monkeypatch):
 def test_connect_reports_missing_adapter(monkeypatch):
     monkeypatch.setattr(pl, "wifi_state", lambda a: {})
     assert pl.connect("Wi-Fi 2", "x", "x")[3].startswith("어댑터가 사라짐")
+
+
+def test_connect_rescans_when_request_is_refused(monkeypatch):
+    """요청이 바로 거절되면('프로필에 지정된 네트워크에 연결할 수 없습니다') 스캔하고 한 번 더 요청 (11-29 bench 복귀 실패)."""
+    clk, st = _Clock(), {"req": 0, "scans": 0, "ok_after": 0.0}
+    monkeypatch.setattr(pl.time, "perf_counter", clk.now)
+    monkeypatch.setattr(pl.time, "sleep", clk.sleep)
+
+    def run(cmd, timeout=15):
+        st["req"] += 1
+        if st["scans"] == 0:
+            return '"home_2.4G" 프로필에 지정된 네트워크에 연결할 수 없습니다.'
+        st["ok_after"] = clk.t
+        return "연결 요청을 완료했습니다."
+
+    def rescan(alias, wait_sec=4.0):
+        st["scans"] += 1
+        clk.t += wait_sec
+        return True
+
+    def wifi_state(alias):
+        joined = st["scans"] and clk.t - st["ok_after"] >= 2
+        return {"interface": alias, "connected": True, "ssid": "home_2.4G" if joined else "home_5G"}
+
+    monkeypatch.setattr(pl, "run", run)
+    monkeypatch.setattr(pl, "rescan", rescan)
+    monkeypatch.setattr(pl, "wifi_state", wifi_state)
+    monkeypatch.setattr(pl, "ip_config", lambda a: ("192.168.35.133", "192.168.35.1", "192.168.35.1"))
+    trace = []
+    ok, sec, cfg, note = pl.connect("Wi-Fi", "home_2.4G", "home_2.4G", timeout=30, trace=trace)
+    assert ok and st == {**st, "req": 2, "scans": 1}
+    assert [e for _, _, e in trace if e] == ["요청", "스캔", "요청"]
+
+
+def test_connect_still_fails_when_rescan_unavailable(monkeypatch):
+    calls = []
+    monkeypatch.setattr(pl, "run", lambda cmd, timeout=15: calls.append(cmd) or "연결할 수 없습니다.")
+    monkeypatch.setattr(pl, "rescan", lambda alias, wait_sec=4.0: False)
+    monkeypatch.setattr(pl, "wifi_state", lambda a: {"interface": a, "connected": True, "ssid": "home_5G"})
+    ok, _, _, note = pl.connect("Wi-Fi", "home_2.4G", "home_2.4G")
+    assert not ok and note.startswith("연결 요청 실패") and len(calls) == 1

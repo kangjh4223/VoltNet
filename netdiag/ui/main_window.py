@@ -968,6 +968,8 @@ class MainWindow(QMainWindow):
         """끝에서 굴린 휠 → 다음(이전) 화면을 굴린 만큼 끌어올림 (scroll_nav)."""
         import time
         cur = self.stack.currentWidget()
+        if not self.prefs.get("ui/wheel_nav") and self._peek is None:
+            return                               # 설정에서 '휠로 화면 넘기기' 끔
         if cur is None or self._fade is not None or not self.anim_ms:
             return                               # 애니메이션을 끈 사용자는 끌기 없음 (바·방향키로 이동)
         pos = self.stack.mapFrom(self, ev.position().toPoint())

@@ -84,6 +84,34 @@ def test_choose_backup_prefers_other_line_then_other_router():
     assert info == {"same_router": True, "same_radio": False, "same_line": True}
 
 
+def test_choose_backup_by_score_for_congestion_and_weak_signal():
+    """혼잡·신호 약함은 같은 공유기의 다른 대역으로도 풀려서 점수 순 (11-29 집: 핫스팟 72점 대신 5G 87점)."""
+    from netdiag.analysis.rules import CONGESTION, ISP, UNCERTAIN, WEAK_SIGNAL
+    pr = ("09:a5:0b:be:8", "2.4")
+    res = [{"ssid": "home_2.4G", "was_connected": True, "postscore": 57, "radio": pr},
+           {"ssid": "home_5G", "postscore": 85, "radio": ("09:a5:0b:be:8", "5"), "line": {"same_as_current": True}},
+           {"ssid": "hotspot", "postscore": 72, "radio": ("1a:fb:03:13:ef:6", "5"), "line": {"same_as_current": False}},
+           {"ssid": "same_radio", "postscore": 99, "radio": pr}]
+    assert dual.choose_backup(res, pr, CONGESTION)["ssid"] == "home_5G"
+    assert dual.choose_backup(res, pr, WEAK_SIGNAL)["ssid"] == "home_5G"
+    assert dual.choose_backup(res, pr, ISP)["ssid"] == "hotspot"            # 회선 문제는 그대로 다른 회선 먼저
+    assert dual.choose_backup(res, pr, UNCERTAIN)["ssid"] == "hotspot"      # 그 밖(불확실·판정 없음)도 예전 순서
+    assert dual.choose_backup(res, pr)["ssid"] == "hotspot"
+    assert dual.choose_backup(res[:1] + res[3:], pr, CONGESTION) is None     # 같은 전파뿐이면 없음
+
+
+def test_standby_prefers_same_router_other_band():
+    """미리 붙여 둘 예비(원인 모름)는 같은 공유기의 다른 대역 먼저, 없으면 점수 순 (11-30 사용자 결정)."""
+    pr = ("09:a5:0b:be:8", "2.4")
+    home5 = {"ssid": "home_5G", "postscore": 80, "radio": ("09:a5:0b:be:8", "5"), "line": {"same_as_current": True}}
+    hot = {"ssid": "hotspot", "postscore": 90, "radio": ("1a:fb:03:13:ef:6", "5"), "line": {"same_as_current": False}}
+    cafe = {"ssid": "neighbor", "postscore": 70, "radio": ("3c:aa:00:00:00:1", "2.4"), "line": {"same_as_current": None}}
+    cur = {"ssid": "home_2.4G", "was_connected": True, "postscore": 60, "radio": pr}
+    assert dual.choose_backup([cur, home5, hot, cafe], pr, standby=True)["ssid"] == "home_5G"   # 점수가 낮아도 다른 대역 먼저
+    assert dual.choose_backup([cur, hot, cafe], pr, standby=True)["ssid"] == "hotspot"          # 없으면 점수 순
+    assert dual.choose_backup([cur, home5, hot], pr)["ssid"] == "hotspot"                       # 문제 때 찾기(판정 없음)는 예전 순서
+
+
 MAIN_CFG = {   # thresholds.json 의 해당 부분 (일반 기준값 + 나쁨 조건)
     "metrics": {"gw_rtt_p90": {"dir": "up", "mode": "ratio", "bad": {"ratio": 2.0, "abs": 10}, "very_bad": {"ratio": 3.0, "abs": 30}},
                 "gw_loss_pct": {"dir": "up", "mode": "diff", "bad": {"abs": 3}, "very_bad": {"abs": 10}},

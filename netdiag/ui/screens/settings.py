@@ -71,6 +71,9 @@ class SettingsScreen(QWidget):
         self.theme_combo.activated.connect(lambda i: self._set("ui/theme", self.theme_combo.itemData(i)))
         self.theme_row = _row("테마", "바로 적용됩니다.", self.theme_combo)
         col.addWidget(self.theme_row)
+        self.wheel = ToggleSwitch(prefs.get("ui/wheel_nav"))
+        self.wheel.toggled.connect(lambda on: self._set("ui/wheel_nav", on))
+        col.addWidget(_row("휠로 화면 넘기기", "화면 맨 아래에서 휠을 더 굴리면 다음 화면으로 넘어갑니다. 끄면 왼쪽 메뉴로만 이동합니다.", self.wheel))
 
         # ---------------- 실행
         self._section("실행")

@@ -14,7 +14,7 @@
 import statistics
 
 from netdiag.analysis import status as mstatus
-from netdiag.analysis.rules import CONGESTION, DISCONNECTED, ISP, NORMAL, OWN_TRAFFIC
+from netdiag.analysis.rules import CONGESTION, DISCONNECTED, ISP, NORMAL, OWN_TRAFFIC, WEAK_SIGNAL
 from netdiag.experimental import cause
 
 PRIMARY, BACKUP = "primary", "backup"
@@ -268,14 +268,31 @@ class Ready(Controller):
             self.searched_at = now
 
 
-def choose_backup(results, primary_radio):
+SCORE_FIRST = (CONGESTION, WEAK_SIGNAL)   # 다른 회선 먼저 대신 점수 순
+
+
+def choose_backup(results, primary_radio, verdict=None, standby=False):
     """외장으로 잰 후보 중 예비 고르기 (순수 함수): 인터넷 되는 것 중 지금과 같은 전파(같은 공유기·대역)는 빼고,
-    다른 회선 → 다른 공유기 → 회선 모름 순, 그 안에서 점수 높은 순. 없으면 None."""
+    다른 회선 → 다른 공유기 → 회선 모름 순, 그 안에서 점수 높은 순. 없으면 None.
+
+    verdict 가 Wi-Fi 혼잡·간섭·신호 약함이면 회선·공유기 순서 없이 **점수 순** (2026-11-30 사용자 결정): 이 둘은 같은 공유기의
+    다른 대역만으로도 풀리는데, 다른 회선 먼저면 느린 휴대폰 핫스팟으로 감. 11-29 집 혼잡 비교 기록 재생: 같은 공유기 5G 87점 대신
+    핫스팟 72점을 골랐음 (점수 순이면 85.5점, 갈아타기 방식과 같음). 회선 문제는 다른 회선이어야 하니 그대로.
+
+    standby: 원인을 모르고 미리 붙여 둘 예비 (--standby, 화면의 '예비 연결'의 처음·새로 고르기). **같은 공유기의 다른 대역 먼저**,
+    없으면 점수 순 (2026-11-30 사용자 결정, 예전: 다른 회선 먼저). 더 흔할 신호·혼잡을 더 잘 고치고(11-29 혼잡: 5G 87 vs 핫스팟 72점),
+    붙여 두는 동안 휴대폰 배터리·데이터가 안 듦. 회선 문제가 확정되면 이 예비는 효과가 없어서(backup_fits) Ready 가 원인에 맞는
+    후보(다른 회선)를 다시 찾는다 (SEARCH)."""
     pr, pb = (primary_radio or (None, None))
     cand = [r for r in results if r.get("postscore") is not None and not r.get("invalid") and not r.get("was_connected")
             and r.get("radio") and tuple(r["radio"]) != (pr, pb)]
     if not cand:
         return None
+
+    if verdict in SCORE_FIRST:
+        return max(cand, key=lambda r: r["postscore"])
+    if standby and verdict is None:
+        return min(cand, key=lambda r: (0 if pr is not None and r["radio"][0] == pr else 1, -r["postscore"]))
 
     def rank(r):
         same_line = (r.get("line") or {}).get("same_as_current")

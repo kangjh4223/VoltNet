@@ -212,3 +212,20 @@ def test_wheel_over_combo_scrolls_page_not_selection():
     assert vb.value() > 0                                          # 화면이 내려감
     win._closing = True
     win.close()
+
+
+def test_wheel_nav_setting_off_blocks_drag_and_settings_row_toggles():
+    """설정 '휠로 화면 넘기기' 를 끄면 끝에서 굴려도 다음 칸으로 안 끌림 (12-01 사용자)."""
+    app, eng, win = _window()
+    assert win.prefs.get("ui/wheel_nav") is True and win.settings_scr.wheel.isChecked()
+    win.settings_scr.wheel.setChecked(False)          # 설정 화면 스위치 → prefs
+    assert win.prefs.get("ui/wheel_nav") is False
+    for _ in range(4):
+        _wheel(app, win, -NOTCH)
+    assert win._peek is None and win.stack.currentWidget() is win.idle
+    win.prefs.set("ui/wheel_nav", True)
+    _wheel(app, win, -NOTCH)
+    assert win._peek is not None
+    assert _pump(app, 2, lambda: win._peek is None)
+    win._closing = True
+    win.close()

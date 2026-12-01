@@ -3,6 +3,7 @@
 
 DEFAULTS = {
     "ui/theme": "light",            # 밝게 / 어둡게 (theme.py 가 시작할 때 읽음, 11-25 부터 바꾸면 바로 적용: retheme.py)
+    "ui/wheel_nav": True,           # 화면 끝에서 휠을 더 굴리면 다음 칸으로 넘어감 (끄면 바·방향키로만 이동, 12-01)
     "run/background": True,         # 창을 닫아도 알림 영역에서 측정 계속 (끄면 닫기 = 측정 끝)
     "run/notify": True,             # 창을 안 보고 있을 때 Windows 알림 (판정 변화·자동 전환 결과, 11-23)
     "switch/auto_search": False,    # 문제 발견 시 자동 탐색: 진단이 문제를 확정하면 바로 빠른 측정 (11-23, 원클릭 버튼 대신)
