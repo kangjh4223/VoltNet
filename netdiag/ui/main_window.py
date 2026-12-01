@@ -181,7 +181,7 @@ class MainWindow(QMainWindow):
         super().__init__()
         self.ctl = controller
         self.engine = controller.engine
-        self.setWindowTitle("기준 비교 네트워크 진단")
+        self.setWindowTitle("VoltNet")
         # Windows: 제목 표시줄을 없애고 머리글이 그 자리 (창 버튼·끌기는 직접, 나머지 창 기능은 winframe 이 되살림)
         self.custom_frame = QGuiApplication.platformName() == "windows"
         if self.custom_frame:

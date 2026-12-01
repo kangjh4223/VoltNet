@@ -5,6 +5,7 @@
 2. 앱 스타일시트를 새로 만들고, 위젯마다 박혀 있는 스타일시트·서식 글·풍선 도움말 속 색 값을
    '예전 값 -> 같은 이름의 새 값' 으로 바꿔 씀 (theme.recolor)
 3. 그림으로 만든 아이콘·pyqtgraph 처럼 스타일시트를 안 따르는 것은 위젯의 retheme(old, new) 이 맡음
+4. 앱 아이콘(창·작업 표시줄·알림 영역)은 테마별 그림으로 바꿔 끼움
 """
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QApplication, QLabel
@@ -56,4 +57,12 @@ def apply(mode, app=None):
         if callable(hook):
             hook(old, new)
         w.update()
+    # 앱 아이콘도 테마마다 다른 그림 (12-01): 창·작업 표시줄 + 알림 영역
+    from netdiag.ui.widgets.common import app_icon
+    icon = app_icon()
+    app.setWindowIcon(icon)
+    for w in app.topLevelWidgets():
+        tray = getattr(w, "tray", None)
+        if tray is not None and hasattr(tray, "icon"):
+            tray.icon.setIcon(icon)
     return True

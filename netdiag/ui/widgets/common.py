@@ -1,4 +1,5 @@
 """공통 위젯: 카드, 상단 헤더, 배지, 버튼, 잠깐 뜨는 알림."""
+import os
 from PySide6.QtCore import QPointF, QPropertyAnimation, QRectF, QSize, Qt, QTimer
 from PySide6.QtGui import QColor, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import (QAbstractButton, QFrame, QGraphicsOpacityEffect, QHBoxLayout, QLabel, QPushButton,
@@ -177,57 +178,49 @@ def draw_wifi(p, cx, cy, width, color, pen_w):
     p.restore()
 
 
-# 앱 아이콘 그림 (11-22, 사용자가 준 두 번째 그림을 직접 그림으로 옮김. 첫 그림(11-21)의 점선은 없앰). 좌표는 한 변 1 기준.
-# 위: 평소 선에서 튀었다 돌아오는 파형 / 아래: 기준선 = '평소와 비교'
-ICON_PULSE = ((0.094, 0.497), (0.500, 0.497), (0.545, 0.377), (0.588, 0.518), (0.646, 0.255),
-              (0.697, 0.630), (0.750, 0.415), (0.797, 0.583), (0.837, 0.497), (0.906, 0.497))
-ICON_BASE_Y = 0.736
+# 앱 아이콘 (12-01, 팀이 준 그림: 주황 육각 너트 + Wi-Fi + 번개 = 볼트넷). 테마마다 다른 그림:
+# 밝게 = 밝은 타일 + 남색 번개, 어둡게 = 남색 타일 + 노란 번개. 원본 380px PNG (둥근 모서리 밖은 투명)
+ICON_FILES = {"light": "app_icon_light.png", "dark": "app_icon_dark.png"}
 
 
-def paint_app_icon(p, s):
-    """앱 아이콘: 남색 둥근 사각형 안에 흰 파형 + 기준선. 화면 왼쪽 위와 창·작업 표시줄 아이콘이 같은 그림.
-    작은 크기(24px 미만)는 선을 굵게 (16px 에서도 알아보게)."""
-    p.setRenderHint(QPainter.Antialiasing)
-    p.setBrush(QColor(theme.ACCENT))
-    p.setPen(Qt.NoPen)
-    p.drawRoundedRect(QRectF(0, 0, s, s), s * 0.14, s * 0.14)
-    white = QColor(theme.ON_ACCENT)
-    w = max(1.6, s * (0.06 if s < 24 else 0.034))
-    pen = QPen(white, w, Qt.SolidLine, Qt.FlatCap, Qt.MiterJoin)
-    pen.setMiterLimit(8)
-    p.setPen(pen)
-    p.setBrush(Qt.NoBrush)
-    path = QPainterPath(QPointF(ICON_PULSE[0][0] * s, ICON_PULSE[0][1] * s))
-    for x, y in ICON_PULSE[1:]:
-        path.lineTo(QPointF(x * s, y * s))
-    p.drawPath(path)
-    p.drawLine(QPointF(0.094 * s, ICON_BASE_Y * s), QPointF(0.906 * s, ICON_BASE_Y * s))
+def app_icon_pixmap(s, mode=None):
+    """지금 테마(또는 mode)의 앱 아이콘을 s×s 로 부드럽게 줄인 QPixmap."""
+    from PySide6.QtGui import QPixmap
+    pm = QPixmap(os.path.join(theme.ASSETS, ICON_FILES.get(mode or theme.MODE, ICON_FILES["light"])))
+    return pm.scaled(s, s, Qt.KeepAspectRatio, Qt.SmoothTransformation)
 
 
-def app_icon(sizes=(16, 24, 32, 48, 64, 128, 256)):
-    """창 제목 표시줄·작업 표시줄용 QIcon (크기별로 그려서 작은 크기도 선명하게)."""
-    from PySide6.QtGui import QIcon, QPixmap
+def app_icon(sizes=(16, 24, 32, 48, 64, 128, 256), mode=None):
+    """창 제목 표시줄·작업 표시줄·알림 영역용 QIcon (크기별로 줄여 넣어 작은 크기도 선명하게).
+    테마를 바꾸면 retheme.apply 가 다시 만들어 앱·알림 영역 아이콘을 바꿈."""
+    from PySide6.QtGui import QIcon
     icon = QIcon()
     for s in sizes:
-        pm = QPixmap(s, s)
-        pm.fill(Qt.transparent)
-        p = QPainter(pm)
-        paint_app_icon(p, s)
-        p.end()
-        icon.addPixmap(pm)
+        icon.addPixmap(app_icon_pixmap(s, mode))
     return icon
 
 
 class AppIcon(QWidget):
-    """화면 왼쪽 위 앱 아이콘 (남색 둥근 사각형 + 파형·기준선)."""
+    """화면 왼쪽 위 앱 아이콘 (지금 테마의 그림)."""
 
     def __init__(self, size=40):
         super().__init__()
         self.setFixedSize(size, size)
+        self._load()
+
+    def _load(self):
+        dpr = self.devicePixelRatioF() if self.window() else 1.0
+        self.pm = app_icon_pixmap(round(self.width() * max(1.0, dpr)))
+        self.pm.setDevicePixelRatio(max(1.0, dpr))
+
+    def retheme(self, old, new):
+        self._load()
+        self.update()
 
     def paintEvent(self, _):
         p = QPainter(self)
-        paint_app_icon(p, self.width())
+        p.setRenderHint(QPainter.SmoothPixmapTransform)
+        p.drawPixmap(0, 0, self.pm)
 
 
 class WifiIcon(QWidget):
@@ -496,7 +489,7 @@ class Header(QFrame):
         row.addWidget(AppIcon(40))
         col = QVBoxLayout()
         col.setSpacing(2)
-        t = label("기준 비교 네트워크 진단", "h3")
+        t = label("VoltNet", "h3")
         t.setStyleSheet("font-size: 16px; font-weight: 800;")
         col.addWidget(t)
         self.subtitle = label(subtitle, "muted")
