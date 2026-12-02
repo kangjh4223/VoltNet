@@ -28,7 +28,9 @@ sudo tailscale set --advertise-exit-node      # 처음 로그인이면: sudo tai
 python -m netdiag wifi-vpn                       # 상태, 쓸 수 있는 exit node
 python -m netdiag wifi-vpn --on sonserver --hold # 켜기 + 메인 진단 측정 대상은 Wi-Fi 로 직접 (Ctrl+C 로 끝)
 python -m netdiag wifi-vpn --off
-python -m netdiag wifi-vpn-roam --to <다른 Wi-Fi 프로필>   # 갈아탈 때 열린 연결이 살아남는지 (VPN 켜고/끄고 한 번씩)
+python -m netdiag wifi-vpn-roam --to <다른 Wi-Fi 프로필> --from-label "집 2.4G" --to-label "핫스팟"
+                                                 # 갈아탈 때 열린 연결이 살아남는지 (VPN 켜고/끄고 한 번씩)
+python -m netdiag wifi-vpn-report                # 기록 모아 reports/vpn-roam/ (보고서용 표, Wi-Fi 이름 대신 이름표)
 ```
 
 ## 서버 위치에 따른 차이

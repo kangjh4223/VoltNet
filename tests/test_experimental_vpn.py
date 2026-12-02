@@ -14,8 +14,17 @@ def test_parse_status_exit_node_and_options():
          "ExitNodeStatus": {"Online": True, "TailscaleIPs": ["100.126.0.2/32"]}}
     st = vpn.parse_status(d)
     assert st["running"] and st["self_ip"] == "100.87.0.1"
-    assert st["exit_node"] == {"name": "sonserver", "ip": "100.126.0.2", "online": True, "os": "linux"}
+    assert st["exit_node"] == {"name": "sonserver", "ip": "100.126.0.2", "online": True, "os": "linux",
+                               "path": None, "rx": None, "tx": None}
     assert [o["name"] for o in st["options"]] == ["sonserver", "nas"]   # 온라인 먼저, exit node 아닌 기기는 빠짐
+
+
+def test_peer_path_kinds():
+    assert vpn.peer_path({"CurAddr": "192.168.35.201:41641", "Relay": "tok"}) == "lan"
+    assert vpn.peer_path({"CurAddr": "175.1.2.3:41641", "Relay": "tok"}) == "direct"
+    assert vpn.peer_path({"CurAddr": "[2600:1700::1]:41641"}) == "direct"
+    assert vpn.peer_path({"CurAddr": "", "Relay": "tok"}) == "relay:tok"
+    assert vpn.peer_path({}) is None
 
 
 def test_parse_status_no_exit_node():
@@ -66,3 +75,75 @@ def test_summarize_roam_broken():
     sm = vpn.summarize_roam({"reads": reads, "error": (21.0, "ConnectionResetError: x"), "eof": None},
                             [], t_switch=9.75, t_end=40)
     assert not sm["survived"] and sm["error_after_sec"] == 11.2 and sm["bytes_after"] == 0
+
+
+# ---------------------------------------------------------------- wifi-vpn-report
+
+from netdiag.experimental import vpn_report as vr
+
+
+def _rec(vpn_on, survived, frm="HOME", to="PHONE", labels=None, rcvbuf=32768):
+    return {"kind": "vpn-roam", "time": "2026-12-02 15:00:00", "vpn_on": vpn_on, "exit_node": "srv" if vpn_on else None,
+            "from_ssid": frm, "to_ssid": to, "labels": labels or {}, "connect_ok": True, "connect_sec": 2.0,
+            "other_adapters": [{"name": "Wi-Fi 2", "connected": True}],
+            "tunnel": {"before": {"path": "lan"}, "after": {"path": "relay:tok"}} if vpn_on else None,
+            "download": {"rcvbuf": rcvbuf, "bytes_total": 100, "error": None if survived else [10.8, "ConnectionResetError: x"]},
+            "summary": {"survived": survived, "error": None if survived else "ConnectionResetError: x",
+                        "error_after_sec": None if survived else 0.8, "stream_gap_sec": 1.5, "ping_gap_sec": 0.4,
+                        "ping_lost_after": 2, "bytes_after": 6_000_000 if survived else 0},
+            "t": {"switch": 10.0, "connected": 12.0, "end": 42.0},
+            "routes": [(0.0, "Wi-Fi"), (10.4, "Wi-Fi 2")], "reads": [(1.0, 100)], "pings": [(1.1, 20), (10.5, None)]}
+
+
+def test_label_map_uses_labels_then_letters():
+    recs = [_rec(False, False), _rec(True, True, labels={"from": "집 2.4G", "to": "핫스팟"}), _rec(True, True, to="CAFE")]
+    assert vr.label_map(recs) == {"HOME": "집 2.4G", "PHONE": "핫스팟", "CAFE": "네트워크 A"}
+
+
+def test_report_rows_stats_and_md_hide_ssid():
+    recs = [_rec(False, False), _rec(True, True), _rec(True, True, rcvbuf=None)]
+    labels = vr.label_map(recs)
+    rows = [vr.run_row(str(i), r, labels) for i, r in enumerate(recs)]
+    assert rows[1]["tunnel_before"] == "lan" and rows[1]["tunnel_after"] == "relay:tok"
+    assert rows[2]["stream_gap_sec"] is None        # 버퍼 고정 전 기록은 멈춤 시간을 안 씀
+    st = vr.group_stats(rows)
+    assert st["끔"] == {"runs": 1, "survived": 0, "stream_gap_med": None, "ping_gap_med": 0.4, "connect_med": 2.0,
+                       "error_after_med": 0.8}
+    assert st["켬 · tailscale"]["survived"] == 2 and st["켬 · tailscale"]["stream_gap_med"] == 1.5
+    md = vr.render_md(rows, st)
+    assert "HOME" not in md and "PHONE" not in md and "네트워크 A → 네트워크 B" in md
+    assert "| 켬 · tailscale | 2 | 2/2 |" in md
+
+
+def test_group_stats_by_provider():
+    recs = [_rec(True, True), dict(_rec(True, False), vpn_provider="warp"), _rec(False, False)]
+    rows = [vr.run_row(str(i), r, vr.label_map(recs)) for i, r in enumerate(recs)]
+    st = vr.group_stats(rows)
+    assert list(st) == ["끔", "켬 · tailscale", "켬 · warp"]
+    assert st["켬 · warp"]["survived"] == 0
+
+
+def test_excluded_runs_shown_not_counted():
+    recs = [_rec(False, False), dict(_rec(False, True), exclude="VPN 상태 불명")]
+    rows = [vr.run_row(str(i), r, vr.label_map(recs)) for i, r in enumerate(recs)]
+    st = vr.group_stats(rows)
+    assert st["끔"]["runs"] == 1 and st["끔"]["survived"] == 0
+    assert "집계 제외: VPN 상태 불명" in vr.render_md(rows, st)
+
+
+def test_active_tunnel_any_vpn():
+    ads = [{"name": "Wi-Fi", "description": "Realtek 8852CE WiFi 6E", "wireless": True},
+           {"name": "wg0", "description": "WireGuard Tunnel", "wireless": False},
+           {"name": "CloudflareWARP", "description": "Cloudflare WARP Interface Tunnel", "wireless": False},
+           {"name": "이더넷", "description": "Realtek PCIe GbE", "wireless": False}]
+    assert vpn.active_tunnel({"interface": "wg0"}, ads) == {"adapter": "wg0", "kind": "wireguard"}
+    assert vpn.active_tunnel({"interface": "CloudflareWARP"}, ads)["kind"] == "warp"
+    assert vpn.active_tunnel({"interface": "Wi-Fi"}, ads) is None
+    assert vpn.active_tunnel({"interface": "이더넷"}, ads) is None
+    assert vpn.active_tunnel({}, ads) is None
+
+
+def test_timeline_rows_sorted_with_events():
+    ev = vr.timeline_rows(_rec(False, False))
+    kinds = [e[1] for e in ev]
+    assert kinds == ["route", "read", "ping", "switch", "route", "ping_lost", "error", "connected", "end"]

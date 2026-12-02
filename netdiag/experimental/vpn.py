@@ -53,9 +53,23 @@ def _peer_name(p):
     return dns or p.get("HostName") or ""
 
 
+def peer_path(p):
+    """서버까지 터널이 어떻게 가는지 (순수 함수): 'lan'(같은 네트워크 직접) / 'direct'(인터넷 너머 직접, NAT 뚫음) /
+    'relay:<지역>'(Tailscale 중계 서버 DERP, 직접이 안 될 때. 지연이 늘어남) / None(모름). 주소 자체는 남기지 않는다."""
+    cur = (p or {}).get("CurAddr") or ""
+    if cur:
+        host = cur.rsplit(":", 1)[0].strip("[]")
+        try:
+            return "lan" if ipaddress.ip_address(host).is_private else "direct"
+        except ValueError:
+            return "direct"
+    relay = (p or {}).get("Relay")
+    return f"relay:{relay}" if relay else None
+
+
 def parse_status(d):
     """`tailscale status --json` → 필요한 것만 (순수 함수).
-    {running, state, self_ip, exit_node: {name, ip, online} | None, options: [{name, ip, online, os}]}"""
+    {running, state, self_ip, exit_node: {name, ip, online, os, path, rx, tx} | None, options: [{name, ip, online, os}]}"""
     d = d or {}
     peers = list((d.get("Peer") or {}).values())
     opts, cur = [], None
@@ -65,7 +79,7 @@ def parse_status(d):
         if p.get("ExitNodeOption"):
             opts.append(item)
         if p.get("ExitNode"):
-            cur = item
+            cur = dict(item, path=peer_path(p), rx=p.get("RxBytes"), tx=p.get("TxBytes"))
     ens = d.get("ExitNodeStatus")
     if ens and cur is None:          # 피어 목록에 없을 때 (드묾): 주소만이라도
         ip = next(iter(ens.get("TailscaleIPs") or []), "").split("/")[0] or None
@@ -101,6 +115,15 @@ def clear_exit_node():
     return rc == 0, (err or out).strip()
 
 
+def rebind():
+    """터널 바깥 길(UDP)을 지금 기본 경로 어댑터로 다시 잡게 함 (`tailscale debug rebind`). 반환 성공 여부.
+    12-02 실측: Tailscale 은 우선순위(메트릭)를 낮춰 되돌려도 터널을 원래 어댑터로 옮기지 않았다 (외장으로 한 번 옮긴 뒤 계속 외장,
+    다운로드 3초에 내장 0MB / 외장 24MB). rebind 하자 바로 내장으로 (내장 10.7MB / 외장 0MB). 그래서 예비로 넘기거나 되돌릴 때마다 부른다.
+    'debug' 명령이라 Tailscale 버전이 바뀌면 동작이 달라질 수 있다."""
+    rc, _, _ = _ts(["debug", "rebind"])
+    return rc == 0
+
+
 def wait_exit_node(want_on, timeout=15.0):
     """exit node 상태가 원하는 대로 될 때까지 (켜기는 서버와 연결까지 몇 초). 반환: 마지막 status."""
     t0, st = time.time(), status()
@@ -111,6 +134,30 @@ def wait_exit_node(want_on, timeout=15.0):
         time.sleep(0.5)
         st = status()
     return st
+
+
+# ---------------------------------------------------------------- VPN 종류와 상관없이 알아보기
+
+# 어댑터 설명(Description)에 들어가는 말 → VPN 종류. 갈아타기 실험은 어떤 VPN 이든 기본 경로가 터널이면 'VPN 켬'으로 본다
+TUNNEL_KINDS = (("tailscale", "tailscale"), ("wireguard", "wireguard"), ("cloudflare", "warp"), ("warp", "warp"),
+                ("wan miniport", "windows-vpn"), ("tap-windows", "openvpn"), ("openvpn", "openvpn"),
+                ("ovpn", "openvpn"), ("zerotier", "zerotier"), ("netbird", "netbird"), ("wintun", "wireguard"))
+
+
+def tunnel_kind(description):
+    d = (description or "").lower()
+    return next((kind for key, kind in TUNNEL_KINDS if key in d), None)
+
+
+def active_tunnel(route, adapters):
+    """기본 경로 어댑터가 VPN 터널이면 {adapter, kind}, 아니면 None (순수 함수).
+    route: winapi.default_route() 결과, adapters: winapi.adapters() 결과."""
+    name = (route or {}).get("interface")
+    a = next((x for x in adapters or [] if x.get("name") == name), None)
+    if not a or a.get("wireless"):
+        return None
+    kind = tunnel_kind(a.get("description"))
+    return {"adapter": name, "kind": kind} if kind else None
 
 
 # ---------------------------------------------------------------- 측정 대상 우회 (메인 진단용)
