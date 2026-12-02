@@ -1565,7 +1565,9 @@ def add_parsers(sub):
     s.add_argument("--no-memo", action="store_true", help="본 네트워크를 네트워크 기억에 남기지 않음")
     s.set_defaults(func=cmd_wifi_scan)
 
-    from netdiag.experimental import vpn_cli, vpn_exp, vpn_report
+    from netdiag.experimental import vpn_cli, vpn_exp, vpn_exp_report, vpn_report
     vpn_cli.add_parsers(sub)
     vpn_report.add_parsers(sub)
     vpn_exp.add_parsers(sub)
+    # 보고서는 판(판정 기준 태그)마다 따로 세는 vpn_exp_report 로 (vpn_exp.py 는 태그 비교 대상이라 안 고침, 12-03)
+    sub.choices["wifi-vpn-exp-report"].set_defaults(func=vpn_exp_report.cmd_report)
