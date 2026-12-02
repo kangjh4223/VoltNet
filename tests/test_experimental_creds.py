@@ -128,7 +128,8 @@ def test_add_login_both_adapters_with_wpa2_fallback(monkeypatch, tmp_path):
     have = {"Wi-Fi": set(), "Wi-Fi 2": set()}
     sets, logins = [], []
 
-    def set_xml(alias, xml):
+    def set_xml(alias, xml, all_users=False):
+        assert all_users                         # 아이디·비밀번호 Wi-Fi 는 모든 사용자 프로필 (12-02)
         a = "WPA3ENT" if "<authentication>WPA3ENT<" in xml else "WPA2"
         sets.append((alias, a))
         if alias == "Wi-Fi 2" and a == "WPA3ENT":
@@ -138,6 +139,7 @@ def test_add_login_both_adapters_with_wpa2_fallback(monkeypatch, tmp_path):
     monkeypatch.setattr(pl, "set_profile_xml", set_xml)
     monkeypatch.setattr(pl, "set_login", lambda alias, name, x: (logins.append(alias), (True, ""))[1])
     monkeypatch.setattr(pl, "profile_names", lambda alias: sorted(have[alias]))
+    monkeypatch.setattr(pl, "profile_xml", lambda alias, name: "")
     monkeypatch.setattr(pl, "wifi_state", lambda alias: {"guid": "g-" + alias})
     monkeypatch.setattr(pl, "delete_profile", lambda alias, name: None)
     svc = WifiService.__new__(WifiService)
@@ -173,3 +175,46 @@ def test_login_siblings():
     assert creds.login_siblings(rows, ["Campus_2.4G"]) == [("Campus", "wpa3_ent"), ("Campus_5G", "wpa3_ent")]
     assert creds.login_siblings(rows, ["eduroam"]) == []
     assert creds.login_siblings(rows, ["Campus", "Campus_5G"]) == [("Campus_2.4G", "wpa3_ent")]
+
+
+def test_server_trust_carried_into_new_profile():
+    """사용자가 이미 받아들인 학교 루트 인증서를 새 프로필에 (12-02: 없으면 처음 연결 때 Windows 가 물어 뒤에서 연결하면 멈춤)."""
+    saved = ('<WLANProfile><MSM><security><authEncryption><useOneX>true</useOneX></authEncryption><OneX><EAPConfig>'
+             '<ServerValidation><DisableUserPromptForServerValidation>false</DisableUserPromptForServerValidation>'
+             '<ServerNames>radius.example.ac.kr</ServerNames><TrustedRootCA>a4 9e 01 </TrustedRootCA>'
+             '<TrustedRootCA>bb cc</TrustedRootCA></ServerValidation></EAPConfig></OneX></security></MSM></WLANProfile>')
+    t = creds.server_trust(saved)
+    assert t == {"roots": ["a4 9e 01", "bb cc"], "names": "radius.example.ac.kr"}
+    assert creds.server_trust(saved.replace("<useOneX>true", "<useOneX>false")) is None      # 비밀번호 Wi-Fi
+    assert creds.server_trust(saved.replace("<TrustedRootCA>a4 9e 01 </TrustedRootCA><TrustedRootCA>bb cc</TrustedRootCA>",
+                                            "")) is None                                     # 받아들인 인증서 없음
+    x = creds.peap_profile_xml("School", "rsna", t)
+    assert ("<ServerNames>radius.example.ac.kr</ServerNames><TrustedRootCA>a4 9e 01</TrustedRootCA>"
+            "<TrustedRootCA>bb cc</TrustedRootCA></ServerValidation>") in x
+    assert "<PerformServerValidation" in x and ">true</PerformServerValidation>" in x       # 확인은 그대로 켬
+    assert "<ServerNames></ServerNames></ServerValidation>" in creds.peap_profile_xml("School", "rsna")
+
+
+def test_add_login_uses_trust_from_sibling(monkeypatch, tmp_path):
+    """외장에 새로 만들 때 내장의 같은 이름(없으면 다른 대역) 프로필의 받아들인 인증서를 씀."""
+    from netdiag.experimental import probe_live as pl
+    from netdiag.experimental.service import WifiService
+    monkeypatch.setattr(added, "default_path", lambda: str(tmp_path / "added.json"))
+    sib = ('<WLANProfile><name>School_2.4G</name><SSIDConfig><SSID><name>School_2.4G</name></SSID></SSIDConfig>'
+           '<connectionMode>auto</connectionMode><MSM><security><authEncryption><authentication>WPA3ENT</authentication>'
+           '<encryption>AES</encryption><useOneX>true</useOneX></authEncryption><ServerValidation><ServerNames></ServerNames>'
+           '<TrustedRootCA>11 22</TrustedRootCA></ServerValidation><AcceptServerName>true</AcceptServerName>'
+           '</security></MSM></WLANProfile>')
+    have = {"Wi-Fi": {"School_2.4G": sib, "Home": "<useOneX>false</useOneX>"}, "Wi-Fi 2": {}}
+    made = []
+    monkeypatch.setattr(pl, "profile_names", lambda alias: sorted(have[alias]))
+    monkeypatch.setattr(pl, "profile_xml", lambda alias, name: have[alias][name])
+    monkeypatch.setattr(pl, "set_profile_xml", lambda alias, xml, all_users=False: (made.append((alias, xml)), (True, ""))[1])
+    monkeypatch.setattr(pl, "set_login", lambda *a: (True, ""))
+    monkeypatch.setattr(pl, "wifi_state", lambda alias: {"guid": "g-" + alias})
+    monkeypatch.setattr(WifiService, "adapters", lambda self: ("Wi-Fi", "Wi-Fi 2"))
+    WifiService.__new__(WifiService).add_login("School", "rsna", "id", "pw")
+    assert made and all("<TrustedRootCA>11 22</TrustedRootCA>" in x and "<AcceptServerName>true" in x
+                        and "<name>School</name>" in x and "School_2.4G" not in x
+                        and "<connectionMode>manual</connectionMode>" in x and "<authentication>WPA2</authentication>" in x
+                        for _a, x in made)

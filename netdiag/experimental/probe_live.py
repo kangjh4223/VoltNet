@@ -491,10 +491,11 @@ def _on_iface(alias, fn):
     raise RuntimeError("Wi-Fi 어댑터를 찾지 못했습니다")
 
 
-def set_profile_xml(alias, xml):
-    """프로필 XML 을 alias 에 등록 (파일 없이, 이 사용자에게만). 반환 (성공, 실패 이유)."""
+def set_profile_xml(alias, xml, all_users=False):
+    """프로필 XML 을 alias 에 등록 (파일 없이, 기본은 이 사용자에게만). 반환 (성공, 실패 이유).
+    all_users=True: 모든 사용자 프로필 (아이디·비밀번호 Wi-Fi, wlanapi.set_profile 참고)."""
     from netdiag.experimental import wlanapi
-    return _on_iface(alias, lambda w, g: wlanapi.set_profile(w, g, xml))
+    return _on_iface(alias, lambda w, g: wlanapi.set_profile(w, g, xml, all_users=all_users))
 
 
 def set_login(alias, name, user_xml):

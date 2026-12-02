@@ -288,9 +288,10 @@ class WifiService:
                 return {"ok": True, "ssid": ssid, "adapters": []}
             targets = [iface]
         user_xml = creds.eap_user_xml(username, password)
+        trust = self._trust_for(ssid, (iface, ext))
         made, errors = [], []
         for alias in targets:
-            ok, why, used = self._set_login(alias, ssid, auth, user_xml)
+            ok, why, used = self._set_login(alias, ssid, auth, user_xml, trust)
             if ok:
                 made.append((alias, used))
             else:
@@ -308,13 +309,36 @@ class WifiService:
             return set()
 
     @staticmethod
-    def _set_login(alias, ssid, auth, user_xml):
+    def _trust_for(ssid, adapters):
+        """같은 Wi-Fi 또는 같은 이름의 다른 대역의 저장된 아이디·비밀번호 프로필 중, 사용자가 이미 학교 서버 인증서를
+        받아들인 것(creds.server_trust)의 XML. 같은 이름을 먼저. 새 프로필을 이것을 본떠 만들면 Windows 가 다시 묻지 않는다.
+        없으면 None (그때는 새로 짜고, 처음 연결 때 Windows 가 물음)."""
+        from netdiag.experimental import creds
+        from netdiag.experimental import probe_live as pl
+        base = creds.band_base(ssid)
+        found = []
+        for alias in [a for a in adapters if a]:
+            for name in WifiService._profiles(alias):
+                if name != ssid and creds.band_base(name) != base:
+                    continue
+                try:
+                    x = pl.profile_xml(alias, name)
+                except Exception:
+                    x = None
+                if creds.server_trust(x):
+                    found.append((name != ssid, x))
+        found.sort(key=lambda x: x[0])
+        return found[0][1] if found else None
+
+    @staticmethod
+    def _set_login(alias, ssid, auth, user_xml, trust=None):
         """한 어댑터에 PEAP 프로필 + 아이디·비밀번호. 반환 (성공, 실패 이유, 쓴 인증 방식)."""
         from netdiag.experimental import added, creds
         from netdiag.experimental import probe_live as pl
         why = ""
         for a in creds.enterprise_auth_tries(auth):
-            ok, why = pl.set_profile_xml(alias, creds.peap_profile_xml(ssid, a))
+            xml = (creds.retarget_enterprise_xml(trust, ssid, a) if trust else None) or creds.peap_profile_xml(ssid, a)
+            ok, why = pl.set_profile_xml(alias, xml, all_users=True)
             if ok:
                 break
         else:
