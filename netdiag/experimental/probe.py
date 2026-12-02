@@ -67,7 +67,8 @@ def parse_profile_names(text):
     return names
 
 
-ENTERPRISE_NOTE = "로그인하는 Wi-Fi(Enterprise)라 로그인 정보가 측정 어댑터로 안 옮겨져요 (측정 어댑터로 한 번 직접 로그인하면 재요)"
+ENTERPRISE_NOTE = ("로그인하는 Wi-Fi(Enterprise)라 로그인 정보가 측정 어댑터로 안 옮겨져요 "
+                   "(Windows Wi-Fi 설정에서 측정 어댑터로 한 번 직접 로그인하면 재요)")
 UNSUPPORTED_NOTE = "측정 어댑터가 이 보안 방식({auth})을 지원하지 않아요"
 
 

@@ -49,7 +49,7 @@ def test_retarget_profile_xml():
 
 def test_short_fail():
     assert creds.short_fail("측정 어댑터가 이 보안 방식(WPA3-Personal)을 지원하지 않아요") == "외장 어댑터 미지원 (WPA3-Personal)"
-    assert creds.short_fail("저장된 정보: 로그인하는 Wi-Fi(Enterprise)라 ...") == "로그인 Wi-Fi · 외장으로 측정 불가"
+    assert creds.short_fail("저장된 정보: 로그인하는 Wi-Fi(Enterprise)라 ...") == "로그인 Wi-Fi · 외장으로 한 번 로그인 필요"
     assert creds.short_fail("시간 초과") == "연결 실패 (시간 초과)"
 
 
