@@ -702,13 +702,15 @@ class MainWindow(QMainWindow):
         self.toast.show_text(msg)
         self._auto_flow = True                   # 이 자동 탐색의 결과도 Windows 알림으로
         self.notify("더 나은 Wi-Fi 를 찾는 중", msg)
+        # 진단을 멈추면 판정을 못 읽으므로 넘긴다 (12-02). 회선 문제 + 내장만 + 기억상 모두 같은 회선이면 재지 않음 (끊김만 생김)
+        auto = dict(confirm=False, verdict=r.verdict, skip_if_same_line=True)
         if self.engine.wifi_external() is None and self.engine.state == _D:
             self._auto_resume = True
-            self.ctl.stop(then=lambda: self._wifi_measure(confirm=False))
+            self.ctl.stop(then=lambda: self._wifi_measure(**auto))
             return
-        self._wifi_measure(confirm=False)
+        self._wifi_measure(**auto)
 
-    def _wifi_measure(self, confirm=True):
+    def _wifi_measure(self, confirm=True, verdict=None, skip_if_same_line=False):
         from netdiag.engine import BASELINE as _B, DIAGNOSIS as _D
         if self.engine.state == _B:
             self.toast.show_text("기준점 측정 중에는 측정할 수 없습니다.", "warn")
@@ -722,7 +724,8 @@ class MainWindow(QMainWindow):
                              "측정하시겠습니까?", yes="측정"):
                 return
         self.scan.clear_measured()
-        if self.engine.request_wifi_measure(share_password=self.prefs.get("switch/share_band_password")):
+        if self.engine.request_wifi_measure(share_password=self.prefs.get("switch/share_band_password"),
+                                            verdict=verdict, skip_if_same_line=skip_if_same_line):
             self.scan.set_busy("measure")
 
     def _ask_password(self, ssids):
@@ -783,6 +786,14 @@ class MainWindow(QMainWindow):
         elif t == "wifi_measured":
             if d.get("error"):
                 self.scan.show_error(d["error"])
+            elif (d.get("data") or {}).get("skipped") == "same_line":
+                # 자동 탐색을 건너뜀: 후보를 빼지는 않았으니(11-21 결정) 사용자가 빠른 측정으로 직접 잴 수 있음
+                self._auto_flow = False
+                self.scan.clear_measured()
+                msg = ("주변 Wi-Fi 가 모두 지난번에 지금과 같은 회선이라 자동 탐색을 건너뛰었습니다. "
+                       "직접 재려면 탐색에서 빠른 측정을 누르세요.")
+                self.toast.show_text(msg)
+                self.notify("갈아탈 곳이 없을 가능성이 높습니다", msg)
             else:
                 self.scan.set_measured(d["data"])
                 if any(r.get("password_removed") for r in d["data"].get("results") or []):

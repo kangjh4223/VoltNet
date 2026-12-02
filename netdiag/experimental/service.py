@@ -83,7 +83,7 @@ def _args(iface, probe_iface=None, **kw):
     a = dict(iface=iface, probe_iface=probe_iface, no_metric_guard=False, profile=None, max=None, no_download=False,
              no_scan=False, no_group=False, open=False, auto_portal=True, switch_config=None,
              save="reports/experimental", verbose=False, no_memo=False, db=None, dry_run=False,
-             min_gain=None, min_gain_abs=None, no_seamless=False, cause="none")
+             min_gain=None, min_gain_abs=None, no_seamless=False, cause="none", force=False)
     a.update(kw)
     return types.SimpleNamespace(**a)
 
@@ -201,15 +201,18 @@ class WifiService:
         return out
 
     # ------------------------------------------------------------------ 측정
-    def measure(self, verdict=None, act=None, use_external=True, progress=None, share_password=False):
+    def measure(self, verdict=None, act=None, use_external=True, progress=None, share_password=False,
+                skip_if_same_line=False):
         """후보를 짧게 재서 점수 (cli wifi-probe 와 같음) + 갈아탈지 판단 (choose_switch, 원인 규칙 반영).
         act: 메인 기능 상태 {kind, live, ext_target} (Engine 이 넘김). 반환 {results, decision, mode, external}.
         share_password: 같은 공유기 다른 대역에 저장된 비밀번호로 시도 (설정, 11-23).
+        skip_if_same_line: 자동 탐색용 (12-02). 회선 문제 + 내장만 + 기억상 후보가 모두 같은 회선이면 재지 않고
+        {skipped: 'same_line', same: [SSID]} 로 돌아옴 (재면 후보마다 끊김만 생김. 빼지는 않으니 사용자가 빠른 측정으로 잴 수 있음).
         새로 만든 프로필(비밀번호 입력·다른 대역)은 붙으면 확인, 못 붙으면 지움 (_settle_added). 못 하면 RuntimeError(이유)."""
         from netdiag.experimental import cause
         from netdiag.experimental import probe_live as pl
-        from netdiag.experimental.cli import (_band, _cleanup, _measure_phase, _prepare, _restore, cause_targets,
-                                              mark_cause_exclusions)
+        from netdiag.experimental.cli import (_band, _cleanup, _measure_phase, _memo, _prepare, _restore, cause_targets,
+                                              current_line_id, mark_cause_exclusions, only_same_line)
         from netdiag.experimental.probe import choose_switch
         from netdiag.experimental.scan import load_switch_config, router_key
         cfg = load_switch_config(self.switch_config)
@@ -232,6 +235,13 @@ class WifiService:
             targets, dropped = cause_targets(targets, mode, cur_router, cur_band)
             for r, why in dropped:
                 print(f"  (뺌) {r['ssid']}: {why}")
+            if skip_if_same_line and mode == cause.OTHER_LINE and not args.probe_iface:
+                memo = _memo(args)
+                same = only_same_line(targets, memo, current_line_id(memo, alias))
+                if same:
+                    _cleanup(created)
+                    return {"results": [], "decision": None, "mode": mode, "external": None, "time": time.time(),
+                            "skipped": "same_line", "same": same}
             try:
                 results = _measure_phase(alias, targets, cfg, args, time.perf_counter(), created)
             finally:
@@ -597,9 +607,16 @@ class SimWifiService:
                 r.update(profile=r["ssid"], eligible=True, reason="")
         return rows
 
-    def measure(self, verdict=None, act=None, use_external=True, progress=None, share_password=False):
+    def measure(self, verdict=None, act=None, use_external=True, progress=None, share_password=False,
+                skip_if_same_line=False):
         if act and act.get("live") and act.get("kind") == "baseline":
             raise RuntimeError("메인 기능이 기준점을 측정하는 중이에요. 기준점 측정이 끝난 뒤에 실행해 주세요")
+        from netdiag.experimental import cause
+        # 시뮬레이션: same_line_only = [SSID] 를 넣어 두면 '기억상 모두 같은 회선' 으로 봄 (테스트용)
+        if skip_if_same_line and getattr(self, "same_line_only", None) and not (use_external and self.external) \
+                and verdict and cause.policy_for(verdict)[0] == cause.OTHER_LINE:
+            return {"results": [], "decision": None, "mode": cause.OTHER_LINE, "external": None, "time": time.time(),
+                    "skipped": "same_line", "same": list(self.same_line_only)}
         results = []
         plan = [r["ssid"] for r in self._rows_now() if r["eligible"]]
         if progress:

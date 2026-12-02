@@ -406,13 +406,19 @@ class Engine:
 
         return self._wifi_job("password", work, "wifi_password")
 
-    def request_wifi_measure(self, use_external=True, share_password=False):
+    def request_wifi_measure(self, use_external=True, share_password=False, verdict=None, skip_if_same_line=False):
+        """verdict: 진단을 멈춘 뒤 재는 자동 탐색이 넘기는 판정 (멈추면 current_verdict 를 못 씀. 12-02: 예전엔 이 판정이 사라져
+        회선 문제인데도 같은 공유기 후보까지 쟀음). skip_if_same_line: service.measure 참고 (자동 탐색만)."""
         if self.dual_running():                    # 외장 어댑터를 예비 자동 전환이 쓰는 중
             self._emit("wifi_measured", data=None, error="예비 연결이 켜져 있어 측정할 수 없습니다. 설정에서 끈 뒤 측정하세요.")
             return False
-        act, verdict = self.main_activity(), self.current_verdict if self.state == DIAGNOSIS else None
+        act = self.main_activity()
+        if verdict is None:
+            verdict = self.current_verdict if self.state == DIAGNOSIS else None
         return self._wifi_job("measure", lambda p: self.wifi.measure(verdict, act, use_external, p,
-                                                                     share_password=share_password), "wifi_measured")
+                                                                     share_password=share_password,
+                                                                     skip_if_same_line=skip_if_same_line),
+                              "wifi_measured")
 
     def request_wifi_switch(self, best):
         if self.dual_running():

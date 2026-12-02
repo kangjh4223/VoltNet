@@ -190,6 +190,48 @@ def test_auto_search_then_auto_switch():
     win._closing = True
     win.close()
 
+def test_auto_search_skips_when_all_same_line_internal_only():
+    """12-02: 회선 문제 + 내장만 + 기억상 후보가 모두 같은 회선이면 자동 탐색이 재지 않고 알림 (재면 끊김만 생김).
+    후보를 빼지는 않으므로(11-21 결정) 빠른 측정을 직접 누르면 잰다. 판정은 자동 탐색이 넘김."""
+    import types
+    from netdiag.analysis.rules import CONGESTION, ISP
+    svc = SimWifiService(delay=0.01, external=None)
+    svc.same_line_only = ["SIM_WiFi_5G"]
+    app, eng, win = _scan_window(svc)
+    notes = []
+    win.notify = lambda title, text, **k: notes.append(title) or True
+    win.prefs.set("switch/auto_search", True)
+    win._maybe_auto_search(types.SimpleNamespace(verdict=ISP))
+    assert _pump(app, 5, lambda: notes and eng.wifi_busy is None)
+    assert "갈아탈 곳이 없을 가능성이 높습니다" in notes and svc.current == "SIM_WiFi"
+    win._auto_last = 0                                               # 5분 기다림 없이 다시
+    notes.clear()
+    win._maybe_auto_search(types.SimpleNamespace(verdict=CONGESTION))  # 회선 문제가 아니면 그대로 잼
+    assert _pump(app, 5, lambda: "갈아탈 곳이 없을 가능성이 높습니다" not in notes and notes and eng.wifi_busy is None)
+    assert "갈아탈 곳이 없을 가능성이 높습니다" not in notes
+    win._closing = True
+    win.close()
+
+
+def test_request_measure_passes_verdict_after_stop():
+    """진단을 멈춘 뒤에도 자동 탐색이 넘긴 판정으로 잰다 (예전엔 멈추면 판정이 사라져 원인 규칙이 안 먹었음)."""
+    from netdiag.analysis.rules import ISP
+    seen = {}
+    svc = SimWifiService(delay=0.01, external=None)
+    real = svc.measure
+
+    def spy(verdict=None, *a, **k):
+        seen["verdict"], seen["skip"] = verdict, k.get("skip_if_same_line")
+        return real(verdict, *a, **k)
+    svc.measure = spy
+    app, eng, win = _scan_window(svc)
+    assert eng.request_wifi_measure(verdict=ISP, skip_if_same_line=True)
+    assert _pump(app, 5, lambda: eng.wifi_busy is None)
+    assert seen == {"verdict": ISP, "skip": True}
+    win._closing = True
+    win.close()
+
+
 def test_dual_toggle_runs_and_reports():
     """예비 자동 전환 (설정 스위치): 켜면 백그라운드에서 돌고, 전환·복귀를 알림 + 판정 기록, 도는 동안 탐색 측정은 막음, 끄면 멈춤."""
     svc = SimWifiService(delay=0.05, external="Wi-Fi 2")
