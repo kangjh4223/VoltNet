@@ -49,6 +49,21 @@ def _public_ip():
         return None
 
 
+def _server_close_enough(st, name, args):
+    """출구 서버까지 지연 검사 (12-02 사용자 결정, BYOS: 기준 넘으면 못 씀). 반환 통과 여부."""
+    from netdiag.experimental.scan import load_switch_config
+    ip = next((o["ip"] for o in st.get("options") or [] if o["name"] == name), None)
+    if ip is None and (st.get("exit_node") or {}).get("name") == name:
+        ip = st["exit_node"].get("ip")
+    if not ip:
+        print(f"출구 서버 {name} 의 주소를 모릅니다")
+        return False
+    lim = vpn.vpn_limits(load_switch_config(getattr(args, "switch_config", None)))
+    v = vpn.check_server_rtt(ip, lim["max_ms"], lim["pings"])
+    print(("출구 서버 확인: " if v["ok"] else "쓸 수 없는 출구 서버: ") + v["reason"])
+    return v["ok"]
+
+
 def cmd_wifi_vpn(args):
     st = vpn.status()
     if not (args.on or args.off):
@@ -64,10 +79,17 @@ def cmd_wifi_vpn(args):
         print("exit node 끔" if ok else f"끄지 못했습니다: {msg}")
         return 0 if ok else 1
 
-    name = args.on if args.on is not True else next((o["name"] for o in st["options"] if o["online"]), None)
-    if not name:
-        _print_status(st)
-        return 1
+    if args.on is not True:
+        name = args.on
+        if not _server_close_enough(st, name, args):
+            return 1
+    else:                                     # 이름이 없으면 기준을 넘지 않는 첫 번째 출구 서버
+        name = next((o["name"] for o in st["options"] if o["online"] and _server_close_enough(st, o["name"], args)),
+                    None)
+        if not name:
+            print("쓸 수 있는 출구 서버가 없습니다")
+            _print_status(st)
+            return 1
     wifi = _route_now()                       # 켜기 전 = 원래 Wi-Fi (우회 경로를 붙일 곳)
     ip0 = _public_ip()
     ok, msg = vpn.use_exit_node(name)
@@ -364,6 +386,9 @@ def cmd_wifi_vpn_watch(args):
     en = st.get("exit_node")
     if not (en and en.get("online") and en.get("ip")):
         print("VPN(exit node)이 켜져 있지 않습니다. 먼저 켜세요: python -m netdiag wifi-vpn --on <서버>")
+        return 1
+    if not _server_close_enough(st, en["name"], args):
+        print("VPN 감시를 시작하지 않습니다. 출구 서버를 끄려면: python -m netdiag wifi-vpn --off")
         return 1
     main_cfg = load_config(None)
     metrics = main_cfg["metrics"]
@@ -682,6 +707,7 @@ def add_parsers(sub):
     s.add_argument("--fake-after", type=float, default=60.0)
     s.add_argument("--fake-until", type=float, default=None, help="이 초 뒤부터는 다시 실제 판단")
     s.add_argument("--save", nargs="?", const="reports/experimental", default="reports/experimental")
+    s.add_argument("--switch-config", default=None, help="실험 설정 파일 (출구 서버 지연 기준 vpn.max_server_rtt_ms)")
     s.set_defaults(func=cmd_wifi_vpn_watch)
 
     s = sub.add_parser("wifi-vpn-diagcheck",
@@ -708,6 +734,7 @@ def add_parsers(sub):
     s.add_argument("--off", action="store_true", help="exit node 끄기")
     s.add_argument("--hold", action="store_true",
                    help="켠 뒤 메인 진단 측정 대상만 원래 Wi-Fi 로 직접 보내고(관리자 1번) Ctrl+C 까지 유지")
+    s.add_argument("--switch-config", default=None, help="실험 설정 파일 (출구 서버 지연 기준 vpn.max_server_rtt_ms)")
     s.set_defaults(func=cmd_wifi_vpn)
 
     s = sub.add_parser("wifi-vpn-roam", help="(실험) 다운로드·ping 중에 Wi-Fi 를 갈아타서 열린 연결이 살아남는지 (VPN 켜고/끄고 비교)")

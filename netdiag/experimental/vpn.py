@@ -26,6 +26,50 @@ NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 TS_PATHS = (r"C:\Program Files\Tailscale\tailscale.exe", r"C:\Program Files (x86)\Tailscale\tailscale.exe")
 
 
+# ---------------------------------------------------------------- 출구 서버까지 지연 검사 (12-02 사용자 결정, BYOS)
+
+MAX_SERVER_RTT_MS = 30          # config/wifi_switch.json 'vpn.max_server_rtt_ms' 가 없을 때
+
+
+def vpn_limits(switch_cfg=None):
+    v = (switch_cfg or {}).get("vpn") or {}
+    return {"max_ms": float(v.get("max_server_rtt_ms", MAX_SERVER_RTT_MS)), "pings": int(v.get("check_pings", 10))}
+
+
+def server_rtt_verdict(rtts, max_ms=MAX_SERVER_RTT_MS):
+    """출구 서버까지 ping 결과 [ms | None] → {ok, median, loss_pct, reason} (순수 함수).
+    VPN 을 켜면 모든 통신이 서버를 거치므로 서버까지 지연이 모든 연결에 더해진다. 중앙값이 max_ms 를 넘으면 안 씀.
+    절반 넘게 응답이 없어도 안 씀 (서버가 꺼졌거나 길이 나쁨)."""
+    import statistics
+    rtts = list(rtts or [])
+    ok_r = [r for r in rtts if r is not None]
+    loss = 100.0 * (len(rtts) - len(ok_r)) / len(rtts) if rtts else None
+    if not ok_r:
+        return {"ok": False, "median": None, "loss_pct": loss, "reason": "출구 서버가 응답하지 않습니다"}
+    med = statistics.median(ok_r)
+    if loss is not None and loss > 50:
+        return {"ok": False, "median": med, "loss_pct": loss,
+                "reason": f"출구 서버 응답이 {loss:.0f}% 손실됩니다"}
+    if med > max_ms:
+        return {"ok": False, "median": med, "loss_pct": loss,
+                "reason": f"출구 서버까지 {med:.0f}ms 로 기준 {max_ms:.0f}ms 보다 멉니다. VPN 을 켜면 모든 연결이 이만큼 "
+                          "느려지므로 쓸 수 없습니다. 집 서버나 국내 서버를 쓰세요"}
+    return {"ok": True, "median": med, "loss_pct": loss, "reason": f"출구 서버까지 {med:.0f}ms (기준 {max_ms:.0f}ms 이하)"}
+
+
+def check_server_rtt(ip, max_ms=MAX_SERVER_RTT_MS, pings=10):
+    """출구 서버 터널 주소에 ping (exit node 를 켜지 않아도 터널로 감) → server_rtt_verdict."""
+    from netdiag.experimental.probe_live import Icmp
+    icmp, rtts = Icmp(), []
+    try:
+        for _ in range(pings):
+            rtts.append(icmp.ping("0.0.0.0", ip))
+            time.sleep(0.2)
+    finally:
+        icmp.close()
+    return server_rtt_verdict(rtts, max_ms)
+
+
 # ---------------------------------------------------------------- Tailscale 제어
 
 def tailscale_exe():

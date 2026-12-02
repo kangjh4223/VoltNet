@@ -147,3 +147,19 @@ def test_timeline_rows_sorted_with_events():
     ev = vr.timeline_rows(_rec(False, False))
     kinds = [e[1] for e in ev]
     assert kinds == ["route", "read", "ping", "switch", "route", "ping_lost", "error", "connected", "end"]
+
+
+def test_server_rtt_verdict_limit():
+    from netdiag.experimental import vpn
+    assert vpn.server_rtt_verdict([6, 7, 6, None, 8], 30)["ok"] is True              # 집 서버
+    v = vpn.server_rtt_verdict([73, 70, 75, 181, 72], 30)                            # 오라클 오사카
+    assert v["ok"] is False and v["median"] == 73 and "30ms" in v["reason"]
+    assert vpn.server_rtt_verdict([None, None, None], 30)["ok"] is False
+    assert vpn.server_rtt_verdict([5, None, None, None], 30)["ok"] is False           # 75% 손실
+    assert vpn.server_rtt_verdict([30, 30, 30], 30)["ok"] is True                      # 기준 이하는 됨
+
+
+def test_vpn_limits_from_config():
+    from netdiag.experimental import vpn
+    assert vpn.vpn_limits(None) == {"max_ms": 30.0, "pings": 10}
+    assert vpn.vpn_limits({"vpn": {"max_server_rtt_ms": 20, "check_pings": 5}}) == {"max_ms": 20.0, "pings": 5}
