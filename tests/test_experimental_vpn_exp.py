@@ -133,3 +133,13 @@ def test_exit_node_restored_when_run_ends_early(monkeypatch):
 
 def test_restore_noop_when_unchanged():
     assert ve.restore_exit_node("sonserver", "sonserver") is None
+
+
+def test_parse_ping_korean_locale():
+    """한국어 로캘 리눅스 ping 출력도 읽는다 (12-02 집 서버: 모든 응답을 손실로 읽어 재현 확인이 '손실 100%'로 될 뻔)."""
+    text = ("PING 1.1.1.1 (1.1.1.1) 자료의 56(84) 바이트.\n"
+            "64 바이트 (1.1.1.1에서): icmp_seq=1 ttl=55 시간=95.0 ms\n"
+            "64 바이트 (1.1.1.1에서): icmp_seq=2 ttl=55 시간=97.6 ms\n\n"
+            "--- 1.1.1.1 ping 통계 ---\n"
+            "3 패킷이 전송됨, 2 수신됨, 33% packet loss, time 100ms\n")
+    assert ve.parse_ping(text) == {"n": 3, "ok": 2, "loss_pct": 33.3, "median": 96.3}

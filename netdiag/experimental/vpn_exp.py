@@ -82,14 +82,15 @@ def clear_script(iface):
 
 # ---------------------------------------------------------------- 재현 확인 (순수 함수)
 
-_RTT = re.compile(r"time[=<]([\d.]+) ?ms")
+# 영어(time=) 와 한국어 로캘(시간=) 출력 모두 (12-02: 집 서버가 ko_KR 이라 모든 응답을 손실로 읽었음)
+_RTT = re.compile(r"(?:time|시간)[=<]([\d.]+) ?ms")
 
 
 def parse_ping(text, sent=None):
     """리눅스 ping 출력 → {n, ok, loss_pct, median} (순수 함수). sent 가 없으면 'N packets transmitted' 에서."""
     import statistics
     rtts = [float(x) for x in _RTT.findall(text or "")]
-    m = re.search(r"(\d+) packets transmitted", text or "")
+    m = re.search(r"(\d+) (?:packets transmitted|패킷이 전송됨)", text or "")
     n = int(m.group(1)) if m else (sent or len(rtts))
     if not n:
         return {"n": 0, "ok": 0, "loss_pct": None, "median": None}
