@@ -457,8 +457,18 @@ python -m netdiag wifi-dual --probe-iface "Wi-Fi 2" [--backup 프로필] [--minu
           외장으로 한 번 로그인하면 WPA2-Enterprise 로 붙는다 (6GHz 는 WPA3 만이라 외장은 5GHz 까지). 그 뒤 그 이름은 외장 자신의 프로필로
           측정됨 (`_measure_phase` 는 측정 어댑터에 같은 이름 프로필이 있으면 복사 안 함). 프로그램은 내장 프로필을 먼저 복사해서
           WPA3ENT 가 거절되면 '외장 어댑터 미지원 (WPA3-Enterprise)'로 끝났음 → `probe_live.copy_profile` 이 Enterprise 면 복사 전에
-          '외장으로 한 번 로그인' 이유를 돌려줌 (테스트 `test_copy_profile_enterprise_checked_before_add`). 이 프로그램의 아이디·비밀번호
-          입력은 아직 내장에만 프로필을 만듦 (외장용은 안 함). 실기: WPA2·WPA3-Enterprise 시험 프로필 + 시험 아이디·비밀번호를 Windows 가 받아들이는 것까지 확인
+          '외장으로 한 번 로그인' 이유를 돌려줌 (테스트 `test_copy_profile_enterprise_checked_before_add`).
+          **(12-02) 아이디·비밀번호 입력을 외장에도**: `WifiService.add_login` 이 내장·외장 중 그 이름 프로필이 없는 어댑터마다 만듦
+          (`added` 기록도 어댑터마다, 못 붙으면 만든 어댑터 모두에서 지움). WPA3-Enterprise 를 거절하는 어댑터에는 WPA2-Enterprise 로
+          다시 시도 (`creds.enterprise_auth_tries`). 탐색 목록은 내장에 저장돼 있어도 외장에 없으면 '아이디·비밀번호 입력…' 메뉴를 보여 줌
+          (`scan()["ext_profiles"]`, `scanview.table` 의 login). 내장에 이미 저장된 로그인 정보를 외장으로 자동으로 옮기는 것은 안 함:
+          Windows 가 로그인 정보를 프로필 밖(사용자별 암호화 저장소)에 두고 읽어 오는 공식 방법이 없어서, 평문을 꺼내거나 문서에 없는
+          저장소를 건드려야 함 → 한 번 입력하면 두 어댑터에 같이 넣는 것으로 대신함.
+          **같은 이름의 다른 대역에도** (12-02 사용자 요청): 입력 창에 '같은 이름의 다른 대역에도 넣기 (…)' 체크칸(기본 켬,
+          `creds.login_siblings`: 이름이 대역 표시만 다른 아이디·비밀번호 Wi-Fi, 학교 '…_2.4G' → '…'·'…_5G'). 켜면 그 이름들에도
+          내장·외장 모두 같은 아이디·비밀번호 (`Engine.request_wifi_passwords(extra=)` → `add_login(overwrite=False)`: 두 어댑터에 이미 있으면
+          안 건드림). 확인·삭제는 같음 (빠른 측정에서 못 붙으면 지움). 아이디·비밀번호는 입력하는 순간에만 알고 저장하지 않아서
+          '먼저 붙는지 확인한 뒤 다른 대역에' 는 못 하고, 한꺼번에 넣고 틀리면 지우는 방식. 이름이 다른 eduroam 은 계정 형식이 달라 뺌 실기: WPA2·WPA3-Enterprise 시험 프로필 + 시험 아이디·비밀번호를 Windows 가 받아들이는 것까지 확인
           (평문이 프로필에 없음), 실제 학교 로그인은 아직
         - 남은 것: 예비 연결의 도중 찾기에는 다른 대역 시도 안 씀, Enterprise 의 인증서 확인 흐름 실기
       - **드라이버 없는 어댑터 안내** (11-23, 사용자: 드라이버 없는 어댑터를 꽂았더니 아무 반응이 없었음): 실기 AR9271 칩 어댑터가

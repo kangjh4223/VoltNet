@@ -181,7 +181,8 @@ class WifiService:
         remember_scan(_args(iface), rows)
         self._last_rows = rows
         return {"iface": iface, "external": ext, "current": cur, "rows": rows, "time": time.time(),
-                "saved_psk": self._saved_psk(iface)}
+                "saved_psk": self._saved_psk(iface),
+                "ext_profiles": sorted(self._profiles(ext)) if ext else []}   # 외장에 저장된 이름 (로그인 입력 대상)
 
     def _saved_psk(self, iface):
         """비밀번호 하나로 붙는 저장된 Wi-Fi 프로필 이름 (다른 Wi-Fi 에 같은 비밀번호 쓰기 목록). 못 읽으면 []."""
@@ -265,26 +266,65 @@ class WifiService:
         added.add(ssid, ssid, pl.wifi_state(iface).get("guid"), "password")
         return {"ok": True, "ssid": ssid}
 
-    def add_login(self, ssid, auth, username, password):
+    def add_login(self, ssid, auth, username, password, overwrite=True):
         """아이디·비밀번호로 로그인하는 Wi-Fi(학교·회사, PEAP)를 Windows 프로필로 (이 사용자, 수동 연결). 아이디·비밀번호는
-        Windows 가 보관하고 여기서는 남기지 않는다. 확인·삭제는 비밀번호와 같음. 반환 {ok, ssid}. 못 하면 RuntimeError."""
-        from netdiag.experimental import added, creds
+        Windows 가 보관하고 여기서는 남기지 않는다. 확인·삭제는 비밀번호와 같음.
+        내장·외장 중 **그 Wi-Fi 프로필이 없는 어댑터마다** 만든다 (12-02: 예전엔 내장에만 → 외장으로 잴 수 없었음).
+        어댑터가 WPA3-Enterprise 를 지원하지 않으면 WPA2-Enterprise 로 다시 시도 (학교 AP 는 둘 다 받는 겸용,
+        외장 MediaTek USB 는 WPA3 기업용 미지원. 12-02 학교 실기).
+        overwrite=False (같은 이름의 다른 대역에 같이 넣을 때): 두 어댑터에 다 있으면 건드리지 않음 (adapters 빈 목록).
+        반환 {ok, ssid, adapters: [(어댑터, 쓴 인증 방식)]}. 하나도 못 만들면 RuntimeError."""
+        from netdiag.experimental import creds
         from netdiag.experimental import probe_live as pl
         if creds.password_kind(auth) != "enterprise":
             raise RuntimeError("아이디가 필요 없는 Wi-Fi 입니다. 비밀번호만 입력하세요.")
         why = creds.login_problem(username, password)
         if why:
             raise RuntimeError(why)
-        iface, _ext = self.adapters()
-        ok, why = pl.set_profile_xml(iface, creds.peap_profile_xml(ssid, auth))
+        iface, ext = self.adapters()
+        targets = [a for a in (iface, ext) if a and ssid not in self._profiles(a)]
+        if not targets:                              # 둘 다 이미 있음 -> 내장 것을 새 입력으로 바꿈 (예전과 같음)
+            if not overwrite:
+                return {"ok": True, "ssid": ssid, "adapters": []}
+            targets = [iface]
+        user_xml = creds.eap_user_xml(username, password)
+        made, errors = [], []
+        for alias in targets:
+            ok, why, used = self._set_login(alias, ssid, auth, user_xml)
+            if ok:
+                made.append((alias, used))
+            else:
+                errors.append(why)
+        if not made:
+            raise RuntimeError(errors[0] if errors else "Windows 가 이 정보를 저장하지 않았습니다")
+        return {"ok": True, "ssid": ssid, "adapters": made}
+
+    @staticmethod
+    def _profiles(alias):
+        from netdiag.experimental import probe_live as pl
+        try:
+            return set(pl.profile_names(alias))
+        except Exception:
+            return set()
+
+    @staticmethod
+    def _set_login(alias, ssid, auth, user_xml):
+        """한 어댑터에 PEAP 프로필 + 아이디·비밀번호. 반환 (성공, 실패 이유, 쓴 인증 방식)."""
+        from netdiag.experimental import added, creds
+        from netdiag.experimental import probe_live as pl
+        why = ""
+        for a in creds.enterprise_auth_tries(auth):
+            ok, why = pl.set_profile_xml(alias, creds.peap_profile_xml(ssid, a))
+            if ok:
+                break
+        else:
+            return False, f"Windows 가 이 정보를 저장하지 않았습니다 ({why})", None
+        ok, why = pl.set_login(alias, ssid, user_xml)
         if not ok:
-            raise RuntimeError(f"Windows 가 이 정보를 저장하지 않았습니다 ({why})")
-        ok, why = pl.set_login(iface, ssid, creds.eap_user_xml(username, password))
-        if not ok:
-            pl.delete_profile(iface, ssid)
-            raise RuntimeError(f"Windows 가 아이디·비밀번호를 저장하지 않았습니다 ({why})")
-        added.add(ssid, ssid, pl.wifi_state(iface).get("guid"), "login")
-        return {"ok": True, "ssid": ssid}
+            pl.delete_profile(alias, ssid)
+            return False, f"Windows 가 아이디·비밀번호를 저장하지 않았습니다 ({why})", None
+        added.add(ssid, ssid, pl.wifi_state(alias).get("guid"), "login")
+        return True, "", a
 
     def copy_password(self, ssid, auth, source):
         """저장된 Wi-Fi(source 프로필)와 같은 비밀번호로 ssid 프로필을 만든다 (암호화된 키를 그대로 옮김, 평문을 안 봄).
@@ -350,7 +390,8 @@ class WifiService:
             if rec.get("invalid") or rec.get("from_memo") or "지원하지 않" in note or "Enterprise" in note \
                     or "로그인하는" in note or "사라짐" in note:
                 continue
-            pl.delete_profile(iface, a["profile"])
+            for e in added.entries(rec["ssid"]):     # 이번에 만든 어댑터마다 (내장·외장에 같이 만든 아이디·비밀번호)
+                pl.delete_profile(pl.alias_of_guid(e.get("guid")) or iface, e["profile"])
             added.drop(rec["ssid"])
             src = a.get("source", "")
             rec["note"] = (f"'{src.split(':', 1)[1]}' 와 같은 비밀번호로는 연결되지 않았습니다" if src.startswith("sibling:")
@@ -487,7 +528,8 @@ class SimWifiService:
         time.sleep(self.delay)
         return {"iface": "Wi-Fi", "external": self.external, "current": {"ssid": self.current, "connected": True,
                 "band": "2.4GHz", "signal_pct": 90}, "rows": self._rows_now(), "time": time.time(),
-                "saved_psk": sorted(self.SIM_PASSWORDS)}
+                "saved_psk": sorted(self.SIM_PASSWORDS),
+                "ext_profiles": [r["ssid"] for r in self._rows_now() if r.get("profile")] if self.external else []}
 
     passwords = None                             # 시뮬레이션: 입력한 비밀번호가 맞는지 {ssid: 맞는 비밀번호}
 
@@ -504,14 +546,16 @@ class SimWifiService:
 
     logins = None                                # 시뮬레이션: 맞는 아이디·비밀번호 {ssid: (아이디, 비밀번호)}
 
-    def add_login(self, ssid, auth, username, password):
+    def add_login(self, ssid, auth, username, password, overwrite=True):
         from netdiag.experimental import creds
         time.sleep(self.delay)
+        if not overwrite and ssid in getattr(self, "entered", {}):
+            return {"ok": True, "ssid": ssid, "adapters": []}
         why = creds.login_problem(username, password)
         if why:
             raise RuntimeError(why)
         self.entered = dict(getattr(self, "entered", {}), **{ssid: (username, password)})
-        return {"ok": True, "ssid": ssid}
+        return {"ok": True, "ssid": ssid, "adapters": [("Wi-Fi", auth)]}
 
     SIM_PASSWORDS = {"SIM_WiFi": "sim-home-pw", "SIM_WiFi_5G": "sim-home-pw", "SIM_Hotspot": "sim-phone-pw"}
 

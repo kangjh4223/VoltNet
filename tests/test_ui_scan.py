@@ -638,3 +638,36 @@ def test_rail_highlight_moves_on_real_mouse_click():
     assert r.presence(base) == 1.0 and r.presence(home) == 0.0
     win._closing = True
     win.close()
+
+
+def test_login_fills_band_siblings():
+    """아이디·비밀번호를 한 번 넣으면 같은 이름의 다른 대역에도 (12-02). 이미 넣은 곳은 건드리지 않음."""
+    svc = SimWifiService(delay=0.01, external="Wi-Fi 2")
+    school = next(r for r in SimWifiService.ROWS if r["ssid"] == "School")
+    svc.ROWS = SimWifiService.ROWS + [dict(school, ssid="School_5G", best={"rssi_dbm": -58, "band": "5", "channel": 40})]
+    app, eng, win = _scan_window(svc)
+    win.rail.btns["scan"].click()
+    assert _pump(app, 5, lambda: win.scan.scan is not None and eng.wifi_busy is None)
+    asked = []
+    win._ask_login = lambda ssids, extra=(): (asked.append(list(extra)), ("2024123", "pw", True))[1]
+    win.scan.loginRequested.emit([("School", "wpa3_ent")])
+    assert _pump(app, 5, lambda: eng.wifi_busy is None and "School_5G" in getattr(svc, "entered", {}))
+    assert asked == [["School_5G"]] and svc.entered["School_5G"] == ("2024123", "pw")
+    svc.entered["School_5G"] = ("old", "kept")                       # 이미 있는 다른 대역은 그대로
+    win._ask_login = lambda ssids, extra=(): ("2024123", "pw2", True)
+    win.scan.loginRequested.emit([("School", "wpa3_ent")])
+    assert _pump(app, 5, lambda: eng.wifi_busy is None and svc.entered["School"] == ("2024123", "pw2"))
+    assert svc.entered["School_5G"] == ("old", "kept")
+    win._closing = True
+    win.close()
+
+
+def test_login_dialog_sibling_checkbox():
+    from netdiag.ui.app import make_app
+    from netdiag.ui.screens.scan import PasswordDialog
+    make_app()
+    d = PasswordDialog(["School"], login=True, extra=["School_5G"])
+    assert d.also is not None and d.include_extra() and "School_5G" in d.also.text()
+    d.also.setChecked(False)
+    assert not d.include_extra()
+    assert PasswordDialog(["School"], login=True).also is None

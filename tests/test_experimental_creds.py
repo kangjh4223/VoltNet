@@ -101,3 +101,75 @@ def test_login_xml():
     assert "<MsChapV2:Username>kim</MsChapV2:Username>" in u and "<MsChapV2:LogonDomain>DOM<" in u
     assert "<MsChapV2:Password>p&lt;w&gt;</MsChapV2:Password>" in u
     assert creds.login_problem("", "x") and creds.login_problem("id", "") and creds.login_problem("id", "x") is None
+
+
+def test_enterprise_auth_tries():
+    """WPA3 기업용이면 WPA2 기업용도 시도 (외장 MediaTek USB 는 WPA3 기업용 미지원, 학교 AP 는 겸용. 12-02)."""
+    assert creds.enterprise_auth_tries("wpa3_ent") == ["wpa3_ent", "rsna"]
+    assert creds.enterprise_auth_tries("rsna") == ["rsna"]
+    assert creds.enterprise_auth_tries("???") == ["rsna"]
+
+
+def test_added_per_adapter(tmp_path):
+    p = str(tmp_path / "a.json")
+    added.add("School", "School", "{AAA}", "login", p)
+    added.add("School", "School", "{BBB}", "login", p)             # 같은 SSID, 다른 어댑터 -> 둘 다
+    added.add("School", "School", "aaa", "login", p)               # 같은 어댑터 다시 -> 하나로
+    assert sorted(e["guid"] for e in added.entries("School", p)) == ["aaa", "bbb"]
+    added.drop("School", p)
+    assert added.entries("School", p) == []
+
+
+def test_add_login_both_adapters_with_wpa2_fallback(monkeypatch, tmp_path):
+    """내장·외장 중 프로필이 없는 쪽마다 만들고, WPA3 기업용을 거절하는 외장에는 WPA2 기업용으로."""
+    from netdiag.experimental import probe_live as pl
+    from netdiag.experimental.service import WifiService
+    monkeypatch.setattr(added, "default_path", lambda: str(tmp_path / "added.json"))
+    have = {"Wi-Fi": set(), "Wi-Fi 2": set()}
+    sets, logins = [], []
+
+    def set_xml(alias, xml):
+        a = "WPA3ENT" if "<authentication>WPA3ENT<" in xml else "WPA2"
+        sets.append((alias, a))
+        if alias == "Wi-Fi 2" and a == "WPA3ENT":
+            return False, "not supported"
+        have[alias].add("School")
+        return True, ""
+    monkeypatch.setattr(pl, "set_profile_xml", set_xml)
+    monkeypatch.setattr(pl, "set_login", lambda alias, name, x: (logins.append(alias), (True, ""))[1])
+    monkeypatch.setattr(pl, "profile_names", lambda alias: sorted(have[alias]))
+    monkeypatch.setattr(pl, "wifi_state", lambda alias: {"guid": "g-" + alias})
+    monkeypatch.setattr(pl, "delete_profile", lambda alias, name: None)
+    svc = WifiService.__new__(WifiService)
+    monkeypatch.setattr(WifiService, "adapters", lambda self: ("Wi-Fi", "Wi-Fi 2"))
+    out = svc.add_login("School", "wpa3_ent", "2024123", "pw")
+    assert out["adapters"] == [("Wi-Fi", "wpa3_ent"), ("Wi-Fi 2", "rsna")]
+    assert sets == [("Wi-Fi", "WPA3ENT"), ("Wi-Fi 2", "WPA3ENT"), ("Wi-Fi 2", "WPA2")] and logins == ["Wi-Fi", "Wi-Fi 2"]
+    assert len(added.entries("School")) == 2
+
+    have["Wi-Fi"] = {"School"}                                       # 내장에는 이미 있고 외장에만 없으면 외장만
+    have["Wi-Fi 2"] = set()
+    sets.clear()
+    out = svc.add_login("School", "wpa3_ent", "2024123", "pw")
+    assert out["adapters"] == [("Wi-Fi 2", "rsna")] and all(a == "Wi-Fi 2" for a, _ in sets)
+
+
+def test_login_row_when_external_lacks_profile():
+    """내장에 저장돼 있어도 외장에 없으면 아이디·비밀번호 입력 대상 (외장으로 재려면 필요, 12-02)."""
+    from netdiag.ui import scanview
+    rows = [{"ssid": "School", "auth": "wpa3_ent", "profile": "School", "connected": True, "eligible": True,
+             "best": {}}]
+    scan = {"rows": rows, "external": "Wi-Fi 2", "ext_profiles": []}
+    assert scanview.table(scan)[0]["login"]
+    assert not scanview.table(dict(scan, ext_profiles=["School"]))[0]["login"]
+    assert not scanview.table(dict(scan, external=None))[0]["login"]
+
+
+def test_login_siblings():
+    """같은 이름의 다른 대역 (학교 '…_2.4G' → '…', '…_5G'). 이름이 다른 eduroam·비밀번호 Wi-Fi 는 빼기."""
+    rows = [{"ssid": "Campus_2.4G", "auth": "wpa3_ent"}, {"ssid": "Campus", "auth": "wpa3_ent"},
+            {"ssid": "Campus_5G", "auth": "wpa3_ent"}, {"ssid": "eduroam", "auth": "rsna"},
+            {"ssid": "Campus_Guest", "auth": "rsna_psk"}, {"ssid": "Campus_5G", "auth": "wpa3_ent"}]
+    assert creds.login_siblings(rows, ["Campus_2.4G"]) == [("Campus", "wpa3_ent"), ("Campus_5G", "wpa3_ent")]
+    assert creds.login_siblings(rows, ["eduroam"]) == []
+    assert creds.login_siblings(rows, ["Campus", "Campus_5G"]) == [("Campus_2.4G", "wpa3_ent")]

@@ -10,7 +10,8 @@
    서버 인증서 확인은 켠 채 (끄면 가짜 Wi-Fi 가 아이디·비밀번호를 가로챌 수 있음) → 처음 연결 때 Windows 가 인증서를 물을 수 있다.
    학교 Wi-Fi 는 WPA3-Enterprise 이고 외장 어댑터(MediaTek USB)는 WPA3-Enterprise 를 지원하지 않지만, 학교 AP 가
    WPA2-Enterprise 도 받아 주는 겸용이라 Windows 설정에서 외장으로 한 번 로그인하면 WPA2 로 붙는다 (6GHz 는 WPA3 만이라
-   외장은 5GHz 까지. 2026-12-02 실기). 이 입력 기능은 아직 내장에만 프로필을 만든다.
+   외장은 5GHz 까지. 2026-12-02 실기). 이 입력 기능은 내장·외장 중 프로필이 없는 쪽마다 만들고, WPA3-Enterprise 를
+   지원하지 않는 어댑터에는 WPA2-Enterprise 로 만든다 (`enterprise_auth_tries`).
 """
 import re
 from xml.sax.saxutils import escape
@@ -59,6 +60,14 @@ def login_problem(username, password):
     if not password:
         return "비밀번호를 입력하세요."
     return None
+
+
+def enterprise_auth_tries(auth):
+    """아이디·비밀번호 Wi-Fi 프로필을 만들 때 시도할 인증 방식 순서. WPA3-Enterprise 면 어댑터가 지원하지 않을 때를 대비해
+    WPA2-Enterprise 도 (학교 AP 는 둘 다 받는 겸용, 외장 MediaTek USB 는 WPA3 기업용 미지원. 12-02)."""
+    if auth in ("wpa3_ent", "wpa3"):
+        return [auth, "rsna"]
+    return [auth if auth in ENT_AUTH else "rsna"]
 
 
 def peap_profile_xml(ssid, auth):
@@ -173,6 +182,23 @@ def siblings(rows):
             continue
         same.sort(key=lambda s: (router_key((s.get("best") or {}).get("bssid")) != rk, not s.get("connected")))
         out[r["ssid"]] = same[0]["profile"]
+    return out
+
+
+def login_siblings(rows, chosen):
+    """아이디·비밀번호 Wi-Fi 중 고른 것(chosen: SSID 들)과 이름이 대역 표시만 다른 것 ('Smart-CAU_2.4G' → 'Smart-CAU',
+    'Smart-CAU_5G'). 같은 학교·회사의 다른 대역이라 같은 아이디·비밀번호일 가능성이 높다 (12-02 사용자 요청).
+    이름이 아예 다른 것(eduroam 등)은 계정 형식이 달라 넣지 않는다. 반환 [(SSID, 인증 방식)] (스캔 순서)."""
+    names = {s for s in chosen if s}
+    bases = {band_base(s) for s in names}
+    out, seen = [], set()
+    for r in rows or []:
+        s = r.get("ssid")
+        if not s or s in names or s in seen or password_kind(r.get("auth")) != "enterprise":
+            continue
+        if band_base(s) in bases:
+            seen.add(s)
+            out.append((s, r.get("auth") or ""))
     return out
 
 

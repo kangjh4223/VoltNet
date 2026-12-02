@@ -737,16 +737,21 @@ class MainWindow(QMainWindow):
         if pw is not None and self.engine.request_wifi_passwords(items, password=pw):
             self.scan.set_busy("password")
 
-    def _ask_login(self, ssids):
-        """아이디·비밀번호 입력 창. 저장을 누르면 (아이디, 비밀번호), 취소면 None (테스트는 바꿔 끼움)."""
+    def _ask_login(self, ssids, extra=()):
+        """아이디·비밀번호 입력 창. 저장을 누르면 (아이디, 비밀번호[, 다른 대역에도 넣을지]), 취소면 None (테스트는 바꿔 끼움).
+        extra: 같은 이름의 다른 대역 SSID 들 (있으면 체크칸)."""
         from netdiag.ui.screens.scan import PasswordDialog
-        dlg = PasswordDialog(ssids, self, login=True)
-        return dlg.login() if dlg.exec() else None
+        dlg = PasswordDialog(ssids, self, login=True, extra=extra)
+        return (*dlg.login(), dlg.include_extra()) if dlg.exec() else None
 
     def _wifi_login(self, items):
         """고른 학교·회사 Wi-Fi 에 아이디·비밀번호 (11-23)."""
-        got = self._ask_login([s for s, _ in items])
-        if got and self.engine.request_wifi_passwords(items, password=got[1], username=got[0]):
+        from netdiag.experimental.creds import login_siblings
+        names = [s for s, _ in items]
+        extra = login_siblings(((self.scan.scan or {}).get("rows")) or [], names)
+        got = self._ask_login(names, [s for s, _ in extra]) if extra else self._ask_login(names)
+        also = extra if got and len(got) > 2 and got[2] else []
+        if got and self.engine.request_wifi_passwords(items, password=got[1], username=got[0], extra=also):
             self.scan.set_busy("password")
 
     def _wifi_copy_password(self, items, source):
