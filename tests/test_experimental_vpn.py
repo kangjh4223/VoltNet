@@ -163,3 +163,19 @@ def test_vpn_limits_from_config():
     from netdiag.experimental import vpn
     assert vpn.vpn_limits(None) == {"max_ms": 30.0, "pings": 10}
     assert vpn.vpn_limits({"vpn": {"max_server_rtt_ms": 20, "check_pings": 5}}) == {"max_ms": 20.0, "pings": 5}
+
+
+def test_report_splits_by_exit_node():
+    """출구 서버별 표: 칸이 없는 예전 Tailscale 기록은 집 서버, 새 기록은 그 출구 이름표 (12-02 오라클 서버 추가)."""
+    old = _rec(True, True)
+    old.pop("exit_node", None)
+    oracle = dict(_rec(True, True), exit_node="measurement-central")
+    recs = [_rec(False, False), old, oracle]
+    rows = [vr.run_row(str(i), r, vr.label_map(recs)) for i, r in enumerate(recs)]
+    assert rows[1]["exit_node"] == "sonserver" and rows[2]["exit_node"] == "measurement-central"
+    assert rows[0]["exit_node"] == ""
+    md = vr.render_md(rows, vr.group_stats(rows))
+    assert "### 출구 서버별" in md
+    assert "켬 · tailscale · 집 서버 (같은 집 회선) | 1 | 1/1" in md
+    assert "켬 · tailscale · 오라클 오사카 (다른 회선) | 1 | 1/1" in md
+    assert "| 켬 · tailscale | 2 | 2/2 |" in md                 # 기존 요약은 그대로

@@ -60,7 +60,9 @@ def run_row(run_id, r, labels):
         "run": run_id, "time": r.get("time"), "vpn": "켬" if r.get("vpn_on") else "끔",
         # 종류 칸 전 기록(12-02 첫 10회)은 Tailscale 만 썼음
         "provider": (r.get("vpn_provider") or "tailscale") if r.get("vpn_on") else "",
-        "exit_node": r.get("exit_node") or "",
+        # 출구 서버 칸 전 기록(12-02 오후)은 Tailscale 출구가 집 서버뿐이었음
+        "exit_node": r.get("exit_node") or ("sonserver" if r.get("vpn_on") and (r.get("vpn_provider") or "tailscale") == "tailscale"
+                                            else ""),
         "from": labels.get(r.get("from_ssid"), ""), "to": labels.get(r.get("to_ssid"), ""),
         "tunnel_before": ((tun.get("before") or {}).get("path") or ""),
         "tunnel_after": ((tun.get("after") or {}).get("path") or ""),
@@ -87,6 +89,21 @@ def group_key(r):
     return "끔" if r["vpn"] == "끔" else f"켬 · {r['provider']}"
 
 
+# 보고서에 쓸 출구 서버 이름표 (기기 이름 대신)
+EXIT_LABELS = {"sonserver": "집 서버 (같은 집 회선)", "measurement-central": "오라클 오사카 (다른 회선)"}
+
+
+def group_key_exit(r):
+    """출구 서버별 (Tailscale 처럼 출구를 고르는 VPN 만 출구 이름이 붙음)."""
+    if r["vpn"] == "끔" or not r["exit_node"]:
+        return group_key(r)
+    return f"{group_key(r)} · {EXIT_LABELS.get(r['exit_node'], r['exit_node'])}"
+
+
+def group_key_to_exit(r):
+    return f"{r['from']} → {r['to']} · {group_key_exit(r)}"
+
+
 def group_key_to(r):
     return f"{r['from']} → {r['to']} · {group_key(r)}"
 
@@ -96,7 +113,8 @@ def group_stats(rows, key=group_key):
     key=group_key_to 면 갈아탄 곳별로도 나눔."""
     out = {}
     ok_rows = [r for r in rows if r["connect_ok"] and not r["excluded"]]
-    keys = sorted({key(r) for r in ok_rows}, key=lambda k: (k.split(" · ")[0] if key is group_key_to else "", k))
+    keys = sorted({key(r) for r in ok_rows},
+                  key=lambda k: (k.split(" · ")[0] if key in (group_key_to, group_key_to_exit) else "", k))
     if key is group_key:
         keys = ["끔"] + [k for k in keys if k != "끔"]
     for v in keys:
@@ -138,6 +156,16 @@ def render_md(rows, stats, skipped=0):
     for v, s in stats.items():
         L.append(f"| {v} | {s['runs']} | {s['survived']}/{s['runs']} | {_v(s['stream_gap_med'], '초')} | "
                  f"{_v(s['ping_gap_med'], '초')} | {_v(s['error_after_med'], '초 뒤')} | {_v(s['connect_med'], '초')} |")
+    by_exit = group_stats(rows, key=group_key_to_exit)
+    if any(" · 켬 · " in k and k.count(" · ") >= 3 for k in by_exit):
+        L += ["", "### 출구 서버별 (갈아탄 곳별)", "",
+              "집 서버는 노트북과 같은 집 회선으로 나가고, 오라클 서버는 다른 회선(일본 오사카)으로 나간다.",
+              "다른 회선 서버는 집 회선이 막혔을 때도 피해 갈 수 있지만 터널이 더 멀다 (12-02: 노트북에서 약 70~110ms).", "",
+              "| 원래 → 갈아탄 곳 · VPN · 출구 | 실행 | 연결 살아남음 | 데이터 멈춤 중앙값 | ping 끊김 중앙값 | 끊긴 시점 중앙값 | 연결 시간 중앙값 |",
+              "|---|---|---|---|---|---|---|"]
+        for v, s in by_exit.items():
+            L.append(f"| {v} | {s['runs']} | {s['survived']}/{s['runs']} | {_v(s['stream_gap_med'], '초')} | "
+                     f"{_v(s['ping_gap_med'], '초')} | {_v(s['error_after_med'], '초 뒤')} | {_v(s['connect_med'], '초')} |")
     by_to = group_stats(rows, key=group_key_to)
     if by_to:
         L += ["", "### 갈아탄 곳별", "",
@@ -152,7 +180,7 @@ def render_md(rows, stats, skipped=0):
     for r in rows:
         tun = r["tunnel_before"] + (f" → {r['tunnel_after']}" if r["tunnel_after"] and r["tunnel_after"] != r["tunnel_before"] else "")
         err = f"{r['error_after_sec']}초 뒤 · {r['error'].split(':')[0]}" if r["error"] else "-"
-        L.append(f"| {r['run']} | {group_key(r)} | {r['from']} → {r['to']} | {_v(r['other_adapter_connected'])} | {tun or '-'} | "
+        L.append(f"| {r['run']} | {group_key_exit(r)} | {r['from']} → {r['to']} | {_v(r['other_adapter_connected'])} | {tun or '-'} | "
                  f"{_v(r['connect_sec'], '초') if r['connect_ok'] else '실패'} | {_v(r['survived'])} | {err} | "
                  f"{_v(r['stream_gap_sec'], '초') if r['survived'] else '-'} | {_v(r['ping_gap_sec'], '초')} · {_v(r['ping_lost_after'], '개')} | "
                  f"{(r['bytes_after'] or 0) / 1e6:.1f}MB | {_v(r['same_public_ip'])} | {r['dl_host'].split('.')[-2] if '.' in r['dl_host'] else r['dl_host']} | {r['code'] or '-'} | {('**집계 제외: ' + r['excluded'] + '** ') if r['excluded'] else ''}{r['note'] or ''} |")
