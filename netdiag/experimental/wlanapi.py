@@ -269,10 +269,13 @@ def reason_text(wlan, code):
         return str(code)
 
 
-def set_profile(wlan, guid, xml, overwrite=True):
-    """프로필 추가 (파일을 거치지 않아 비밀번호가 디스크에 안 남음). 반환 (성공, 실패 이유 문장)."""
+def set_profile(wlan, guid, xml, overwrite=True, all_users=False):
+    """프로필 추가 (파일을 거치지 않아 비밀번호가 디스크에 안 남음). 반환 (성공, 실패 이유 문장).
+    all_users: 모든 사용자 프로필로 (아이디·비밀번호 Wi-Fi 는 이래야 WlanSetProfileEapXmlUserData 로 넣은 계정을 Windows 가
+    '저장된 자격 증명'으로 씀. 이 사용자 전용 프로필이면 넣어도 안 쓰고 사용자 입력을 기다림 → 뒤에서 연결하면 멈춤. 12-02 학교 실기)."""
     reason = wintypes.DWORD()
-    rc = wlan.dll.WlanSetProfile(wlan.handle, ctypes.byref(guid), WLAN_PROFILE_USER, ctypes.c_wchar_p(xml), None,
+    rc = wlan.dll.WlanSetProfile(wlan.handle, ctypes.byref(guid), 0 if all_users else WLAN_PROFILE_USER,
+                                 ctypes.c_wchar_p(xml), None,
                                  bool(overwrite), None, ctypes.byref(reason))
     if rc == ERROR_SUCCESS:
         return True, ""

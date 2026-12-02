@@ -445,7 +445,7 @@ class PasswordDialog(QDialog):
     측정에서 연결해 봐야 안다. 비밀번호는 Engine → Windows 프로필로만 가고 이 프로그램에는 남지 않는다.
     login=True 면 아이디 칸도 (학교·회사 Wi-Fi). 결과 password() / login() = (아이디, 비밀번호)."""
 
-    def __init__(self, ssids, parent=None, login=False):
+    def __init__(self, ssids, parent=None, login=False, extra=()):
         super().__init__(parent)
         from netdiag.experimental.creds import login_problem, password_problem
         self.is_login = login
@@ -478,6 +478,11 @@ class PasswordDialog(QDialog):
         self.show_pw = QCheckBox("비밀번호 표시")
         self.show_pw.toggled.connect(lambda on: self.edit.setEchoMode(QLineEdit.Normal if on else QLineEdit.Password))
         lay.addWidget(self.show_pw)
+        self.also = None                             # 같은 이름의 다른 대역에도 (아이디·비밀번호, 12-02)
+        if login and extra:
+            self.also = QCheckBox(f"같은 이름의 다른 대역에도 넣기 ({', '.join(extra)})")
+            self.also.setChecked(True)
+            lay.addWidget(self.also)
         self.err = label("", wrap=True)
         self.err.setStyleSheet(f"color: {theme.ORANGE}; font-weight: 700;")
         self.err.hide()
@@ -505,3 +510,6 @@ class PasswordDialog(QDialog):
 
     def login(self):
         return self.user.text().strip(), self.edit.text()
+
+    def include_extra(self):
+        return bool(self.also and self.also.isChecked())

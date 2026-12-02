@@ -375,12 +375,13 @@ class Engine:
     def request_wifi_scan(self):
         return self._wifi_job("scan", lambda _p: self.wifi.scan(), "wifi_scan")
 
-    def request_wifi_passwords(self, items, password=None, source=None, username=None):
+    def request_wifi_passwords(self, items, password=None, source=None, username=None, extra=()):
         """고른 Wi-Fi 여러 개에 같은 비밀번호 (11-23). items: [(SSID, 인증 방식)]. password(입력한 것) 또는
         source(저장된 Wi-Fi 이름: 그 암호화된 비밀번호를 옮김) 중 하나. username 을 주면 아이디·비밀번호 Wi-Fi(학교·회사).
         결과는 wifi_password 이벤트
-        {data: {ssids: 저장한 것, failed: [(SSID, 이유)], source}} (비밀번호는 이벤트·DB 에 안 넣음)."""
-        items = list(items)
+        {data: {ssids: 저장한 것, failed: [(SSID, 이유)], source}} (비밀번호는 이벤트·DB 에 안 넣음).
+        extra: 아이디·비밀번호를 같이 넣을 같은 이름의 다른 대역 [(SSID, 인증 방식)] (12-02). 이미 저장된 곳은 건드리지 않음."""
+        items, extra = list(items), list(extra or ())
 
         def work(_p):
             done, failed = [], []
@@ -393,6 +394,12 @@ class Engine:
                     else:
                         self.wifi.add_password(ssid, auth, password)
                     done.append(ssid)
+                except Exception as e:
+                    failed.append((ssid, str(e) or repr(e)))
+            for ssid, auth in extra:
+                try:
+                    if (self.wifi.add_login(ssid, auth, username, password, overwrite=False) or {}).get("adapters"):
+                        done.append(ssid)
                 except Exception as e:
                     failed.append((ssid, str(e) or repr(e)))
             return {"ssids": done, "failed": failed, "source": source, "login": username is not None}
