@@ -111,3 +111,25 @@ def test_plans_are_valid():
             assert s["expected"] in ("normal", "line", "server_line", "wifi")
             if s.get("netem"):
                 ve.netem_script(s["netem"], "ens3", 41641, 10, "u")
+
+
+def test_exit_node_restored_when_run_ends_early(monkeypatch):
+    """서버에 못 닿아 일찍 끝나도 출구 서버를 실험 전 상태(끔)로 되돌린다 (12-02: 켠 채 끝나 인터넷이 막혔음)."""
+    from types import SimpleNamespace
+    from netdiag.experimental import vpn
+    state = {"node": None, "calls": []}
+    monkeypatch.setattr(vpn, "status", lambda: {"exit_node": {"name": state["node"]} if state["node"] else None})
+    monkeypatch.setattr(vpn, "clear_exit_node", lambda: (state.update(node=None), state["calls"].append("clear"))
+                        and (True, "") or (True, ""))
+
+    def fake_run(args):
+        state["node"] = "measurement-central"          # 켠 뒤
+        raise RuntimeError("서버 연결 시간 초과")
+    monkeypatch.setattr(ve, "_run_exp", fake_run)
+    with pytest.raises(RuntimeError):
+        ve.cmd_wifi_vpn_exp(SimpleNamespace())
+    assert state["calls"] == ["clear"] and state["node"] is None
+
+
+def test_restore_noop_when_unchanged():
+    assert ve.restore_exit_node("sonserver", "sonserver") is None

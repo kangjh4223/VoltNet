@@ -238,7 +238,27 @@ def _freeze_note(tag):
         return None, f"확인 못 함: {e}"
 
 
+def restore_exit_node(prev, now_name):
+    """출구 서버를 실험 전 상태로 (켠 채 끝나면 서버가 죽었을 때 노트북 인터넷이 막힘, 12-02 실제로 겪음)."""
+    if prev == now_name:
+        return None
+    ok, _ = vpn.use_exit_node(prev) if prev else vpn.clear_exit_node()
+    return ok
+
+
 def cmd_wifi_vpn_exp(args):
+    """실험 전 출구 서버 상태를 기억했다가, 어떤 이유로 끝나든(일찍 끝남·오류·Ctrl+C) 되돌린다."""
+    prev = (vpn.status().get("exit_node") or {}).get("name")
+    try:
+        return _run_exp(args)
+    finally:
+        now_name = (vpn.status().get("exit_node") or {}).get("name")
+        ok = restore_exit_node(prev, now_name)
+        if ok is not None:
+            print("출구 서버를 실험 전 상태로 되돌렸습니다 (" + (prev or "끔") + ")" + ("" if ok else " ← 실패! tailscale set --exit-node= 로 끄세요"))
+
+
+def _run_exp(args):
     from netdiag.config import load_config
     from netdiag.experimental import probe_live as pl
     from netdiag.experimental.vpn_cli import _git_rev, _fmt, _save_rec, _nic_bytes
@@ -250,9 +270,14 @@ def cmd_wifi_vpn_exp(args):
     print(f"실험: {plan.get('name')} · {plan.get('description', '')}")
     print(f"판정 기준 고정: {freeze_note}")
 
+    rm = Remote(server)                                 # 출구 서버를 켜기 전에 서버부터 확인 (켠 뒤 서버가 죽어 있으면 인터넷이 막힘)
+    iface, tport, err = server_info(rm)
+    if not iface or not tport:
+        print(f"서버 정보를 못 읽었습니다 ({server}): {err}. 출구 서버를 켜지 않고 끝냅니다")
+        return 1
+    rm.run(clear_script(iface))
     st = vpn.status()
     en = st.get("exit_node")
-    prev_node = en.get("name") if en else None          # 끝나면 이 상태로 되돌림
     if not (en and en.get("online") and en.get("ip")) or (node and en.get("name") != node):
         print(f"출구 서버 {node} 를 켭니다")
         ok, msg = vpn.use_exit_node(node)
@@ -261,12 +286,7 @@ def cmd_wifi_vpn_exp(args):
         if not (ok and en and en.get("online")):
             print(f"출구 서버를 켜지 못했습니다: {msg}")
             return 1
-    rm = Remote(server)
-    iface, tport, err = server_info(rm)
-    if not iface or not tport:
-        print(f"서버 정보를 못 읽었습니다 ({server}): {err}")
-        return 1
-    rm.run(clear_script(iface))
+
     print(f"서버 {en['name']} · 바깥 어댑터 {iface} · 터널 UDP {tport} · 연결 {en.get('path')}")
 
     main_cfg = load_config(None)
@@ -381,12 +401,6 @@ def cmd_wifi_vpn_exp(args):
         for x in p.values():
             if x:
                 x.stop()
-        if prev_node != en["name"]:
-            if prev_node:
-                vpn.use_exit_node(prev_node)
-            else:
-                vpn.clear_exit_node()
-            print("출구 서버를 실험 전 상태로 되돌렸습니다 (" + (prev_node or "끔") + ")")
     rec = {"kind": "vpn-watch-exp", "version": 1, "time": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(t0)),
            "code": _git_rev(), "freeze": {"tag": args.tag, "same": frozen, "note": freeze_note},
            "plan": plan.get("name"), "plan_file": args.plan, "note": args.note, "exit_node": en["name"],
