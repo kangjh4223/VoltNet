@@ -8,7 +8,9 @@
 
 3. 아이디·비밀번호 (학교·회사 Enterprise, 11-23): PEAP(MSCHAPv2) 프로필 + 사용자 정보(WlanSetProfileEapXmlUserData).
    서버 인증서 확인은 켠 채 (끄면 가짜 Wi-Fi 가 아이디·비밀번호를 가로챌 수 있음) → 처음 연결 때 Windows 가 인증서를 물을 수 있다.
-   학교 Wi-Fi 는 WPA3-Enterprise 라 외장 어댑터가 지원하지 않아 내장으로만 쓸 수 있다.
+   학교 Wi-Fi 는 WPA3-Enterprise 이고 외장 어댑터(MediaTek USB)는 WPA3-Enterprise 를 지원하지 않지만, 학교 AP 가
+   WPA2-Enterprise 도 받아 주는 겸용이라 Windows 설정에서 외장으로 한 번 로그인하면 WPA2 로 붙는다 (6GHz 는 WPA3 만이라
+   외장은 5GHz 까지. 2026-12-02 실기). 이 입력 기능은 아직 내장에만 프로필을 만든다.
 """
 import re
 from xml.sax.saxutils import escape
@@ -212,7 +214,7 @@ def short_fail(note):
     if "지원하지 않" in n:
         return f"외장 어댑터 미지원 ({m.group(1)})" if m else "외장 어댑터 미지원"
     if "Enterprise" in n or "로그인하는 Wi-Fi" in n:
-        return "로그인 Wi-Fi · 외장으로 측정 불가"
+        return "로그인 Wi-Fi · 외장으로 한 번 로그인 필요"
     if "비밀번호" in n:
         return n
     return "연결 실패" + (f" ({n})" if n and len(n) <= 30 else "")

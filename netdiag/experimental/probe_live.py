@@ -512,8 +512,10 @@ def profile_xml(alias, name):
 def copy_profile(src_alias, dst_alias, name):
     """src 인터페이스의 저장된 프로필을 dst 에 임시로 복사 (비밀번호는 암호화된 채로, 수동 연결).
     반환: (프로필 이름 또는 None, 못 쓰는 이유 또는 "").
-    어댑터가 보안 방식을 지원하지 않으면 그 이유, Enterprise(로그인하는 Wi-Fi)면 복사본은 지우고 그 이유
-    (로그인 정보가 안 옮겨져서 연결해도 시간 초과만 난다)."""
+    Enterprise(로그인하는 Wi-Fi)면 **복사하기 전에** 그 이유를 돌려준다 (로그인 정보가 안 옮겨져서 연결해도 시간 초과만 난다).
+    예전엔 먼저 복사해서, 외장이 WPA3-Enterprise 를 지원하지 않으면 '어댑터 미지원'으로 끝났다. 그런데 학교 AP 는 WPA2-Enterprise
+    도 받아 주는 겸용이라 외장으로 한 번 직접 로그인하면 붙는다 (2026-12-02 학교 실기). 그 밖에는 어댑터가 보안 방식을
+    지원하지 않으면 그 이유."""
     import glob
     import shutil
     import tempfile
@@ -526,6 +528,9 @@ def copy_profile(src_alias, dst_alias, name):
             return None, "프로필을 내보내지 못함"
         with open(files[0], encoding="utf-8-sig") as f:
             xml = manual_profile_xml(f.read())
+        why = profile_copy_problem(xml)
+        if why:
+            return None, why
         with open(files[0], "w", encoding="utf-8") as f:
             f.write(xml)
         out = run(["netsh", "wlan", "add", "profile", f"filename={files[0]}", f"interface={dst_alias}", "user=current"])
@@ -533,10 +538,6 @@ def copy_profile(src_alias, dst_alias, name):
         shutil.rmtree(d, ignore_errors=True)
     why = add_profile_problem(out, xml)
     if why:
-        return None, why
-    why = profile_copy_problem(xml)
-    if why:
-        delete_profile(dst_alias, name)
         return None, why
     return name, ""
 
