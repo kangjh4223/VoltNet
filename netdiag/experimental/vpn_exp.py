@@ -17,12 +17,13 @@
                     손실이면 손실률이 넣은 손실의 절반 이상인가
   server_tunnel   : 서버 → 노트북 터널 주소 ping (같은 조건). 이 길은 평소에도 크게 흔들려서(12-02: 65~181ms) 중앙값 비교
   home_line       : 집 안 다른 기기에서 1.1.1.1 ping (원격 접속이 되면). 안 되면 '확인 안 함'
+  laptop_traffic  : (2판) 노트북 트래픽(1초 값 p90)의 단계 중앙값이 bg_mbps.very_bad.value(10Mbps) 이상 = 정말 크게 받았나
   none            : 확인 안 함 (정상 단계)
 정답 평가 (메인 실험과 같은 원칙):
   - 같은 판단이 3번(5초 간격) 이어져야 '확정' (메인 진단의 히스테리시스, 감시의 confirm_polls 와 같음)
   - 단계 시작 뒤 75초는 평가에서 뺌 (윈도우 60초 + 확정 15초), 평소를 재는 처음 base_sec 동안과 그 뒤 15초도 뺌
   - 재현 실패 단계는 정확도에서 빼고 따로 셈
-  - 두 가지 정확도: ① 네 갈래(정상·Wi-Fi·지금 회선·서버 쪽) 그대로 ② '넘길지' 두 갈래 (Wi-Fi·지금 회선 = 넘김)
+  - 두 가지 정확도: ① 네 갈래(정상·Wi-Fi·지금 회선·서버 쪽, 2판은 + 내 사용량) 그대로 ② '넘길지' 두 갈래 (Wi-Fi·지금 회선 = 넘김)
 """
 import json
 import os
@@ -124,6 +125,17 @@ def repro_ok(kind, spec, normal, measured):
         return None, "넣은 것 없음"
     ok = any(oks) if (spec or {}).get("any") else all(oks)
     return ok, ", ".join(notes) + (" (둘 중 하나)" if (spec or {}).get("any") else "")
+
+
+def laptop_traffic_ok(values, min_mbps):
+    """노트북 다운로드 단계가 재현됐나 (순수 함수, 판정은 안 봄): 단계 안 판단 시점마다의 노트북 트래픽(1초 값 p90)의
+    중앙값이 min_mbps 이상인가. 반환 (True|False|None, 근거)."""
+    import statistics
+    v = [x for x in values or [] if x is not None]
+    if not v:
+        return None, "노트북 트래픽 기록 없음"
+    m = statistics.median(v)
+    return m >= min_mbps, f"노트북 트래픽 중앙값 {m:.1f}Mbps (기준 {min_mbps:g}Mbps 이상)"
 
 
 # ---------------------------------------------------------------- 평가 (순수 함수)
@@ -262,7 +274,7 @@ def cmd_wifi_vpn_exp(args):
 def _run_exp(args):
     from netdiag.config import load_config
     from netdiag.experimental import probe_live as pl
-    from netdiag.experimental.vpn_cli import _git_rev, _fmt, _save_rec, _nic_bytes
+    from netdiag.experimental.vpn_cli import _git_rev, _fmt, _save_rec, _nic_bytes, _Traffic
 
     plan = _load_plan(args.plan)
     server = args.server or plan.get("server")
@@ -317,10 +329,13 @@ def _run_exp(args):
         if x:
             x.start()
             time.sleep(0.25)
+    traffic = _Traffic([alias])
 
     def samples(key):
         return (p[key].samples.get("idle") if p.get(key) else None) or []
 
+    traffic.start()
+    print("내 기기 트래픽: " + (f"터널({traffic.tunnel}) 기준" if traffic.tunnel else "터널 어댑터를 못 찾아 실제 어댑터 기준"))
     t0 = time.time()
     rel = lambda t: round(t - t0, 1)  # noqa: E731
     base, base_done, polls, steps, paths = None, None, [], [], []
@@ -351,7 +366,8 @@ def _run_exp(args):
             end = start + s["sec"]
             while time.time() < end:
                 left = end - time.time()
-                if repro_thread is None and repro_kind != "none" and left <= REPRO_PINGS * REPRO_INTERVAL + 8:
+                if repro_thread is None and repro_kind not in ("none", "laptop_traffic") \
+                        and left <= REPRO_PINGS * REPRO_INTERVAL + 8:
                     target = {"server_tunnel": self_ip, "home_line": "1.1.1.1"}.get(repro_kind,
                                                                                     REPRO_TARGET.get(repro_kind))
                     host = Remote(args.home_host) if repro_kind == "home_line" else rm
@@ -376,12 +392,15 @@ def _run_exp(args):
                     print(f"평소: 공유기 p90 {_fmt(g0['p90'])} · 서버까지 p90 {_fmt(s0['p90'])} · "
                           f"인터넷 p90 {_fmt(e0['p90'])}ms (손실 {_fmt(s0['loss_pct'])}/{_fmt(e0['loss_pct'])}%)")
                     continue
-                kind, why = vw.judge(gw, srv, ext, base, metrics, cut, cfg["min_samples"])
+                own = vw.traffic_mbps(traffic.out, now - cfg["window_sec"], now)
+                kind, why = vw.judge(gw, srv, ext, base, metrics, cut, cfg["min_samples"], own, cfg["own_traffic_level"])
                 polls.append({"t": rel(now), "step": i, "kind": kind, "why": why, "gw": gw, "srv": srv, "ext": ext,
+                              "own_mbps": own, "phys_mbps": vw.traffic_mbps(traffic.out_phys, now - cfg["window_sec"], now),
                               "nic_bytes": _nic_bytes([alias])})
                 print(f"[{time.strftime('%H:%M:%S')}] 단계 {i + 1} {now - start:4.0f}초 · 공유기 {_fmt(gw['p90'])}·"
                       f"서버까지 {_fmt(srv['p90'])}·인터넷 {_fmt(ext['p90'])}ms (손실 공유기 {_fmt(gw['loss_pct'])}/서버까지 "
-                      f"{_fmt(srv['loss_pct'])}/인터넷 {_fmt(ext['loss_pct'])}%) → {vw.KIND_KO.get(kind, '판단 못 함')}: {why}")
+                      f"{_fmt(srv['loss_pct'])}/인터넷 {_fmt(ext['loss_pct'])}%) · 내 기기 {_fmt(own)}Mbps "
+                      f"→ {vw.KIND_KO.get(kind, '판단 못 함')}: {why}")
             if repro_thread:
                 repro_thread.join(REPRO_PINGS * REPRO_INTERVAL + 40)
             if spec:
@@ -390,6 +409,10 @@ def _run_exp(args):
             if repro_kind == "home_line":
                 ref = normal.get("home_line")
             ok, note = repro_ok(repro_kind, spec or s.get("repro_spec"), ref, repro_res.get("m"))
+            if repro_kind == "laptop_traffic":      # 노트북이 정말 크게 받았나 (판정 기준과 같은 경계 '매우 많음', 판정은 안 봄)
+                ok, note = laptop_traffic_ok(
+                    [q.get("own_mbps") for q in polls if q["step"] == i and q["t"] >= step["start"] + SETTLE_SEC],
+                    metrics["bg_mbps"]["very_bad"]["value"])
             step.update(end=rel(time.time()), repro={"kind": repro_kind, "ok": ok, "note": note,
                                                      "measured": repro_res.get("m")})
             paths.append({"step": i, "path": (vpn.status().get("exit_node") or {}).get("path")})
@@ -402,14 +425,17 @@ def _run_exp(args):
         for x in p.values():
             if x:
                 x.stop()
-    rec = {"kind": "vpn-watch-exp", "version": 1, "time": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(t0)),
+        traffic.stop()
+    rec = {"kind": "vpn-watch-exp", "version": 1, "rule_version": vw.RULE_VERSION,
+           "time": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(t0)),
            "code": _git_rev(), "freeze": {"tag": args.tag, "same": frozen, "note": freeze_note},
            "plan": plan.get("name"), "plan_file": args.plan, "note": args.note, "exit_node": en["name"],
            "server_location": plan.get("server_location"), "config": cfg,
-           "rules": {k: metrics[k] for k in ("gw_rtt_p90", "gw_loss_pct", "ext_rtt_p90", "ext_loss_pct")},
+           "rules": {k: metrics[k] for k in ("gw_rtt_p90", "gw_loss_pct", "ext_rtt_p90", "ext_loss_pct", "bg_mbps")},
            "server_normal": normal, "base": base, "base_done": base_done, "steps": steps, "paths": paths,
            "polls": polls, "aborted": stop_all,
-           "samples": {k: [(rel(t), r) for t, r in samples(k)] for k in p if p[k]}}
+           "samples": {k: [(rel(t), r) for t, r in samples(k)] for k in p if p[k]},
+           "traffic": traffic.record(rel)}
     _save_rec(args.save, "vpn-exp", rec)
     rows = evaluate(rec)
     tot = totals(rows)
@@ -502,7 +528,7 @@ def add_parsers(sub):
     s.add_argument("--exit-node", default=None, help="출구 서버 이름. 없으면 계획 파일의 값")
     s.add_argument("--iface", default="Wi-Fi")
     s.add_argument("--home-host", default=None, help="집 회선 재현 확인용 집 안 기기 원격 접속 (예: root@sonserver)")
-    s.add_argument("--tag", default="vpnwatch-v1", help="판정 기준을 고정한 태그 (다르면 경고하고 기록에 남김)")
+    s.add_argument("--tag", default="vpnwatch-v2", help="판정 기준을 고정한 태그 (다르면 경고하고 기록에 남김)")
     s.add_argument("--auto", action="store_true", help="수동 단계도 Enter 없이 진행")
     s.add_argument("--note", default=None)
     s.add_argument("--save", nargs="?", const="reports/vpn-watch-exp", default="reports/vpn-watch-exp")

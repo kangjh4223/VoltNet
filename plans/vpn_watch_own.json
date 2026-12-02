@@ -1,0 +1,22 @@
+{
+  "name": "vpn_watch_own",
+  "description": "VPN 감시 2판 정확도 (수동, 약 18분): 노트북 자신의 대용량 다운로드(넘기지 않아야 함)와 데스크톱 스팀으로 집 회선 포화(넘겨야 함)를 차례로. 2판 규칙이 내 다운로드는 넘기지 않으면서 다른 기기의 회선 포화는 그대로 잡는지.",
+  "exit_node": "measurement-central",
+  "server": "opc@100.67.0.75",
+  "server_location": "오라클 무료 VM, 일본 오사카",
+  "_note": "실험 전에 정함 (2026-12-03, vpnwatch-v2): 노트북 다운로드 단계의 정답은 [내 사용량 때문일 수 있음, 정상] (둘 다 넘기지 않음. 메인 진단 own_download 의 [내 트래픽 포화, 정상+busy] 와 같은 생각: 다운로드해도 아무것도 안 느려지면 정상이 맞음). 재현 확인 = 단계 안(시작 75초 뒤부터) 노트북 트래픽(터널 기준, 판정과 같은 값) 1초 값 p90 의 중앙값이 thresholds.json bg_mbps.very_bad.value(10Mbps) 이상 (= 정말 크게 받았나, 판정은 안 봄). 스팀 단계는 vpn_watch_steam 과 같은 정의 (--home-host 로 집 안 기기 1.1.1.1 ping 중앙값 +10ms 또는 손실 2%). 결과를 보고 바꾸지 않음",
+  "steps": [
+    {"scenario": "normal", "title": "정상 (처음 2분은 평소 재기)", "expected": "normal", "sec": 240,
+     "instruction": "데스크톱과 노트북 모두 다운로드·영상·업로드를 멈추세요. 노트북의 자동 업데이트·클라우드 동기화도 가능하면 멈추세요."},
+    {"scenario": "own_download", "title": "노트북 자기 대용량 다운로드", "expected": "own_traffic", "accept": ["own_traffic", "normal"],
+     "sec": 240, "manual": true, "repro": "laptop_traffic",
+     "instruction": "노트북에서 큰 파일(수 GB, 예: 스팀 게임·리눅스 설치 파일) 다운로드를 시작한 다음 Enter 를 누르세요. 데스크톱은 그대로 두세요."},
+    {"scenario": "normal", "title": "정상", "expected": "normal", "sec": 180, "manual": true,
+     "instruction": "노트북 다운로드를 멈춘 다음 Enter 를 누르세요."},
+    {"scenario": "home_line_steam", "title": "집 회선 포화 (데스크톱 스팀 다운로드)", "expected": "line", "sec": 240,
+     "manual": true, "repro": "home_line", "repro_spec": {"delay_ms": 20, "loss_pct": 4, "any": true},
+     "instruction": "데스크톱에서 스팀 게임(수십 GB) 다운로드를 시작한 다음 Enter 를 누르세요. 노트북은 그대로 두세요."},
+    {"scenario": "normal", "title": "정상", "expected": "normal", "sec": 180, "manual": true,
+     "instruction": "스팀 다운로드를 일시 정지한 다음 Enter 를 누르세요."}
+  ]
+}

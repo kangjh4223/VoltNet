@@ -4,6 +4,7 @@ import json
 import pytest
 
 from netdiag.experimental import vpn_exp as ve
+from netdiag.experimental import vpnwatch as vw
 
 
 def test_netem_script_internet_skips_tunnel_udp():
@@ -103,12 +104,13 @@ def test_switch_only_counts_line_and_wifi():
 
 
 def test_plans_are_valid():
-    for name in ("plans/vpn_watch.json", "plans/vpn_watch_steam.json"):
+    for name in ("plans/vpn_watch.json", "plans/vpn_watch_steam.json", "plans/vpn_watch_own.json"):
         with open(name, encoding="utf-8") as f:
             plan = json.load(f)
         assert plan["steps"][0]["sec"] >= 120 + ve.SETTLE_SEC     # 첫 단계 안에서 평소 재기가 끝남
         for s in plan["steps"]:
-            assert s["expected"] in ("normal", "line", "server_line", "wifi")
+            assert s["expected"] in ("normal", "line", "server_line", "wifi", "own_traffic")
+            assert set(s.get("accept") or [s["expected"]]) <= set(vw.KIND_KO)
             if s.get("netem"):
                 ve.netem_script(s["netem"], "ens3", 41641, 10, "u")
 
@@ -143,3 +145,21 @@ def test_parse_ping_korean_locale():
             "--- 1.1.1.1 ping 통계 ---\n"
             "3 패킷이 전송됨, 2 수신됨, 33% packet loss, time 100ms\n")
     assert ve.parse_ping(text) == {"n": 3, "ok": 2, "loss_pct": 33.3, "median": 96.3}
+
+
+def test_own_download_step_is_no_switch_and_repro_by_traffic():
+    with open("plans/vpn_watch_own.json", encoding="utf-8") as f:
+        st = {s["scenario"]: s for s in json.load(f)["steps"]}
+    own = st["own_download"]
+    assert not any(ve.should_switch(a) for a in own["accept"])          # 정답 = 넘기지 않음
+    assert own["repro"] == "laptop_traffic" and st["home_line_steam"]["expected"] == "line"
+    assert ve.laptop_traffic_ok([20, 30, None, 40], 10)[0] is True
+    assert ve.laptop_traffic_ok([2, 3, 50], 10)[0] is False             # 잠깐 튄 것만으로는 재현 아님
+    assert ve.laptop_traffic_ok([], 10)[0] is None
+
+
+def test_evaluate_own_traffic_step():
+    rec = _rec([("normal", ["normal"] * 39), ("own", ["own_traffic"] * 39)])
+    rec["steps"][1]["accept"] = ["own_traffic", "normal"]
+    rows = ve.evaluate(rec)
+    assert rows[1]["correct"] == rows[1]["n"] > 0 and rows[1]["correct_switch"] == rows[1]["n"]

@@ -12,6 +12,7 @@ import threading
 import time
 
 from netdiag.experimental import vpn
+from netdiag.experimental import vpnwatch as vw
 
 # 다운로드 서버: 기록 시간 동안 끝나지 않을 만큼 큰 파일 (읽는 속도를 묶어서 실제로는 조금만 받음).
 # 12-02 첫 10회(VPN 끔·Tailscale)는 Cloudflare `speed.cloudflare.com/__down?bytes=50000000` (약 75MB 넘으면 403).
@@ -377,6 +378,53 @@ def _nic_bytes(names):
         return {}
 
 
+def _nic_names():
+    try:
+        import psutil
+        return list(psutil.net_io_counters(pernic=True))
+    except Exception:
+        return []
+
+
+class _Traffic(threading.Thread):
+    """노트북 트래픽 누적 바이트(수신+송신)를 1초마다 기록 (VPN 감시 2판: 1초 값의 p90).
+    out      : **터널(Tailscale 가상 어댑터)** = 노트북이 인터넷 회선으로 주고받는 양 (출구 서버를 켜면 인터넷 통신이 모두 여기로).
+               판정에 씀. 집 안 기기끼리의 통신처럼 회선을 안 쓰는 트래픽은 안 잡힘. 갈아타도 가상 어댑터는 하나라 그대로.
+    out_phys : 실제 어댑터들(phys_names)의 합. 기록용 (터널 밖 트래픽이 얼마였나 나중에 보려고, 1판은 이것만 있었음).
+    source   : 'tunnel' | 'physical' (가상 어댑터를 못 찾으면 실제 어댑터로 판정, 기록에 남김). psutil 이 없으면 기록 없음."""
+
+    def __init__(self, phys_names, every=1.0):
+        super().__init__(daemon=True, name="vpn-watch-traffic")
+        self.phys = [n for n in phys_names if n]
+        self.tunnel = vw.tunnel_nic(_nic_names())
+        self.source = "tunnel" if self.tunnel else "physical"
+        self.every, self.out, self.out_phys = every, [], []
+        self._halt = threading.Event()
+
+    def sample(self):
+        b = _nic_bytes(self.phys + ([self.tunnel] if self.tunnel else []))
+        now = time.time()
+        phys = sum(v for k, v in b.items() if k in self.phys)
+        if any(k in b for k in self.phys):
+            self.out_phys.append((now, phys))
+        if self.tunnel and self.tunnel in b:
+            self.out.append((now, b[self.tunnel]))
+        elif not self.tunnel and any(k in b for k in self.phys):
+            self.out.append((now, phys))
+
+    def run(self):
+        while not self._halt.is_set():
+            self.sample()
+            self._halt.wait(self.every)
+
+    def stop(self):
+        self._halt.set()
+
+    def record(self, rel):
+        return {"source": self.source, "tunnel_nic": self.tunnel,
+                "judge": [(rel(t), b) for t, b in self.out], "physical": [(rel(t), b) for t, b in self.out_phys]}
+
+
 def cmd_wifi_vpn_watch(args):
     from netdiag.config import load_config
     from netdiag.experimental import probe_live as pl
@@ -419,6 +467,9 @@ def cmd_wifi_vpn_watch(args):
         if x:
             x.start()
             time.sleep(0.25)
+    traffic = _Traffic([alias, bk])
+    traffic.start()
+    print("내 기기 트래픽: " + (f"터널({traffic.tunnel}) 기준" if traffic.tunnel else "터널 어댑터를 못 찾아 실제 어댑터 기준"))
 
     def samples(key):
         return (p[key].samples.get("idle") if p.get(key) else None) or []
@@ -454,7 +505,8 @@ def cmd_wifi_vpn_watch(args):
                 print(f"평소: 공유기 p90 {_fmt(g0['p90'])} · 서버까지 p90 {_fmt(s0['p90'])} · 인터넷 p90 {_fmt(e0['p90'])}ms")
                 ctl.since = now
                 continue
-            kind, why = vw.judge(gw, srv, ext, base, metrics, cut, cfg["min_samples"])
+            own = vw.traffic_mbps(traffic.out, now - cfg["window_sec"], now)
+            kind, why = vw.judge(gw, srv, ext, base, metrics, cut, cfg["min_samples"], own, cfg["own_traffic_level"])
             if args.fake_kind and now - t0 >= args.fake_after and ctl.state in (vw.PRIMARY, vw.TRY_RETURN) \
                     and not (args.fake_until and now - t0 >= args.fake_until):
                 kind, why = args.fake_kind, f"(확인용으로 넣은 판단) 실제: {KIND(kind)} {why}"
@@ -469,7 +521,8 @@ def cmd_wifi_vpn_watch(args):
                   f"인터넷 {_fmt(ext['p90'])}ms (손실 {_fmt(srv['loss_pct'])}/{_fmt(ext['loss_pct'])}%) → {reason}"
                   + (f"  [{'넘김' if action == 'switch' else '되돌림'}{'' if done else ' (시험·못 함)'}]" if action else ""))
             log.append({"t": round(now - t0, 1), "state": ctl.state, "kind": kind, "why": why, "action": action,
-                        "done": done, "reason": reason, "gw": gw, "srv": srv, "ext": ext,
+                        "done": done, "reason": reason, "gw": gw, "srv": srv, "ext": ext, "own_mbps": own,
+                        "phys_mbps": vw.traffic_mbps(traffic.out_phys, now - cfg["window_sec"], now),
                         "nic_bytes": _nic_bytes([alias, bk] if bk else [alias])})
     except KeyboardInterrupt:
         print("\n끝냅니다")
@@ -482,11 +535,14 @@ def cmd_wifi_vpn_watch(args):
         for x in p.values():
             if x:
                 x.stop()
+        traffic.stop()
     rec = {"kind": "vpn-watch", "time": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(t0)), "code": _git_rev(),
+           "rule_version": vw.RULE_VERSION,
            "exit_node": en["name"], "backup_adapter": bk, "can_switch": can_switch, "dry_run": args.dry_run,
            "fake": {"kind": args.fake_kind, "after": args.fake_after, "until": args.fake_until} if args.fake_kind else None,
            "config": cfg, "base": base, "polls": log,
-           "samples": {k: [(round(t - t0, 2), r) for t, r in samples(k)] for k in p if p[k]}}
+           "samples": {k: [(round(t - t0, 2), r) for t, r in samples(k)] for k in p if p[k]},
+           "traffic": traffic.record(lambda t: round(t - t0, 2))}
     _save_rec(args.save, "vpn-watch", rec)
     return 0
 

@@ -13,6 +13,19 @@ VPN 을 켜도 잴 수 있는 것 세 가지로 길을 세 구간으로 나눈�
   인터넷만 나쁨 → 'server_line' (서버 쪽 회선 문제)  → 넘겨도 소용없음, 알림만
 '나쁨' = 메인 진단과 같은 조건 (status.level_for, thresholds.json: 공유기는 gw_*, 서버까지·인터넷은 ext_*). 판정 코드는 안 건드림.
 
+2판 (vpnwatch-v2, 2026-12-03 사용자 결정): 위 셋 중 하나라도 나쁜데 **노트북 자신의 트래픽**(1초 값의 p90)이 많으면
+  → 'own_traffic' (내 사용량 때문일 수 있음) → 넘기지 않고 알림만. 메인 진단의 '내 트래픽 포화'(config-v4: 트래픽 많음 AND
+  성능 지표 하나라도 나쁨)와 같은 생각. 경계는 메인의 '매우 많음'(thresholds.json bg_mbps.very_bad.value = 10Mbps, own_traffic_level).
+  메인의 '많음'(bad, 3Mbps)이 아닌 이유 (1판 기록을 2판으로 다시 판정, 결과를 보고 정함 → 2판은 새 실험으로만 평가):
+  가만히 둔 VPN 실험(12-02 22:33)에서도 노트북 트래픽이 꾸준히 2~5Mbps 라 3Mbps 면 정답 '넘김' 단계가 '내 사용량'으로 바뀜
+  (넘길지 274/274 → 259/274). 10Mbps 면 바뀐 13개가 모두 노트북이 실제로 50Mbps 를 받던 70초뿐 (261/274).
+  메인 진단 kNN 사례(1,500개)에서 '내 트래픽 포화' 윈도우는 모두 34Mbps 이상, '회선 문제'는 99% 가 3Mbps 미만이라 10 도 잘 가름.
+  공유기 끊김(손실 80% 이상)은 그대로 Wi-Fi.
+  트래픽은 **터널(Tailscale 가상 어댑터)** 기준 (같은 날 사용자 결정): 출구 서버를 켜면 노트북의 인터넷 통신이 모두 여기를 지나므로
+  '내가 회선을 쓰는 양'만 잡히고, 집 안 기기끼리 통신처럼 회선을 안 쓰는 트래픽은 빠짐. 실제 어댑터 값은 기록에만 (phys_mbps).
+  계기: 1판은 노트북이 직접 받는 다운로드로 서버까지가 느려져도 '지금 회선 문제'로 보고 넘겼다 (넘겨도 같은 다운로드가 따라가서 소용없음).
+  한계: 다른 기기가 회선을 채우는 중에 노트북도 많이 쓰면 내 탓으로 봄 (메인 진단 v4 와 같은 한계).
+
 예비가 나은지 미리 잴 수 없다 (VPN 이 막음). 대신 VPN 을 켜면 넘어가도 연결이 안 끊기므로(멈춤 약 0.3초) **넘긴 뒤 확인**한다:
   넘긴 뒤 verify_sec 동안 서버까지·인터넷을 재서 넘기기 전보다 확실히 나으면 머물고, 아니면 되돌린다 (그러면 원인이 지금 Wi-Fi 가
   아니었던 것: 밖에서 쓰는 중 서버 쪽 회선 문제가 '서버까지'에도 보인 경우). 예비에 min_backup_sec 머문 뒤에는 원래로 돌아가
@@ -22,7 +35,10 @@ from netdiag.analysis import status as mstatus
 
 PRIMARY, BACKUP, TRY_SWITCH, TRY_RETURN = "primary", "backup", "try_switch", "try_return"
 WIFI, LINE, SERVER_LINE, NORMAL = "wifi", "line", "server_line", "normal"
-KIND_KO = {WIFI: "Wi-Fi 문제", LINE: "지금 Wi-Fi 의 회선 문제", SERVER_LINE: "서버 쪽 회선 문제", NORMAL: "정상"}
+OWN_TRAFFIC = "own_traffic"
+KIND_KO = {WIFI: "Wi-Fi 문제", LINE: "지금 Wi-Fi 의 회선 문제", SERVER_LINE: "서버 쪽 회선 문제", NORMAL: "정상",
+           OWN_TRAFFIC: "내 사용량 때문일 수 있음"}
+RULE_VERSION = "vpnwatch-v2"
 
 DEFAULT = {
     "window_sec": 60,         # 판단에 쓰는 최근 구간 (메인 진단과 같음)
@@ -39,6 +55,7 @@ DEFAULT = {
     "cooldown_sec": 120,      # 넘겼다가 효과가 없어 되돌린 뒤 이만큼은 다시 안 넘김
     "ping_interval": 1.0,
     "ext_host": "1.1.1.1",
+    "own_traffic_level": "very_bad",   # 2판: 내 기기 트래픽이 bg_mbps 의 이 단계 이상이면 '내 사용량' ('bad' = 3Mbps, 'very_bad' = 10Mbps)
 }
 
 
@@ -50,6 +67,24 @@ def stats(samples, since, now):
     return {"n": len(w), "loss_pct": 100.0 * (len(w) - len(ok)) / len(w) if w else None,
             "p90": ok[min(len(ok) - 1, int(round(0.9 * (len(ok) - 1))))] if ok else None,
             "p50": statistics.median(ok) if ok else None}
+
+
+def tunnel_nic(names):
+    """어댑터 이름 목록 → Tailscale 가상 어댑터 이름 (없으면 None, 순수 함수). 노트북이 인터넷으로 주고받는 양을 재는 곳 (2판)."""
+    for n in names or []:
+        if n and n.lower().startswith("tailscale"):
+            return n
+    return None
+
+
+def traffic_mbps(counts, since, now):
+    """[(시각, 누적 바이트)] 중 since~now → 이웃한 두 값 사이의 Mbps 목록의 p90 (순수 함수). 값이 2개 미만이면 None.
+    메인 진단의 내 기기 트래픽(bg_mbps)과 같은 '1초 값의 p90' (1초마다 잰 누적 바이트를 넣으면 같음).
+    누적 값이 줄면(어댑터가 바뀜·카운터 초기화) 그 칸은 버린다."""
+    from netdiag.analysis.stats import percentile
+    pts = [(t, b) for t, b in counts or [] if since <= t <= now and b is not None]
+    rates = [(b1 - b0) * 8 / 1e6 / (t1 - t0) for (t0, b0), (t1, b1) in zip(pts, pts[1:]) if t1 > t0 and b1 >= b0]
+    return percentile(rates, 90) if rates else None
 
 
 def make_base(gw, srv, ext):
@@ -65,9 +100,16 @@ def _bad(value, base, rule):
     return mstatus.level_for(value, base, rule) in (mstatus.BAD, mstatus.VERY_BAD)
 
 
-def judge(gw, srv, ext, base, metrics, disconnect_cut=80, min_samples=10):
+def _own_heavy(mbps, rule, level):
+    got = mstatus.level_for(mbps, None, rule)
+    return got == mstatus.VERY_BAD if level == "very_bad" else got in (mstatus.BAD, mstatus.VERY_BAD)
+
+
+def judge(gw, srv, ext, base, metrics, disconnect_cut=80, min_samples=10, own_mbps=None, own_level="very_bad"):
     """세 구간 통계 + 평소 → (kind | None, 이유) (순수 함수). None = 아직 판단 못 함.
-    metrics: thresholds.json 의 metrics (gw_rtt_p90·gw_loss_pct·ext_rtt_p90·ext_loss_pct 규칙을 씀)."""
+    metrics: thresholds.json 의 metrics (gw_rtt_p90·gw_loss_pct·ext_rtt_p90·ext_loss_pct·bg_mbps 규칙을 씀).
+    own_mbps: 노트북 트래픽 1초 값의 p90 (traffic_mbps). None 이면 1판과 같음 (트래픽을 모름).
+    own_level: own_mbps 가 bg_mbps 의 이 단계('bad' | 'very_bad') 이상이면 '내 사용량'."""
     if (srv.get("n") or 0) < min_samples or (ext.get("n") or 0) < min_samples:
         return None, "측정이 아직 적어요"
     if gw and (gw.get("n") or 0) >= min_samples and gw.get("loss_pct") is not None and gw["loss_pct"] >= disconnect_cut:
@@ -75,20 +117,23 @@ def judge(gw, srv, ext, base, metrics, disconnect_cut=80, min_samples=10):
     bad_gw = [f"공유기 응답 p90 {gw['p90']:.0f}ms"] if gw and _bad(gw.get("p90"), base.get("gw_rtt_p90"), metrics["gw_rtt_p90"]) else []
     if gw and _bad(gw.get("loss_pct"), base.get("gw_loss_pct"), metrics["gw_loss_pct"]):
         bad_gw.append(f"공유기 손실 {gw['loss_pct']:.0f}%")
-    if bad_gw:
-        return WIFI, ", ".join(bad_gw)
     bad_srv = []
     if _bad(srv.get("p90"), base.get("srv_rtt_p90"), metrics["ext_rtt_p90"]):
         bad_srv.append(f"서버까지 응답 p90 {srv['p90']:.0f}ms")
     if _bad(srv.get("loss_pct"), base.get("srv_loss_pct"), metrics["ext_loss_pct"]):
         bad_srv.append(f"서버까지 손실 {srv['loss_pct']:.0f}%")
-    if bad_srv:
-        return LINE, ", ".join(bad_srv)
     bad_ext = []
     if _bad(ext.get("p90"), base.get("ext_rtt_p90"), metrics["ext_rtt_p90"]):
         bad_ext.append(f"인터넷 응답 p90 {ext['p90']:.0f}ms")
     if _bad(ext.get("loss_pct"), base.get("ext_loss_pct"), metrics["ext_loss_pct"]):
         bad_ext.append(f"인터넷 손실 {ext['loss_pct']:.0f}%")
+    bad_any = bad_gw + bad_srv + bad_ext
+    if bad_any and "bg_mbps" in metrics and _own_heavy(own_mbps, metrics["bg_mbps"], own_level):
+        return OWN_TRAFFIC, f"내 기기 트래픽 {own_mbps:.1f}Mbps + " + ", ".join(bad_any)
+    if bad_gw:
+        return WIFI, ", ".join(bad_gw)
+    if bad_srv:
+        return LINE, ", ".join(bad_srv)
     if bad_ext:
         return SERVER_LINE, ", ".join(bad_ext)
     return NORMAL, "평소 범위 안"
@@ -134,6 +179,10 @@ class Controller:
                 return (None, f"서버 쪽 회선 문제로 보여요 ({why}). Wi-Fi 를 바꿔도 소용없어서 그대로 둬요"
                         + ("" if first else " (계속)"))
             self.server_noted = False
+            if kind == OWN_TRAFFIC:
+                self.streak = 0
+                return None, (f"느려졌지만 이 노트북의 사용량이 많아서({why}) 그 때문일 수 있어요. "
+                              "Wi-Fi 를 바꿔도 같은 다운로드가 따라가서 그대로 둬요")
             if kind not in (WIFI, LINE):
                 self.streak = 0
                 return None, "바꿀 이유가 없어요" if kind else why
@@ -168,6 +217,9 @@ class Controller:
         if kind == NORMAL:
             self._go(PRIMARY, now)
             return None, "원래 네트워크가 평소대로라 그대로 써요"
+        if kind == OWN_TRAFFIC:              # 내 사용량 때문이면 원래 회선 탓인지 알 수 없음 → 넘기지 않음 (PRIMARY 에서와 같게)
+            self._go(PRIMARY, now)
+            return None, f"원래로 돌아왔는데 이 노트북의 사용량이 많아서({why}) 회선 탓인지 알 수 없어요. 그대로 둬요"
         if kind is None:
             return None, why
         self._go(BACKUP, now)
