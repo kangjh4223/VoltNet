@@ -61,6 +61,14 @@ python -m netdiag wifi-dual --probe-iface "Wi-Fi 2" [--backup 프로필] [--minu
 ```
 
 ## 진행 기록
+- **연결 확인을 PowerShell → Windows API 로** (2026-12-02, 학교): 갈아타기 병목 점검. `probe_live.ip_config`(PowerShell
+  `Get-NetIPConfiguration`)가 한 번에 약 4.5초(4번 재도 4.5~4.9초, 첫 실행 탓 아님)라 연결 한 번(`connect`, 집 중앙값 6.3초)의 대부분이었고,
+  `default_route`(PowerShell `Get-NetRoute`)도 약 1.2초(경로가 바뀌길 0.5초 간격으로 기다리는 곳에서 반복). → `ip_config` = IP Helper API
+  (`probes.winapi.adapters`: 게이트웨이·DNS, 읽기만) + psutil(IPv4), `default_route` = `probes.winapi.default_route`(GetBestInterface).
+  실기에서 값 같음 확인, 4.9 → 0.06초 / 1.2 → 0.005초. 못 쓰면(psutil 없음·어댑터 못 찾음) 예전 PowerShell. 실제 연결: 외장 학교 이름끼리
+  8.4초(그중 Wi-Fi 연결 뒤 IP 받기 대기 2.5초는 진짜 기다림)·3.9초 (같은 날 바꾸기 전 10.7~13.2초). **사용자가 겪는 끊김(평균 2.4초)은
+  그대로**, 줄어드는 건 갈아타기·측정 전체 시간 (후보마다 연결 + 짧은 측정 약 11초 → 약 7초). `reports/external-adapter-20261201.md` 의
+  손익 계산은 연결 6.3초로 한 것 (바꾸기 전 값)
 - **실험 브랜치(wifi-switch) 아이디어 메모** (2026-11-19)
   - **일정 (사용자 결정, 2026-11-19)**: 11/22(일)까지는 본 기능(진단기) 문제 해결과 직접 측정·데이터 모으기에 집중.
     실험 브랜치 확장은 11/23 주에 여유가 있으면

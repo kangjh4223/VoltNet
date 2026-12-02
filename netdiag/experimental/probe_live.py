@@ -428,7 +428,34 @@ def driverless_usb():
 
 
 def ip_config(alias):
-    """(ipv4, gateway, dns_server) — 그 인터페이스 것만 (기본 경로와 무관)."""
+    """(ipv4, gateway, dns_server) — 그 인터페이스 것만 (기본 경로와 무관). IP 를 아직 못 받았으면(또는 169.254) ip=None,
+    게이트웨이가 없으면 gw=None (connect 는 둘 다 잡힐 때까지 기다림).
+    IP Helper API(게이트웨이·DNS) + psutil(IPv4)로 읽는다 (12-02: PowerShell `Get-NetIPConfiguration` 은 한 번에 약 4.5초라
+    연결 한 번(집 중앙값 6.3초)의 대부분이었음 → 수 ms). 못 쓰면(psutil 없음 등) 예전처럼 PowerShell."""
+    fast = _fast_ip_config(alias)
+    return fast if fast is not None else _ps_ip_config(alias)
+
+
+def _fast_ip_config(alias):
+    """ip_config 의 빠른 길. 읽을 수 없으면 None (어댑터 목록을 못 읽음·psutil 없음·그 이름 어댑터 없음)."""
+    try:
+        import socket
+        import psutil
+        from netdiag.probes import winapi
+        a = next((x for x in winapi.adapters() if x.get("name") == alias), None)
+        if a is None:
+            return None
+        ips = [x.address for x in psutil.net_if_addrs().get(alias, []) if x.family == socket.AF_INET]
+    except Exception:
+        return None
+    ip = next((i for i in ips if i and not i.startswith("169.254.")), None)
+    gw = a["gateways"][0] if a.get("gateways") else None
+    dns = a["dns"][0] if a.get("dns") else None
+    return ip, gw, dns
+
+
+def _ps_ip_config(alias):
+    """ip_config 의 예전 길 (PowerShell, 약 4.5초)."""
     script = (f"$c = Get-NetIPConfiguration -InterfaceAlias '{alias}' -ErrorAction SilentlyContinue; "
               "if ($c) { $d = ($c.DNSServer | Where-Object AddressFamily -eq 2).ServerAddresses; "
               "\"$($c.IPv4Address.IPAddress)|$($c.IPv4DefaultGateway.NextHop)|$($d -join ',')\" }")
@@ -544,7 +571,14 @@ def copy_profile(src_alias, dst_alias, name):
 
 
 def default_route():
-    """지금 기본 경로(0.0.0.0/0)의 인터페이스 이름. Windows 처럼 경로 메트릭 + 인터페이스 메트릭이 가장 작은 것."""
+    """지금 기본 경로(0.0.0.0/0)의 인터페이스 이름. Windows 처럼 경로 메트릭 + 인터페이스 메트릭이 가장 작은 것.
+    IP Helper API(`probes.winapi.default_route`, GetBestInterface: 라우트 + 인터페이스 메트릭)로 읽는다 (12-02: PowerShell
+    `Get-NetRoute` 는 한 번에 약 1.2초라, 경로가 바뀌길 0.5초 간격으로 기다리는 곳에서 느렸음 → 약 5ms). 못 쓰면 PowerShell."""
+    try:
+        from netdiag.probes import winapi
+        return winapi.default_route().get("interface") or ""
+    except Exception:
+        pass
     return run(["powershell", "-NoProfile", "-NonInteractive", "-Command",
                 "(Get-NetRoute -DestinationPrefix 0.0.0.0/0 | Sort-Object { $_.RouteMetric + $_.InterfaceMetric } | "
                 "Select-Object -First 1).InterfaceAlias"]).strip()
