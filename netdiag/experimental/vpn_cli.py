@@ -478,17 +478,19 @@ def replies_after(samples, t):
     return any(ts > t and r is not None for ts, r in samples or [])
 
 
-def _return_cut(bk, profile, ssid, srv_samples, reconnect_timeout=30.0):
-    """예비에서 되돌릴 때 예비 연결을 잠깐 끊었다가 다시 붙인다. 반환 dict (기록용).
+def _cut_reconnect(iface, profile, ssid, srv_samples, reconnect_timeout=30.0):
+    """떠나는 쪽 어댑터(iface)의 Wi-Fi 연결을 잠깐 끊었다가 다시 붙인다. 넘길 때는 내장, 되돌릴 때는 예비. 반환 dict (기록용).
 
-    12-03 실측 (reports/vpn-watch-live/server-view·path-break·back-cut-summary.md): 받는 방향은 노트북이 아니라 출구 서버의
-    Tailscale 이 고른다. 집·핫스팟 경로가 둘 다 살아 있으면 서버는 지금 경로를 유지해서, 집이 회복되고 우선순위·rebind 로
-    되돌려도 서버가 핫스팟으로 계속 보내는 일이 잦았다 (plain 1/4 만 돌아옴, 휴대폰 데이터가 계속 쓰임).
-    예비 연결을 끊어 핫스팟 경로를 없애면 4/4 돌아왔고(대부분 1초), 다시 붙여도 집에 머물렀다.
-    서버가 돌아왔는지는 터널 너머 서버 ping 응답으로 본다: 끊은 뒤 응답이 오면 서버가 집으로 보내고 있는 것."""
+    12-03 실측 (reports/vpn-watch-live/server-view·path-break·back-cut·watch-e2e-summary.md): 받는 방향은 노트북이 아니라
+    출구 서버의 Tailscale 이 고르고, 두 경로가 다 살아 있으면 지금 경로를 유지한다.
+    - 되돌리기: 우선순위·rebind 만으로는 서버가 핫스팟에 남는 일이 잦았다 (1/4). 예비를 끊으면 4/4 집으로 (대부분 1초)
+    - 넘기기: 실제 집 경로 손실(30%)에서 우선순위·rebind 로 9번 연속 보내는 쪽조차 안 옮겨 감 (약 4분), 옮겨 간 뒤에도 서버가
+      집으로 보내 '낫지 않음'으로 잘못 되돌림. 내장을 끊으면 두 방향 모두 핫스팟으로 갈 수밖에 없다
+    다시 붙여도 서버는 지금(남은) 경로에 머문다. 서버가 남은 쪽으로 보내는지는 터널 너머 서버 ping 응답으로 본다:
+    끊은 뒤 응답이 오면 그쪽으로 보내고 있는 것."""
     from netdiag.experimental import probe_live as pl
     t_cut = time.time()
-    pl.disconnect(bk)
+    pl.disconnect(iface)
     back = False
     while time.time() - t_cut < RETURN_CUT_MAX:
         time.sleep(0.5)
@@ -496,14 +498,23 @@ def _return_cut(bk, profile, ssid, srv_samples, reconnect_timeout=30.0):
             back = True
             break
     off = time.time() - t_cut
-    ok, took, _, note = pl.connect(bk, profile, ssid, timeout=reconnect_timeout)
-    return {"server_back": back, "off_sec": round(off, 1), "reconnect_ok": ok, "reconnect_sec": round(took, 1),
-            "reconnect_note": note}
+    ok, took, _, note = pl.connect(iface, profile, ssid, timeout=reconnect_timeout)
+    return {"iface": iface, "server_back": back, "off_sec": round(off, 1), "reconnect_ok": ok,
+            "reconnect_sec": round(took, 1), "reconnect_note": note}
 
 
-def _cut_note(r):
-    return (("서버가 집으로 돌아옴" if r["server_back"] else f"{RETURN_CUT_MAX:.0f}초 안에 서버 응답 없음")
-            + f", 예비 {r['off_sec']}초 끊음 → 다시 연결 " + ("됨" if r["reconnect_ok"] else f"실패 ({r['reconnect_note']})"))
+_return_cut = _cut_reconnect        # 예전 이름 (되돌릴 때만 쓰던 때)
+
+
+def _ro(word):
+    """'집으로' / '예비로' (받침이 없거나 ㄹ 받침이면 '로')."""
+    c = ord(word[-1]) - 0xAC00 if word else -1
+    return word + ("으로" if 0 <= c < 11172 and c % 28 not in (0, 8) else "로")
+
+
+def _cut_note(r, cut_name="예비", to_name="집"):
+    return ((f"서버가 {_ro(to_name)} 보냄" if r["server_back"] else f"{RETURN_CUT_MAX:.0f}초 안에 서버 응답 없음")
+            + f", {cut_name} {r['off_sec']}초 끊음 → 다시 연결 " + ("됨" if r["reconnect_ok"] else f"실패 ({r['reconnect_note']})"))
 
 
 def cmd_wifi_vpn_watch(args):
@@ -537,9 +548,14 @@ def cmd_wifi_vpn_watch(args):
     bk_ssid = bst.get("ssid")
     bk_profile = bst.get("profile") or bk_ssid
     return_cut = can_switch and bool(bk_ssid) and not args.keep_backup
+    ist = pl.wifi_state(alias)
+    in_ssid = ist.get("ssid")
+    in_profile = ist.get("profile") or in_ssid
+    switch_cut = can_switch and bool(in_ssid) and not args.keep_primary
     print(f"VPN 감시: exit node {en['name']} · 서버까지 = 서버 터널 주소 ping · 인터넷 = {cfg['ext_host']} (터널로)")
     print("예비: " + (f"{bk} ({'연결됨' if bip else '연결 안 됨'})" if bk else "없음 (감시만)")
           + (" · 시험 모드(넘기지 않음)" if args.dry_run else "")
+          + (" · 넘길 때 내장을 잠깐 끊음" if switch_cut else "")
           + (" · 되돌릴 때 예비를 잠깐 끊음" if return_cut else ""))
     if args.fake_kind:
         print(f"※ 확인용: {args.fake_after:.0f}초 뒤부터 판단을 '{vw.KIND_KO[args.fake_kind]}' 로 바꿔 넣습니다 (실제 측정은 그대로 기록)")
@@ -559,17 +575,19 @@ def cmd_wifi_vpn_watch(args):
     def samples(key):
         return (p[key].samples.get("idle") if p.get(key) else None) or []
 
-    def cut_and_reconnect():
-        """되돌린 뒤 예비를 잠깐 끊었다 붙임. 다시 붙어 주소가 바뀌었으면 예비 공유기 ping 을 새 주소로."""
-        r = _return_cut(bk, bk_profile, bk_ssid, lambda: samples("srv"))
-        nip, ngw = pl.ip_config(bk)[:2] if r["reconnect_ok"] else (None, None)
-        if p.get("bgw") and nip and ngw and (nip, ngw) != (p["bgw"].src, p["bgw"].dst):
-            old = p["bgw"]
+    def cut_and_reconnect(which="backup"):
+        """떠나는 쪽을 잠깐 끊었다 붙임 (되돌릴 때 예비, 넘길 때 내장). 다시 붙어 주소가 바뀌었으면 그쪽 공유기 ping 을 새 주소로."""
+        iface, prof, ssid, key = ((bk, bk_profile, bk_ssid, "bgw") if which == "backup"
+                                  else (alias, in_profile, in_ssid, "gw"))
+        r = _cut_reconnect(iface, prof, ssid, lambda: samples("srv"))
+        nip, ngw = pl.ip_config(iface)[:2] if r["reconnect_ok"] else (None, None)
+        if p.get(key) and nip and ngw and (nip, ngw) != (p[key].src, p[key].dst):
+            old = p[key]
             old.stop()
-            p["bgw"] = pl.Pinger(nip, ngw, cfg["ping_interval"])
-            p["bgw"].samples = old.samples      # 지난 기록은 이어서 (판단 창은 시각으로 자름)
-            p["bgw"].start()
-            r["backup_ip_changed"] = True
+            p[key] = pl.Pinger(nip, ngw, cfg["ping_interval"])
+            p[key].samples = old.samples        # 지난 기록은 이어서 (판단 창은 시각으로 자름)
+            p[key].start()
+            r["ip_changed"] = True
         return r
 
     inner = [c["metric"] for c in current_metrics(alias)]
@@ -620,12 +638,19 @@ def cmd_wifi_vpn_watch(args):
                 done = m is not None and guard.set_metric(m)
                 if done and action != "switch" and return_cut:
                     vpn.rebind()                  # 보내는 쪽은 내장으로
-                    cut_rec = cut_and_reconnect()  # 받는 쪽(서버가 고름)도 집으로: 예비를 잠깐 끊음
+                    cut_rec = cut_and_reconnect("backup")  # 받는 쪽(서버가 고름)도 집으로: 예비를 잠깐 끊음
                     reason += f" ({_cut_note(cut_rec)})"
+                    ctl.since = time.time()       # 확인 구간은 옮겨 간 뒤부터 (끊는 동안의 손실이 섞이지 않게)
                 elif done:
                     vpn.rebind()                  # 터널이 새 기본 경로를 따라가게 (안 하면 메트릭을 되돌려도 외장에 남음)
+                    if action == "switch" and switch_cut:
+                        # 나빠진 내장을 잠깐 끊어 보내기·받기 모두 예비로 (12-03 실제 손실 시험: 안 끊으면 9번 연속 못 넘김)
+                        cut_rec = cut_and_reconnect("primary")
+                        reason += f" ({_cut_note(cut_rec, '내장', '예비')})"
                     to, frm = (bk, alias) if action == "switch" else (alias, bk)
                     moved, move_note = _confirm_move(to, frm)
+                    if cut_rec:
+                        ctl.since = time.time()
                     if not moved and action == "switch":
                         # 실제로 안 옮겨 갔으면 '넘겨 봤는데 안 나음'으로 잘못 판단하지 않게 원래대로 (되돌린 효과 없음 대기도 안 함)
                         guard.set_metric(normal)
@@ -639,7 +664,7 @@ def cmd_wifi_vpn_watch(args):
                   f"인터넷 {_fmt(ext['p90'])}ms (손실 {_fmt(srv['loss_pct'])}/{_fmt(ext['loss_pct'])}%) → {reason}"
                   + (f"  [{'넘김' if action == 'switch' else '되돌림'}{'' if done else ' (시험·못 함)'}]" if action else ""))
             log.append({"t": round(now - t0, 1), "state": ctl.state, "kind": kind, "why": why, "action": action,
-                        "done": done, "reason": reason, "return_cut": cut_rec, "gw": gw, "srv": srv, "ext": ext, "own_mbps": own,
+                        "done": done, "reason": reason, "cut": cut_rec, "gw": gw, "srv": srv, "ext": ext, "own_mbps": own,
                         "phys_mbps": vw.traffic_mbps(traffic.out_phys, now - cfg["window_sec"], now),
                         "nic_bytes": _nic_bytes([alias, bk] if bk else [alias])})
     except KeyboardInterrupt:
@@ -654,7 +679,7 @@ def cmd_wifi_vpn_watch(args):
             vpn.rebind()
             if was_backup and return_cut:
                 # 예비에 있는 채로 끝나면 서버가 핫스팟으로 계속 보낼 수 있음 (감시가 끝난 뒤에도 휴대폰 데이터)
-                end_cut = cut_and_reconnect()
+                end_cut = cut_and_reconnect("backup")
                 print("끝낼 때 예비 정리: " + _cut_note(end_cut))
         for x in p.values():
             if x:
@@ -663,7 +688,7 @@ def cmd_wifi_vpn_watch(args):
     rec = {"kind": "vpn-watch", "time": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(t0)), "code": _git_rev(),
            "rule_version": vw.RULE_VERSION,
            "exit_node": en["name"], "backup_adapter": bk, "can_switch": can_switch, "dry_run": args.dry_run,
-           "return_cut": return_cut, "end_cut": end_cut,
+           "return_cut": return_cut, "switch_cut": switch_cut, "end_cut": end_cut,
            "fake": {"kind": args.fake_kind, "after": args.fake_after, "until": args.fake_until} if args.fake_kind else None,
            "config": cfg, "base": base, "polls": log,
            "samples": {k: [(round(t - t0, 2), r) for t, r in samples(k)] for k in p if p[k]},
@@ -884,6 +909,8 @@ def add_parsers(sub):
     s.add_argument("--dry-run", action="store_true", help="판단만, 우선순위는 안 바꿈")
     s.add_argument("--keep-backup", action="store_true",
                    help="되돌릴 때 예비 연결을 끊지 않음 (예전 방식. 서버가 예비로 계속 보낼 수 있음)")
+    s.add_argument("--keep-primary", action="store_true",
+                   help="넘길 때 내장 연결을 끊지 않음 (예전 방식. 실제 회선 문제에서 넘기지 못하는 일이 잦았음)")
     s.add_argument("--fast", action="store_true", help="확인용으로 시간 값을 짧게 (평소 20초, 확인 12초, 예비 머묾 40초)")
     s.add_argument("--fake-kind", choices=["wifi", "line", "server_line"], default=None,
                    help="확인용: --fake-after 초 뒤부터 판단을 이것으로 바꿔 넣음 (넘기기·확인·되돌리기 동작 시험)")

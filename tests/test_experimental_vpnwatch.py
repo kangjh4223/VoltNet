@@ -211,3 +211,10 @@ def test_confirm_move_uses_sent_bytes(monkeypatch):
     sent = iter([{"Wi-Fi 2": 0, "Wi-Fi": 0}, {"Wi-Fi 2": 200, "Wi-Fi": 100}])       # 보낸 양이 아주 적으면 모름 → 막지 않음
     monkeypatch.setattr(vpn_cli, "_nic_sent", lambda names: next(sent))
     assert vpn_cli._confirm_move("Wi-Fi 2", "Wi-Fi")[0]
+
+
+def test_cut_note_names_the_side():
+    from netdiag.experimental.vpn_cli import _cut_note
+    r = {"server_back": True, "off_sec": 2.1, "reconnect_ok": True, "reconnect_note": ""}
+    assert _cut_note(r) == "서버가 집으로 보냄, 예비 2.1초 끊음 → 다시 연결 됨"
+    assert _cut_note(r, "내장", "예비").startswith("서버가 예비로 보냄, 내장 2.1초")
