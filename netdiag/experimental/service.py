@@ -505,7 +505,9 @@ class WifiService:
             finally:
                 vpn.clear_exit_node()            # 끝나면 늘 끔 (켠 채 끝나면 서버가 죽었을 때 인터넷이 막힘, 12-02 겪음)
             if rc:
-                raise RuntimeError(last["line"] or "VPN 감시를 시작하지 못했습니다")
+                why = getattr(args, "stop_reason", None)   # 도는 중에 스스로 멈춘 이유 (서버·도우미가 죽음, Wi-Fi 가 바뀜)
+                raise RuntimeError(f"{why} 출구 서버를 껐습니다." if why
+                                   else (last["line"] or "VPN 감시를 시작하지 못했습니다"))
 
     # ------------------------------------------------------------------ 갈아타기
     def switch(self, best, act=None, progress=None):
@@ -727,8 +729,9 @@ class SimWifiService:
         self.vpn_on = server
         try:
             if on_event:
-                on_event("start", {"server": server, "backup": self.external, "backup_ssid": "SIM_Hotspot"
-                                   if self.external else None, "base_sec": 120, "method": "block" if self.external else None})
+                on_event("start", dict({"server": server, "backup": self.external, "backup_ssid": "SIM_Hotspot"
+                                        if self.external else None, "base_sec": 120,
+                                        "method": "block" if self.external else None}, **getattr(self, "vpn_start", {})))
                 on_event("poll", {"state": "base", "elapsed": 0, "base_sec": 120})
             for kind, data in getattr(self, "vpn_script", []):
                 if stop_event.wait(self.delay):

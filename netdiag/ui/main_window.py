@@ -757,9 +757,15 @@ class MainWindow(QMainWindow):
         server = info.get("server") or data.get("server") or "출구 서버"
         if kind == "start":
             info["backup"] = data.get("backup_ssid")
+            info["no_backup"] = data.get("no_backup")
             self._vpn_info = info
+            if info["no_backup"]:
+                # 넘길 수 없는 상태 (외장이 Wi-Fi 에 안 붙음·도우미 못 띄움): 조용히 지켜보기만 하지 않고 알림 (12-03 최종 점검)
+                title, text = "VPN 감시: 예비로 넘길 수 없습니다", f"{info['no_backup']}. 회선을 지켜보기만 합니다."
+                self.toast.show_text(f"{title} · {text}", "warn")
+                self.notify(title, text, warn=True)
         backup = info.get("backup")
-        tail = f" · 예비: {backup}" if backup else ""
+        tail = f" · 예비: {backup}" if backup else " · 예비 없음 (넘기지 않음)" if info.get("no_backup") else ""
         if kind == "poll" and data.get("state") == "base":
             left = max(0, int((data.get("base_sec") or 120) - (data.get("elapsed") or 0)))
             s.set_vpn_status(f"켜짐 · {server} · 평소 상태 재는 중 ({left}초 남음){tail}", "ok")
@@ -780,7 +786,15 @@ class MainWindow(QMainWindow):
             self.diag.timeline.add(title, text)
             self.notify(title, text, warn=True)
         elif kind == "return" and data.get("done"):
-            self._dual_notice("VPN: 원래 Wi-Fi 로 복귀", "예비에서 원래 Wi-Fi 로 되돌렸습니다.")
+            self._dual_notice("VPN: 원래 Wi-Fi 로 복귀", "예비 Wi-Fi 가 응답하지 않아 원래 Wi-Fi 로 되돌렸습니다."
+                              if data.get("forced") else "예비에서 원래 Wi-Fi 로 되돌렸습니다.")
+        elif kind == "alert":
+            # 문제로 판단했지만 넘길 곳이 없음 (예비 없음·예비가 응답 안 함): 넘긴 척하지 않고 알리기만
+            title = "VPN: 회선이 나쁘지만 넘기지 않았습니다"
+            text = f"{data.get('kind_ko') or '문제'}로 보입니다. {data.get('why') or '넘길 예비가 없습니다'}."
+            self.toast.show_text(f"{title} · {text}", "warn")
+            self.diag.timeline.add(title, text)
+            self.notify(title, text, warn=True)
 
     def should_notify(self):
         """Windows 알림을 보낼 때인지: 창이 숨었거나 최소화됐거나 다른 창을 보고 있을 때 (11-23)."""

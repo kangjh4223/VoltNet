@@ -875,3 +875,28 @@ def test_vpn_and_main_measurement_block_each_other():
     assert _pump(app, 8, lambda: eng.state == IDLE)
     win._closing = True
     win.close()
+
+def test_vpn_watch_only_and_alert_notices():
+    """넘길 수 없는 상태와 넘기지 않은 문제를 알림 (12-03 최종 점검): 시작할 때 '예비로 넘길 수 없습니다' + 상태 줄 '예비 없음',
+    문제로 판단했지만 넘길 곳이 없으면 '넘기지 않았습니다', 예비가 죽어 바로 돌아온 복귀는 이유를 붙임."""
+    svc = SimWifiService(delay=0.05, external="Wi-Fi 2")
+    svc.vpn_start = {"backup": None, "backup_ssid": None, "no_backup": "외장 어댑터(Wi-Fi 2)가 Wi-Fi 에 연결되어 있지 않습니다"}
+    svc.vpn_script = [("poll", {"state": "primary"}),
+                      ("alert", {"kind": "line", "kind_ko": "지금 Wi-Fi 의 회선 문제", "why": svc.vpn_start["no_backup"]}),
+                      ("return", {"done": True, "forced": True})]
+    app, eng, win = _scan_window(svc)
+    notes = []
+    win.notify = lambda title, text, **k: notes.append((title, text, k.get("warn"))) or True
+    win.rail.settings.click()
+    s = win.settings_scr
+    assert _pump(app, 3, lambda: s.vpn.isEnabled())
+    s.vpn.click()
+    assert _pump(app, 5, lambda: len(notes) >= 3)
+    assert notes[0][0] == "VPN 감시: 예비로 넘길 수 없습니다" and "연결되어 있지 않습니다" in notes[0][1] and notes[0][2]
+    assert notes[1][0] == "VPN: 회선이 나쁘지만 넘기지 않았습니다" and "지금 Wi-Fi 의 회선 문제로 보입니다" in notes[1][1]
+    assert notes[2][1] == "예비 Wi-Fi 가 응답하지 않아 원래 Wi-Fi 로 되돌렸습니다."
+    assert "예비 없음 (넘기지 않음)" in s.vpn_row.desc.text()
+    assert "VPN: 회선이 나쁘지만 넘기지 않았습니다" in [e[1] for e in win.diag.timeline.entries]
+    eng.stop_vpn(wait=2)
+    win._closing = True
+    win.close()

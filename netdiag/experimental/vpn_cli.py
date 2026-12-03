@@ -541,6 +541,34 @@ def _cut_note(r, cut_name="예비", to_name="집"):
             + f", {cut_name} {r['off_sec']}초 끊음 → 다시 연결 " + ("됨" if r["reconnect_ok"] else f"실패 ({r['reconnect_note']})"))
 
 
+# ---- 도는 중에 무언가 죽었을 때 (12-03 최종 점검, 사용자 결정 '이상하면 멈추고 알린다').
+# 판단 규칙(vpnwatch.py, 태그 vpnwatch-v2)은 그대로 두고 감시 반복문에서만 처리한다 (판단 정확도 실험과 무관).
+BACKUP_DEAD_SEC, BACKUP_DEAD_MIN = 15.0, 8   # 예비에 있는 동안 최근 이만큼(이 개수 이상) 서버 응답이 하나도 없으면 예비가 죽은 것
+BACKUP_BAD_HOLD_SEC = 600.0                  # 예비가 응답하지 않았으면 이만큼은 다시 넘기지 않음
+NO_SWITCH_ALERT_SEC = 300.0                  # 넘길 수 없을 때 같은 알림을 다시 내기까지
+SERVER_DEAD_MIN = 45                         # 넘길 곳이 없을 때: 최근 1분에 이만큼 보냈는데 응답이 하나도 없으면 멈춤
+BOTH_CHECK_MIN = 10                          # 예비에서 응답이 없어 돌아온 뒤 원래에서도 이만큼 응답이 없으면 서버가 죽은 것
+GW_GONE_SEC, GW_GONE_MIN = 10.0, 5           # 원래 공유기 응답이 최근 이만큼 하나도 없으면 원래 Wi-Fi 가 바뀌었는지 확인
+
+
+def no_reply(st, min_n):
+    """구간 통계(vpnwatch.stats)에서 응답이 하나도 없는지 (순수 함수): min_n 개 이상 보냈고 모두 손실."""
+    return (st.get("n") or 0) >= min_n and st.get("loss_pct") is not None and st["loss_pct"] >= 100.0
+
+
+def _restore_dead_helper(guard, alias):
+    """도우미가 죽어(작업 스케줄러 2시간 제한 등) 우선순위·수신 차단 규칙을 못 되돌렸을 때 복구 전용 도우미를 새로 띄운다.
+    등록된 작업 도우미가 있을 때만 (UAC 창을 갑자기 띄우지 않음. 없으면 다음 실행의 정리에 맡김). 반환 (됐는지, 설명)."""
+    from netdiag.experimental import elevate, pending, taskhelper
+    orig = guard.original() or (pending.get_metric(guard.guid, guard.pending_path) or {}).get("original")
+    if not (guard.guid and orig and taskhelper.ready(guard.guid)):
+        return False, "프로그램을 다시 켜면 되돌립니다"
+    ok, note = elevate.restore_metrics(alias, guard.guid, orig)
+    if ok:
+        pending.drop_metric(guard.guid, guard.pending_path)
+    return ok, "되돌렸습니다" if ok else "프로그램을 다시 켜면 되돌립니다"
+
+
 def cmd_wifi_vpn_watch(args):
     from netdiag.config import load_config
     from netdiag.experimental import probe_live as pl
@@ -615,8 +643,19 @@ def cmd_wifi_vpn_watch(args):
             r["ip_changed"] = True
         return r
 
+    def primary_now():
+        """원래(내장) Wi-Fi 가 감시를 시작했을 때와 같은 네트워크인지 → ('same' | 'moved' | 'readdr' | 'down', 주소, 공유기).
+        moved = 다른 Wi-Fi 이름이거나 공유기 주소가 다름, readdr = 같은 네트워크인데 노트북 주소만 바뀜, down = 주소·공유기 없음(끊김)."""
+        nip, ngw = pl.ip_config(alias)[:2]
+        if not nip or not ngw:
+            return "down", None, None
+        ssid = pl.wifi_state(alias).get("ssid")
+        if (in_ssid and ssid and ssid != in_ssid) or ngw != p["gw"].dst:
+            return "moved", nip, ngw
+        return ("same" if nip == p["gw"].src else "readdr"), nip, ngw
+
     # 화면에서 돌릴 때 (service.run_vpn_watch, 12-03): stop_event 가 켜지면 멈추고, on_event(kind, data) 로 상태를 바로 알림.
-    # kind: start / base / poll / switch / return. 콘솔에서는 둘 다 없음 (print 만)
+    # kind: start / base / poll / switch / return / alert(문제인데 넘기지 않음). 콘솔에서는 둘 다 없음 (print 만)
     stop = getattr(args, "stop_event", None)
     hook = getattr(args, "on_event", None)
 
@@ -633,6 +672,21 @@ def cmd_wifi_vpn_watch(args):
     t0 = time.time()
     ctl = vw.Controller(cfg, now=t0)
     base, log = None, []
+    # 넘길 수 없는 이유 (그러면 지켜보기만 함). 시험 모드(--dry-run)는 일부러 안 넘기는 것이라 해당 없음
+    no_backup = None
+    if not args.dry_run:
+        if not bk:
+            no_backup = "예비로 쓸 외장 어댑터가 없습니다"
+        elif not bip:
+            no_backup = f"외장 어댑터({bk})가 Wi-Fi 에 연결되어 있지 않습니다"
+        elif bridge_metric(inner) is None:        # 넘길 때마다 실패할 것이라 미리 (내장 메트릭이 이미 1 이거나 못 읽음)
+            no_backup, can_switch = "원래 Wi-Fi 의 우선순위를 읽지 못했거나 이미 가장 높아 예비를 앞세울 수 없습니다", False
+    halt = None                 # 감시를 멈추는 이유 (None 이 아니면 반복을 끝내고 호출한 쪽에 알림)
+    helper_dead = False         # 관리자 도우미가 응답하지 않음 (끝낼 때 기다리지 않고 복구 전용 도우미로)
+    phys_backup = False         # 터널이 실제로 예비에 있는지 (끝낼 때 되돌릴지. 판단 상태와 다를 수 있음: 되돌리기가 실패한 때)
+    both_check = False          # 예비에서 서버 응답이 하나도 없어 돌아옴 → 원래에서도 없으면 서버가 죽은 것
+    backup_bad_until = 0.0      # 예비가 응답하지 않았음 → 이때까지는 넘기지 않음
+    restore_note = None
     # guid 를 넘겨야 등록된 작업 도우미(UAC 없음)를 쓴다. 없으면 매번 UAC 창 (12-03 발견: 감시가 늘 UAC 로 띄우고 있었음)
     guard = MetricGuard(bk, normal, force=True, guid=bst.get("guid"), description=bst.get("description"))         if can_switch else None
     try:
@@ -641,6 +695,10 @@ def cmd_wifi_vpn_watch(args):
             print(f"예비 우선순위 도우미: {guard.note}")
             if not guard.active:
                 can_switch = False
+                no_backup = f"우선순위를 바꾸는 관리자 도우미를 시작하지 못했습니다 ({guard.note})"
+        watch_only = not can_switch and not args.dry_run
+        if watch_only:
+            print(f"※ 예비로 넘길 수 없어 지켜보기만 합니다: {no_backup}")
         vpn.rebind()                              # 시작할 때 터널을 원래(내장) 어댑터로 (전에 외장으로 옮겨 간 채일 수 있음)
         # 시간은 도우미가 준비된 뒤부터 센다 (12-03: 도우미가 뜨는 데 1분 가까이 걸린 실행에서 --minutes 측정 시간과
         # --fake-after/--fake-until 구간이 그만큼 줄어 넘기기 전에 끝났음)
@@ -649,7 +707,8 @@ def cmd_wifi_vpn_watch(args):
         end = t0 + args.minutes * 60 if args.minutes else None
         emit("start", server=en["name"], backup=bk if can_switch else None,
              backup_ssid=bk_ssid if can_switch else None, base_sec=cfg["base_sec"],
-             method=("block" if use_block else "cut" if (switch_cut or return_cut) else None) if can_switch else None)
+             method=("block" if use_block else "cut" if (switch_cut or return_cut) else None) if can_switch else None,
+             no_backup=no_backup if watch_only else None)
         while end is None or time.time() < end:
             if stop is not None:
                 if stop.wait(5):
@@ -669,6 +728,9 @@ def cmd_wifi_vpn_watch(args):
                          gw=gw["p90"], srv=srv["p90"], ext=ext["p90"])
                     continue
                 g0, s0, e0 = (vw.stats(samples(k), t0, now) for k in ("gw", "srv", "ext"))
+                if s0.get("p90") is None:         # 평소를 재는 동안 서버 응답이 한 번도 없음: 비교할 기준이 없다
+                    halt = "출구 서버가 응답하지 않아 평소 상태를 잴 수 없습니다."
+                    break
                 base = vw.make_base(g0, s0, e0)
                 print(f"평소: 공유기 p90 {_fmt(g0['p90'])} · 서버까지 p90 {_fmt(s0['p90'])} · 인터넷 p90 {_fmt(e0['p90'])}ms")
                 emit("base", gw=g0["p90"], srv=s0["p90"], ext=e0["p90"])
@@ -679,11 +741,72 @@ def cmd_wifi_vpn_watch(args):
             if args.fake_kind and now - t0 >= args.fake_after and ctl.state in (vw.PRIMARY, vw.TRY_RETURN) \
                     and not (args.fake_until and now - t0 >= args.fake_until):
                 kind, why = args.fake_kind, f"(확인용으로 넣은 판단) 실제: {KIND(kind)} {why}"
-            action, reason = ctl.step(now, kind, why, srv)
+
+            # ---- 도는 중에 무언가 죽었는지 (판단보다 먼저 본다)
+            # 원래 Wi-Fi 가 다른 네트워크로 바뀜: 공유기 ping 이 옛 주소에 묶여 모두 실패 → 'Wi-Fi 문제'로 넘김·복귀를 되풀이하게 됨
+            if not on_backup and p.get("gw") and no_reply(vw.stats(samples("gw"), now - GW_GONE_SEC, now), GW_GONE_MIN):
+                what, nip, ngw = primary_now()
+                if what == "moved":
+                    halt = "원래 Wi-Fi 가 다른 네트워크로 바뀌어 평소 기준이 맞지 않습니다. 다시 켜면 새 네트워크의 평소 상태를 잽니다."
+                    break
+                if what == "readdr":              # 같은 네트워크, 노트북 주소만 바뀜: 공유기 ping 을 새 주소로 (옛 기록은 버림)
+                    p["gw"].stop()
+                    p["gw"] = pl.Pinger(nip, ngw, cfg["ping_interval"])
+                    p["gw"].start()
+                    ctl.streak = 0
+                    print(f"[{time.strftime('%H:%M:%S')}] 원래 Wi-Fi 의 주소가 바뀌어 공유기 측정을 새 주소로 다시 시작합니다")
+                    continue
+            # 예비에서 서버 응답이 하나도 없어 돌아온 뒤: 원래에서도 없으면 서버가 죽은 것 (VPN 을 켜 두면 인터넷이 막힘)
+            if both_check and not on_backup:
+                chk = vw.stats(samples("srv"), ctl.since, now)
+                if no_reply(chk, BOTH_CHECK_MIN):
+                    halt = "출구 서버가 원래 Wi-Fi 와 예비 Wi-Fi 어느 쪽으로도 응답하지 않습니다."
+                    break
+                if (chk.get("n") or 0) >= BOTH_CHECK_MIN:    # 원래에서는 응답이 옴 → 예비 쪽이 죽은 것: 한동안 넘기지 않음
+                    both_check, backup_bad_until = False, now + BACKUP_BAD_HOLD_SEC
+            no_switch_why = no_backup if watch_only else \
+                "예비 Wi-Fi 가 조금 전 응답하지 않았습니다" if now < backup_bad_until else None
+            # 넘길 곳이 없는데 서버 응답이 1분 가까이 하나도 없음: 서버가 죽었든 회선이 죽었든 VPN 을 켜 둘 이유가 없음
+            if no_switch_why and not on_backup and no_reply(srv, SERVER_DEAD_MIN):
+                halt = "출구 서버가 1분 가까이 응답하지 않고 넘길 예비도 없습니다."
+                break
+
+            forced = alert = False
+            if can_switch and ctl.state == vw.BACKUP and no_reply(
+                    vw.stats(samples("srv"), max(now - BACKUP_DEAD_SEC, ctl.since), now), BACKUP_DEAD_MIN):
+                # 예비에 있는 동안 예비가 죽음 (핫스팟 꺼짐 등): 돌아가 볼 시각을 기다리지 않고 바로 원래로
+                ctl._go(vw.TRY_RETURN, now)
+                action, reason = "return", "예비 Wi-Fi 에서 출구 서버 응답이 없어 바로 원래로 돌아갑니다"
+                forced = both_check = True
+            else:
+                prev_state = ctl.state
+                action, reason = ctl.step(now, kind, why, srv)
+                if can_switch and prev_state == vw.TRY_SWITCH and action == "return" \
+                        and no_reply(srv, cfg["verify_min_samples"]):
+                    both_check = True             # 넘긴 뒤 확인하는 동안 예비에서 응답이 하나도 없었음
+            if action == "switch" and no_switch_why:
+                # 넘길 곳이 없음: 판단 상태를 원래로 돌려놓고 알리기만 (같은 알림은 NO_SWITCH_ALERT_SEC 뒤에 다시)
+                ctl._go(vw.PRIMARY, now)
+                ctl.cooldown_until = now + NO_SWITCH_ALERT_SEC
+                action, alert = None, True
+                reason = f"{KIND(kind)} · {why} → 넘기지 않습니다: {no_switch_why}"
+            elif no_switch_why and action is None and ctl.state == vw.PRIMARY and kind in (vw.WIFI, vw.LINE) \
+                    and now < ctl.cooldown_until:
+                reason = f"{KIND(kind)} · {why} (넘기지 않음: {no_switch_why})"
+
             done, cut_rec = None, None
             if action and can_switch:
                 m = bridge_metric([c["metric"] for c in current_metrics(alias)]) if action == "switch" else normal
-                done = m is not None and guard.set_metric(m)
+                if m is None:
+                    halt = "원래 Wi-Fi 의 우선순위가 이미 가장 높아 예비로 넘길 수 없습니다."
+                    done = False
+                else:
+                    done = guard.set_metric(m) or guard.set_metric(m)   # 한 번은 다시 (도우미가 잠깐 늦은 것일 수 있음)
+                    if not done:
+                        # 도우미가 죽음 (작업 스케줄러 2시간 제한 등): 넘기지도 되돌리지도 못하므로 멈춘다
+                        helper_dead = True
+                        halt = "우선순위를 바꾸는 관리자 도우미가 동작하지 않아 " + (
+                            "예비로 넘기지 못했습니다." if action == "switch" else "예비에서 원래 Wi-Fi 로 되돌리지 못했습니다.")
                 if done and action != "switch" and use_block:
                     vpn.rebind()                  # 보내는 쪽은 내장으로 (도우미가 경로 알림도 일으킴)
                     # 받는 쪽(서버가 고름)도 집으로: 예비 수신을 잠깐 막고, 서버가 집으로 보내면 풂
@@ -728,35 +851,48 @@ def cmd_wifi_vpn_watch(args):
                         done = False
                     else:
                         reason += f" ({move_note})"
+                if action == "switch":
+                    phys_backup = bool(done)      # 안 옮겨 갔으면 위에서 원래대로 돌려놓았음
+                elif done:
+                    phys_backup = False
             print(f"[{time.strftime('%H:%M:%S')}] {ctl.state:<10} 공유기 {_fmt(gw['p90'])}·서버까지 {_fmt(srv['p90'])}·"
                   f"인터넷 {_fmt(ext['p90'])}ms (손실 {_fmt(srv['loss_pct'])}/{_fmt(ext['loss_pct'])}%) → {reason}"
                   + (f"  [{'넘김' if action == 'switch' else '되돌림'}{'' if done else ' (시험·못 함)'}]" if action else ""))
             emit("poll", state=ctl.state, kind=kind, kind_ko=KIND(kind) if kind else None, reason=reason,
                  gw=gw["p90"], srv=srv["p90"], ext=ext["p90"], srv_loss=srv["loss_pct"], ext_loss=ext["loss_pct"])
-            if action:
+            if action and not halt:               # 멈추는 중이면 '잠시 뒤 다시 시도' 알림 대신 멈춘 이유가 나감
                 emit("switch" if action == "switch" else "return", done=bool(done), can_switch=can_switch,
-                     state=ctl.state, reason=reason)
+                     state=ctl.state, reason=reason, forced=forced)
+            if alert:
+                emit("alert", kind=kind, kind_ko=KIND(kind), why=no_switch_why, reason=reason)
             log.append({"t": round(now - t0, 1), "state": ctl.state, "kind": kind, "why": why, "action": action,
                         "done": done, "reason": reason, "cut": cut_rec, "gw": gw, "srv": srv, "ext": ext, "own_mbps": own,
                         "phys_mbps": vw.traffic_mbps(traffic.out_phys, now - cfg["window_sec"], now),
                         "nic_bytes": _nic_bytes([alias, bk] if bk else [alias])})
+            if halt:
+                break
     except KeyboardInterrupt:
         print("\n끝냅니다")
     finally:
         end_cut = None
         if guard:
-            was_backup = ctl.state in (vw.BACKUP, vw.TRY_SWITCH)
-            if was_backup:
+            was_backup = phys_backup               # 판단 상태가 아니라 터널이 실제로 있는 곳 (되돌리기가 실패했을 수 있음)
+            if was_backup and not helper_dead:
                 guard.set_metric(normal)
-            if was_backup and use_block and guard.active:
+            if was_backup and use_block and guard.active and not helper_dead:
                 # 예비에 있는 채로 끝나면 서버가 핫스팟으로 계속 보낼 수 있음 → 예비 수신을 잠깐 막아 집으로 돌려놓고 풂
                 vpn.rebind()
                 end_cut = _block_wait(guard, "self", lambda: samples("srv"))
                 guard.set_block("none")
                 print("끝낼 때 예비 정리: " + _block_note(end_cut, "예비", "집"))
             guard.__exit__(None, None, None)       # 도우미가 끝나며 수신 차단 규칙도 지움
+            restored = True
+            if helper_dead and guard.restored is not True:
+                # 죽은 도우미는 우선순위·수신 차단 규칙을 못 되돌린다 → 복구 전용 도우미를 새로 (UAC 없이 될 때만)
+                restored, restore_note = _restore_dead_helper(guard, bk)
+                print(f"우선순위·수신 차단 규칙: {restore_note}")
             vpn.rebind()
-            if was_backup and return_cut and not (end_cut and end_cut.get("ok")):
+            if was_backup and restored and return_cut and not (end_cut and end_cut.get("ok")):
                 # 예비에 있는 채로 끝나면 서버가 핫스팟으로 계속 보낼 수 있음 (감시가 끝난 뒤에도 휴대폰 데이터)
                 end_cut = cut_and_reconnect("backup")
                 print("끝낼 때 예비 정리: " + _cut_note(end_cut))
@@ -768,11 +904,21 @@ def cmd_wifi_vpn_watch(args):
            "rule_version": vw.RULE_VERSION,
            "exit_node": en["name"], "backup_adapter": bk, "can_switch": can_switch, "dry_run": args.dry_run,
            "use_block": use_block, "return_cut": return_cut, "switch_cut": switch_cut, "end_cut": end_cut,
+           "halt": halt, "no_backup": no_backup, "helper_dead": helper_dead,
            "fake": {"kind": args.fake_kind, "after": args.fake_after, "until": args.fake_until} if args.fake_kind else None,
            "config": cfg, "base": base, "polls": log,
            "samples": {k: [(round(t - t0, 2), r) for t, r in samples(k)] for k in p if p[k]},
            "traffic": traffic.record(lambda t: round(t - t0, 2))}
     _save_rec(args.save, "vpn-watch", rec)
+    if halt:
+        # 스스로 멈춤: 이유를 호출한 쪽에 (화면은 service.run_vpn_watch 가 출구 서버를 끄고 알림으로)
+        if helper_dead:
+            halt += f" 우선순위와 수신 차단 규칙은 {restore_note or '프로그램을 다시 켜면 되돌립니다'}."
+        args.stop_reason = halt
+        print(f"VPN 감시를 멈췄습니다: {halt}")
+        if hook is None:
+            print("출구 서버는 켜져 있습니다. 끄려면: python -m netdiag wifi-vpn --off")
+        return 2
     return 0
 
 
