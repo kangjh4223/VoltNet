@@ -88,6 +88,17 @@ def _args(iface, probe_iface=None, **kw):
     return types.SimpleNamespace(**a)
 
 
+def vpn_keep_after(rc, stop_reason, server_dead, keep_requested):
+    """VPN 감시가 끝난 뒤 출구 서버를 켜 둘지 (12-03 사용자 결정, 순수).
+    - 스스로 멈춤(rc != 0, 이유 있음): 이유가 '출구 서버 응답 없음'이면 끔(켜 두면 인터넷이 막힘), 아니면 켜 둠
+      (외장 뽑힘·원래 Wi-Fi 바뀜·도우미 멈춤·우선순위 못 바꿈: 서버는 살아 있어 VPN 은 쓸 수 있음)
+    - 멈춤 요청으로 끝남(rc == 0): 요청이 '켜 둔 채 멈춤'(외장 뽑힘)이면 켜 둠, 사용자가 끄거나 앱 종료면 끔
+    - 시작을 못 함(rc != 0, 이유 없음)·오류: 끔"""
+    if rc:
+        return bool(stop_reason) and not server_dead
+    return rc == 0 and bool(keep_requested)
+
+
 class WifiService:
     available = sys.platform == "win32"
 
@@ -159,8 +170,8 @@ class WifiService:
         from netdiag.experimental.cli import cleanup_leftovers
         before = pending.load()
         out = {"metrics": 0, "profiles": 0, "left_metrics": 0, "left_profiles": 0, "vpn": None, "vpn_left": None}
-        if not getattr(self, "_vpn_active", False):
-            out["vpn"], out["vpn_left"] = vpn.clear_leftover_exit_node()
+        if not getattr(self, "_vpn_active", False) and not getattr(self, "_vpn_kept", None):
+            out["vpn"], out["vpn_left"] = vpn.clear_leftover_exit_node()   # 감시가 멈춘 뒤 일부러 켜 둔 것은 빼고
         if not before["metrics"] and not before["profiles"]:
             return out
         with _captured(progress):
@@ -472,7 +483,10 @@ class WifiService:
     def run_vpn_watch(self, server, stop_event, on_event=None, progress=None):
         """출구 서버(server)를 켜고 VPN 감시(wifi-vpn-watch)를 stop_event 가 켜질 때까지 돌린 뒤 출구 서버를 끈다.
         외장 어댑터가 있으면 예비로 쓴다 (떠나는 쪽 수신 차단 방식, 관리자 도우미 필요). 못 하면 RuntimeError.
-        on_event(kind, data): start / base / poll / switch / return (vpn_cli.cmd_wifi_vpn_watch)."""
+        on_event(kind, data): start / base / poll / switch / return (vpn_cli.cmd_wifi_vpn_watch).
+        (12-03 사용자 결정) 감시가 멈춰도 출구 서버가 살아 있으면 VPN 은 켜 둔다: 스스로 멈췄는데 이유가 서버 응답 없음이
+        아닐 때(외장 뽑힘·Wi-Fi 바뀜·도우미 멈춤 등), 또는 stop_event.keep_exit 가 켜진 채 멈춤을 받았을 때(외장 뽑힘).
+        켜 둔 서버는 vpn_kept() 로 알 수 있고 vpn_off() 로 끈다. 표시 파일은 남겨서 앱이 강제로 끝나도 다음 실행이 끈다."""
         from netdiag.experimental import vpn
         from netdiag.experimental.vpn_cli import _server_close_enough, cmd_wifi_vpn_watch
         last = {"line": ""}
@@ -499,22 +513,43 @@ class WifiService:
                 raise RuntimeError(f"출구 서버 {server} 가 꺼져 있거나 목록에 없습니다" if server else "켜져 있는 출구 서버가 없습니다")
             if not _server_close_enough(st, server, args):
                 raise RuntimeError(last["line"] or "출구 서버가 너무 멉니다")
+            self._vpn_kept = None
             self._vpn_active = True              # 도는 동안에는 정리(cleanup)가 이 출구 서버를 '남은 것'으로 보고 끄지 않게
             vpn.mark_exit_on(server)             # 강제로 끝나도 다음 실행이 끌 수 있게 (vpn.clear_leftover_exit_node)
+            rc, keep = None, False
             try:
                 ok, msg = vpn.use_exit_node(server)
                 if not ok or not (vpn.wait_exit_node(True).get("exit_node") or {}).get("online"):
                     raise RuntimeError(f"출구 서버를 켜지 못했습니다 {msg}".strip())
                 rc = cmd_wifi_vpn_watch(args)
+                keep = vpn_keep_after(rc, getattr(args, "stop_reason", None), getattr(args, "stop_server_dead", False),
+                                      getattr(stop_event, "keep_exit", False))
             finally:
-                # 끝나면 늘 끔 (켠 채 끝나면 서버가 죽었을 때 인터넷이 막힘, 12-02 겪음). 끈 것이 확인될 때만 표시를 지움
-                if vpn.clear_exit_node()[0]:
+                # 켜 둘 이유가 없으면 끔 (켠 채 끝나면 서버가 죽었을 때 인터넷이 막힘, 12-02 겪음). 끈 것이 확인될 때만 표시를 지움.
+                # 오류로 끝나면(rc 없음) 늘 끔
+                if keep:
+                    self._vpn_kept = server
+                elif vpn.clear_exit_node()[0]:
                     vpn.clear_exit_mark()
                 self._vpn_active = False
             if rc:
                 why = getattr(args, "stop_reason", None)   # 도는 중에 스스로 멈춘 이유 (서버·도우미가 죽음, Wi-Fi 가 바뀜)
-                raise RuntimeError(f"{why} 출구 서버를 껐습니다." if why
+                tail = f"VPN({server})은 계속 켜져 있습니다." if keep else "출구 서버를 껐습니다."
+                raise RuntimeError(f"{why} {tail}" if why
                                    else (last["line"] or "VPN 감시를 시작하지 못했습니다"))
+
+    def vpn_kept(self):
+        """감시가 멈춘 뒤 켜 둔 출구 서버 이름 (없으면 None)."""
+        return getattr(self, "_vpn_kept", None)
+
+    def vpn_off(self):
+        """켜 둔 출구 서버를 끈다 (설정 [VPN 끄기]·앱 종료). 반환 (성공, 메시지)."""
+        from netdiag.experimental import vpn
+        ok, msg = vpn.clear_exit_node()
+        if ok:
+            vpn.clear_exit_mark()
+            self._vpn_kept = None
+        return ok, msg
 
     # ------------------------------------------------------------------ 갈아타기
     def switch(self, best, act=None, progress=None):
@@ -735,6 +770,7 @@ class SimWifiService:
         if server not in [s["name"] for s in self.SIM_VPN_SERVERS if s["online"]]:
             raise RuntimeError(f"출구 서버 {server} 가 꺼져 있거나 목록에 없습니다")
         self.vpn_on = server
+        self.vpn_kept_server = None
         try:
             if on_event:
                 on_event("start", dict({"server": server, "backup": self.external, "backup_ssid": "SIM_Hotspot"
@@ -748,7 +784,17 @@ class SimWifiService:
                     on_event(kind, data)
             stop_event.wait()
         finally:
-            self.vpn_on = None
+            if getattr(stop_event, "keep_exit", False):    # 외장 뽑힘: 출구 서버는 켜 둠 (WifiService 와 같게)
+                self.vpn_kept_server = server
+            else:
+                self.vpn_on = None
+
+    def vpn_kept(self):
+        return getattr(self, "vpn_kept_server", None)
+
+    def vpn_off(self):
+        self.vpn_kept_server = self.vpn_on = None
+        return True, ""
 
     def switch(self, best, act=None, progress=None):
         time.sleep(self.delay)

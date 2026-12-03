@@ -26,6 +26,9 @@ LOCK_DIAGNOSIS = "기준점 측정 중에는 진단할 수 없습니다."
 # VPN 감시와 메인 측정은 함께 못 씀 (12-03 사용자 결정): 출구 서버를 켜면 메인 측정의 외부·통신사 ping 이 막힘
 LOCK_VPN_BASELINE = "VPN 감시 중에는 기준점을 측정할 수 없습니다. 설정에서 VPN 감시를 끈 뒤 측정하세요."
 LOCK_VPN_DIAGNOSIS = "VPN 감시 중에는 진단할 수 없습니다. 설정에서 VPN 감시를 끈 뒤 진단하세요."
+# 감시는 멈췄지만 출구 서버를 켜 둔 때 (12-03): 외부 ping 이 터널을 타서 같은 이유로 막음
+LOCK_VPNON_BASELINE = "VPN 이 켜져 있어 기준점을 측정할 수 없습니다. 설정에서 VPN 을 끈 뒤 측정하세요."
+LOCK_VPNON_DIAGNOSIS = "VPN 이 켜져 있어 진단할 수 없습니다. 설정에서 VPN 을 끈 뒤 진단하세요."
 
 
 COMPACT_OPEN_W = 780     # 처음 열 때 가로 (좁은 배치)
@@ -272,6 +275,7 @@ class MainWindow(QMainWindow):
         self.settings_scr.helperAction.connect(self._helper_action)
         if hasattr(self.settings_scr, "vpnToggled"):
             self.settings_scr.vpnToggled.connect(self._vpn)
+            self.settings_scr.vpnOff.connect(self._vpn_off)
 
         # 화면 -> 명령
         self.first.startBaseline.connect(lambda name: self.ctl.start_baseline(name))
@@ -470,12 +474,14 @@ class MainWindow(QMainWindow):
     def _sync_state(self):
         """측정 상태 -> 왼쪽 바 점, 화면별 막기 (측정은 한 번에 하나). VPN 감시가 켜져 있으면 기준점 측정·진단 시작을 막음."""
         st = self.engine.state
-        vpn = getattr(self, "_vpn_on", False) and st not in (DIAGNOSIS, BASELINE)
+        kept = getattr(self, "_vpn_kept", None) and not getattr(self, "_vpn_on", False)
+        vpn = (getattr(self, "_vpn_on", False) or bool(kept)) and st not in (DIAGNOSIS, BASELINE)
+        lock_b, lock_d = (LOCK_VPNON_BASELINE, LOCK_VPNON_DIAGNOSIS) if kept else (LOCK_VPN_BASELINE, LOCK_VPN_DIAGNOSIS)
         self.rail.set_running("diag" if st == DIAGNOSIS else "base" if st == BASELINE else None)
-        self.first.set_lock(LOCK_BASELINE if st == DIAGNOSIS else LOCK_VPN_BASELINE if vpn else None)
+        self.first.set_lock(LOCK_BASELINE if st == DIAGNOSIS else lock_b if vpn else None)
         self.home.set_lock("diagnosis" if st == DIAGNOSIS else "baseline" if st == BASELINE else "vpn" if vpn else None,
-                           LOCK_VPN_DIAGNOSIS if vpn else None)
-        self.idle.set_lock(LOCK_DIAGNOSIS if st == BASELINE else LOCK_VPN_DIAGNOSIS if vpn else None)
+                           lock_d if vpn else None)
+        self.idle.set_lock(LOCK_DIAGNOSIS if st == BASELINE else lock_d if vpn else None)
 
     def _set_subtitle(self, text):
         self.header.subtitle.setText(text)
@@ -610,8 +616,8 @@ class MainWindow(QMainWindow):
         VPN 감시도 외장을 뽑으면 멈춤 (12-03 사용자: 외장으로 넘기는 기능이라). 다시 꽂아도 자동으로 켜지 않음 (켜기는 저장 안 함)."""
         if not error and adapter is None and self.engine.vpn_running():
             self._vpn_unplugged = True
-            self.engine.stop_vpn()
-            self.settings_scr.set_vpn_status("외장 어댑터가 빠져 멈추는 중… (출구 서버를 끕니다)", "warn")
+            self.engine.stop_vpn(keep_exit=True)     # 서버는 살아 있으니 VPN 은 켜 둠 (12-03 사용자 결정)
+            self.settings_scr.set_vpn_status("외장 어댑터가 빠져 자동 넘기기를 멈추는 중… (VPN 은 켜 둡니다)", "warn")
         if error or not self.prefs.get("switch/dual"):
             return
         if adapter is None and self.engine.dual_running():
@@ -722,6 +728,11 @@ class MainWindow(QMainWindow):
             self.engine.stop_vpn()
             s.set_vpn_status("끄는 중… (예비에 있으면 되돌리고 출구 서버를 끕니다)")
 
+    def _vpn_off(self):
+        """설정 [VPN 끄기] · 알림 영역 메뉴: 감시가 멈춘 뒤 켜 둔 출구 서버를 끔."""
+        if self.engine.vpn_off():
+            self.settings_scr.set_vpn_off_busy()
+
     def _on_vpn(self, t, d):
         s = self.settings_scr
         if t == "vpn_options":
@@ -732,16 +743,33 @@ class MainWindow(QMainWindow):
             s.set_vpn_running(running)
             self.scan.set_locked(running or self.engine.dual_running())
             self._vpn_on = running                # 도는 동안 기준점 측정·진단 시작도 막음 (홈·진단 대기·기준점 화면)
+            kept = None if running else d.get("kept")   # 감시는 멈췄지만 출구 서버를 켜 둠 (12-03): 켜 둔 동안도 측정 막음
+            self._vpn_kept = kept
+            s.set_vpn_kept(kept)
             self._sync_state()
             if running:
                 self._vpn_info = {"server": d.get("server"), "backup": None}
                 self._vpn_unplugged = False
+            elif d.get("off"):                    # [VPN 끄기] 결과
+                if d.get("error"):
+                    s.set_vpn_status(f"VPN 을 끄지 못했습니다 · {d['error']}", "warn")
+                    self.toast.show_text(f"VPN 을 끄지 못했습니다: {d['error']}", "warn")
+                else:
+                    s.set_vpn_status("")
+                    self.toast.show_text("VPN(출구 서버)을 껐습니다.")
             elif getattr(self, "_vpn_unplugged", False):
                 self._vpn_unplugged = False
-                s.set_vpn_status("외장 어댑터가 빠져 멈췄습니다. 출구 서버도 껐습니다. 다시 꽂은 뒤 켜세요.", "warn")
-                self.toast.show_text("외장 어댑터가 빠져 VPN 감시를 멈췄습니다.", "warn")
-                # 창을 안 보고 있으면 Windows 알림 (12-03 사용자: 백그라운드에서 멈춘 걸 모르면 VPN 없이 쓰게 됨)
-                self.notify("VPN 감시를 멈췄습니다", "외장 어댑터가 빠져 멈추고 출구 서버를 껐습니다.", warn=True)
+                if kept:
+                    s.set_vpn_status("외장 어댑터가 빠져 자동 넘기기를 멈췄습니다. VPN 은 계속 켜져 있습니다. "
+                                     "다시 꽂은 뒤 VPN 감시를 켜세요.", "warn")
+                    self.toast.show_text("외장 어댑터가 빠져 자동 넘기기를 멈췄습니다. VPN 은 계속 켜져 있습니다.", "warn")
+                    # 창을 안 보고 있으면 Windows 알림 (12-03 사용자: 백그라운드에서 멈춘 걸 모르면 감시 없이 쓰게 됨)
+                    self.notify("VPN 감시를 멈췄습니다", "외장 어댑터가 빠져 자동 넘기기를 멈췄습니다. VPN 은 계속 켜져 있습니다.",
+                                warn=True)
+                else:
+                    s.set_vpn_status("외장 어댑터가 빠져 멈췄습니다. 출구 서버도 껐습니다. 다시 꽂은 뒤 켜세요.", "warn")
+                    self.toast.show_text("외장 어댑터가 빠져 VPN 감시를 멈췄습니다.", "warn")
+                    self.notify("VPN 감시를 멈췄습니다", "외장 어댑터가 빠져 멈추고 출구 서버를 껐습니다.", warn=True)
             elif d.get("error"):
                 s.set_vpn_status(f"멈춤 · {d['error']}", "warn")
                 self.toast.show_text(f"VPN 감시를 멈췄습니다: {d['error']}", "warn")
@@ -1326,6 +1354,10 @@ class MainWindow(QMainWindow):
             self.toast.show_text("VPN 감시를 끄는 중…")
             QApplication.processEvents()
             self.engine.stop_vpn(wait=40)
+        if self.engine.vpn_kept():               # 감시가 멈춘 뒤 켜 둔 출구 서버: 앱을 끝내면 끔 (12-03 사용자 결정)
+            self.toast.show_text("VPN 을 끄는 중…")
+            QApplication.processEvents()
+            self.engine.vpn_off(wait=15)
         event.accept()
         if self.tray:
             self.tray.remove()
