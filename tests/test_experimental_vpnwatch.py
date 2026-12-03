@@ -144,3 +144,70 @@ def test_traffic_judges_on_tunnel_and_keeps_physical(monkeypatch):
     monkeypatch.setattr(vpn_cli, "_nic_names", lambda: ["Wi-Fi"])                       # 터널 어댑터가 없으면 실제 어댑터로
     tr2 = vpn_cli._Traffic(["Wi-Fi"])
     assert tr2.source == "physical"
+
+
+def test_tunnel_moved_by_byte_share():
+    from netdiag.experimental.vpn_cli import tunnel_moved
+    b0 = {"Wi-Fi": 1000, "Wi-Fi 2": 1000}
+    assert tunnel_moved(b0, {"Wi-Fi": 2000, "Wi-Fi 2": 9000}, "Wi-Fi 2", "Wi-Fi")[0] is True     # 12-03 옮겨 간 실행처럼
+    assert tunnel_moved(b0, {"Wi-Fi": 9000, "Wi-Fi 2": 1500}, "Wi-Fi 2", "Wi-Fi")[0] is False    # 명령은 됐는데 내장에 남음
+    assert tunnel_moved(b0, {"Wi-Fi": 1500, "Wi-Fi 2": 1200}, "Wi-Fi 2", "Wi-Fi")[0] is None     # 흐른 양이 적어 모름
+
+
+def test_replies_after():
+    from netdiag.experimental.vpn_cli import replies_after
+    s = [(10.0, 30), (11.0, None), (12.0, None), (13.0, 31)]
+    assert replies_after(s, 12.5)                     # 끊은 뒤 응답이 옴 = 서버가 집으로 보냄
+    assert not replies_after(s, 13.0)                 # 그 뒤 응답 없음
+    assert not replies_after([(14.0, None)], 12.5)    # 손실만
+    assert not replies_after(None, 0)
+
+
+def test_return_cut_waits_for_server_then_reconnects(monkeypatch):
+    """되돌릴 때 예비를 끊고, 끊은 뒤 서버 응답이 오면(최소 시간 지난 뒤) 다시 붙인다 (12-03 back-cut 시험)."""
+    from netdiag.experimental import probe_live as pl
+    from netdiag.experimental import vpn_cli
+    clock = {"t": 1000.0}
+    calls = []
+    monkeypatch.setattr(vpn_cli.time, "time", lambda: clock["t"])
+    monkeypatch.setattr(vpn_cli.time, "sleep", lambda s: clock.__setitem__("t", clock["t"] + s))
+    monkeypatch.setattr(pl, "disconnect", lambda a: calls.append(("disconnect", a)))
+    monkeypatch.setattr(pl, "connect", lambda a, prof, ssid, timeout=0: calls.append(("connect", a, prof)) or (True, 1.8, None, ""))
+    samples = [(999.0, 30)]
+
+    def srv():                                         # 끊고 1초 뒤부터 응답이 다시 옴
+        if clock["t"] >= 1001.0 and samples[-1][0] < clock["t"]:
+            samples.append((clock["t"], 30))
+        return samples
+    r = vpn_cli._return_cut("Wi-Fi 2", "hot", "hot", srv)
+    assert calls == [("disconnect", "Wi-Fi 2"), ("connect", "Wi-Fi 2", "hot")]
+    assert r["server_back"] and r["reconnect_ok"]
+    assert vpn_cli.RETURN_CUT_MIN <= r["off_sec"] < vpn_cli.RETURN_CUT_MIN + 1    # 바로 돌아와도 최소 시간은 끊어 둠
+
+    clock["t"], calls[:] = 2000.0, []
+    r = vpn_cli._return_cut("Wi-Fi 2", "hot", "hot", lambda: [(1999.0, 30), (2005.0, None)])   # 응답이 안 옴
+    assert not r["server_back"] and r["off_sec"] >= vpn_cli.RETURN_CUT_MAX
+    assert calls[-1][0] == "connect"                   # 그래도 예비는 다시 붙임
+
+
+def test_confirm_move_uses_sent_bytes(monkeypatch):
+    """넘김 확인은 보내는 바이트로 (12-03: 받는 쪽은 서버가 골라 집에 남아도, 보내는 쪽이 옮겨 갔으면 넘어간 것)."""
+    from netdiag.experimental import vpn_cli
+    monkeypatch.setattr(vpn_cli.time, "sleep", lambda s: None)
+    rebinds = []
+    monkeypatch.setattr(vpn_cli.vpn, "rebind", lambda: rebinds.append(1) or True)
+    sent = iter([{"Wi-Fi 2": 0, "Wi-Fi": 0}, {"Wi-Fi 2": 9000, "Wi-Fi": 300}])
+    monkeypatch.setattr(vpn_cli, "_nic_sent", lambda names: next(sent))
+    monkeypatch.setattr(vpn_cli, "_nic_bytes", lambda names: (_ for _ in ()).throw(AssertionError("합계로 보면 안 됨")))
+    ok, note = vpn_cli._confirm_move("Wi-Fi 2", "Wi-Fi")
+    assert ok and "보내기" in note and not rebinds                  # 받는 쪽(합계)은 안 봄
+
+    sent = iter([{"Wi-Fi 2": 0, "Wi-Fi": 0}, {"Wi-Fi 2": 100, "Wi-Fi": 9000},   # 보내기도 내장에 남음 → rebind 한 번 더
+                 {"Wi-Fi 2": 0, "Wi-Fi": 0}, {"Wi-Fi 2": 150, "Wi-Fi": 9000}])
+    monkeypatch.setattr(vpn_cli, "_nic_sent", lambda names: next(sent))
+    ok, _ = vpn_cli._confirm_move("Wi-Fi 2", "Wi-Fi")
+    assert not ok and len(rebinds) == 1
+
+    sent = iter([{"Wi-Fi 2": 0, "Wi-Fi": 0}, {"Wi-Fi 2": 200, "Wi-Fi": 100}])       # 보낸 양이 아주 적으면 모름 → 막지 않음
+    monkeypatch.setattr(vpn_cli, "_nic_sent", lambda names: next(sent))
+    assert vpn_cli._confirm_move("Wi-Fi 2", "Wi-Fi")[0]
