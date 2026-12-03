@@ -218,3 +218,40 @@ def test_cut_note_names_the_side():
     r = {"server_back": True, "off_sec": 2.1, "reconnect_ok": True, "reconnect_note": ""}
     assert _cut_note(r) == "서버가 집으로 보냄, 예비 2.1초 끊음 → 다시 연결 됨"
     assert _cut_note(r, "내장", "예비").startswith("서버가 예비로 보냄, 내장 2.1초")
+
+
+def test_guard_body_firewall_command_is_narrow():
+    """도우미의 수신 차단 명령: 대상 세 값만, 이름·포트·방향 고정, 시작·끝에 지움 (12-03)."""
+    from netdiag.experimental.elevate import FW_RULE, _restore_block, guard_body
+    body = guard_body()
+    assert "@('none', 'self', 'other') -ccontains $p[1]" in body
+    assert f"$fwName = '{FW_RULE}'; $fwPort = 41641" in body
+    assert "-Direction Inbound -Protocol UDP -LocalPort $fwPort" in body
+    assert body.count("Remove-NetFirewallRule") >= 3                 # 시작 + 명령마다 + 끝(복구 공통 부분)
+    assert f"Get-NetFirewallRule -DisplayName '{FW_RULE}'" in _restore_block(0)
+
+
+def test_set_block_writes_command_and_reads_result(tmp_path, monkeypatch):
+    from netdiag.experimental import elevate
+    g = elevate.MetricGuard("Wi-Fi 2")
+    g.active, g.dir = True, str(tmp_path)
+    monkeypatch.setattr(elevate.time, "sleep", lambda s: (tmp_path / "fw_ok_1").touch())
+    assert g.set_block("other") and g.block == "other"
+    assert (tmp_path / "fw").read_text() == "1,other"
+    assert not g.set_block("everything")                             # 정해진 세 값 말고는 보내지도 않음
+
+
+def test_block_wait_waits_for_server(monkeypatch):
+    from netdiag.experimental import vpn_cli
+    clock = {"t": 100.0}
+    monkeypatch.setattr(vpn_cli.time, "time", lambda: clock["t"])
+    monkeypatch.setattr(vpn_cli.time, "sleep", lambda s: clock.__setitem__("t", clock["t"] + s))
+
+    class G:
+        def set_block(self, target):
+            self.target = target
+            return True
+    g = G()
+    r = vpn_cli._block_wait(g, "self", lambda: [(99.0, 30), (103.0, 31)])
+    assert g.target == "self" and r["ok"] and r["server_back"] and 2.0 <= r["wait_sec"] < 4
+    assert vpn_cli._block_note(r, "예비", "집").startswith("예비 수신 차단 → 서버가 집으로 보냄")

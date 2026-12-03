@@ -163,8 +163,11 @@ def rebind():
     """터널 바깥 길(UDP)을 지금 기본 경로 어댑터로 다시 잡게 함 (`tailscale debug rebind`). 반환 성공 여부.
     12-02 실측: Tailscale 은 우선순위(메트릭)를 낮춰 되돌려도 터널을 원래 어댑터로 옮기지 않았다 (외장으로 한 번 옮긴 뒤 계속 외장,
     다운로드 3초에 내장 0MB / 외장 24MB). rebind 하자 바로 내장으로 (내장 10.7MB / 외장 0MB). 그래서 예비로 넘기거나 되돌릴 때마다 부른다.
-    'debug' 명령이라 Tailscale 버전이 바뀌면 동작이 달라질 수 있다."""
+    'debug' 명령이라 Tailscale 버전이 바뀌면 동작이 달라질 수 있다.
+    12-03 (v1.104.7 소스를 읽은 답): `debug rebind` 는 소켓만 다시 열고 새 공인 주소를 다시 알리는 일(ReSTUN)은 안 한다.
+    그러면 상대가 옛 주소가 든 목록을 계속 쓸 수 있어서 바로 뒤에 `debug restun` 을 붙인다. rebind 는 실패해도 0 을 돌려준다."""
     rc, _, _ = _ts(["debug", "rebind"])
+    _ts(["debug", "restun"])
     return rc == 0
 
 

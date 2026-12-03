@@ -506,6 +506,30 @@ def _cut_reconnect(iface, profile, ssid, srv_samples, reconnect_timeout=30.0):
 _return_cut = _cut_reconnect        # 예전 이름 (되돌릴 때만 쓰던 때)
 
 
+def _block_wait(guard, target, srv_samples):
+    """떠나는 쪽 어댑터로 들어오는 Tailscale UDP 를 막고(도우미 set_block), 터널 너머 서버 응답이 다시 올 때까지 기다린다
+    (최소 RETURN_CUT_MIN, 최대 RETURN_CUT_MAX). Wi-Fi 는 끊지 않는다. 반환 dict (기록용).
+    12-03 확인 (reports/vpn-watch-live/nudge-fw-summary.md): 예비에 있는 동안 내장 수신을 막자 서버가 약 2초 안에 핫스팟으로
+    옮기고 막는 동안 머묾. 서버의 Tailscale 은 지연만으로 고르고 두 경로가 살아 있으면 지금 경로를 유지하므로, 떠나는 쪽이
+    답하지 못하게 하는 것이 서버를 옮기는 방법 (Wi-Fi 끊기와 같은 효과, 끊김·다른 Wi-Fi 자동 연결 없음, 그 어댑터 측정은 계속)."""
+    t0 = time.time()
+    ok = guard.set_block(target)
+    back = False
+    while ok and time.time() - t0 < RETURN_CUT_MAX:
+        time.sleep(0.5)
+        if time.time() - t0 >= RETURN_CUT_MIN and replies_after(srv_samples(), t0 + RETURN_CUT_SETTLE):
+            back = True
+            break
+    return {"block": target, "ok": ok, "server_back": back, "wait_sec": round(time.time() - t0, 1)}
+
+
+def _block_note(r, blocked_name, to_name):
+    if not r["ok"]:
+        return f"{blocked_name} 수신 차단 실패"
+    return (f"{blocked_name} 수신 차단 → " + (f"서버가 {_ro(to_name)} 보냄 ({r['wait_sec']}초)" if r["server_back"]
+                                             else f"{r['wait_sec']}초 안에 서버 응답 없음"))
+
+
 def _ro(word):
     """'집으로' / '예비로' (받침이 없거나 ㄹ 받침이면 '로')."""
     c = ord(word[-1]) - 0xAC00 if word else -1
@@ -552,11 +576,12 @@ def cmd_wifi_vpn_watch(args):
     in_ssid = ist.get("ssid")
     in_profile = ist.get("profile") or in_ssid
     switch_cut = can_switch and bool(in_ssid) and not args.keep_primary
+    use_block = can_switch and not args.no_block      # 기본: 떠나는 쪽 수신 차단 (실패하면 위의 끊기로)
     print(f"VPN 감시: exit node {en['name']} · 서버까지 = 서버 터널 주소 ping · 인터넷 = {cfg['ext_host']} (터널로)")
     print("예비: " + (f"{bk} ({'연결됨' if bip else '연결 안 됨'})" if bk else "없음 (감시만)")
           + (" · 시험 모드(넘기지 않음)" if args.dry_run else "")
-          + (" · 넘길 때 내장을 잠깐 끊음" if switch_cut else "")
-          + (" · 되돌릴 때 예비를 잠깐 끊음" if return_cut else ""))
+          + (" · 넘기고 되돌릴 때 떠나는 쪽 Tailscale 수신을 막음" if use_block else
+             (" · 넘길 때 내장을 잠깐 끊음" if switch_cut else "") + (" · 되돌릴 때 예비를 잠깐 끊음" if return_cut else "")))
     if args.fake_kind:
         print(f"※ 확인용: {args.fake_after:.0f}초 뒤부터 판단을 '{vw.KIND_KO[args.fake_kind]}' 로 바꿔 넣습니다 (실제 측정은 그대로 기록)")
 
@@ -636,14 +661,32 @@ def cmd_wifi_vpn_watch(args):
             if action and can_switch:
                 m = bridge_metric([c["metric"] for c in current_metrics(alias)]) if action == "switch" else normal
                 done = m is not None and guard.set_metric(m)
-                if done and action != "switch" and return_cut:
+                if done and action != "switch" and use_block:
+                    vpn.rebind()                  # 보내는 쪽은 내장으로 (도우미가 경로 알림도 일으킴)
+                    # 받는 쪽(서버가 고름)도 집으로: 예비 수신을 잠깐 막고, 서버가 집으로 보내면 풂
+                    cut_rec = _block_wait(guard, "self", lambda: samples("srv"))
+                    unblocked = guard.set_block("none")
+                    reason += f" ({_block_note(cut_rec, '예비', '집')}{'' if unblocked else ', 차단 풀기 실패'})"
+                    if not cut_rec["ok"] and return_cut:
+                        cut_rec = cut_and_reconnect("backup")
+                        reason += f" → 대신 ({_cut_note(cut_rec)})"
+                    ctl.since = time.time()       # 확인 구간은 옮겨 간 뒤부터
+                elif done and action != "switch" and return_cut:
                     vpn.rebind()                  # 보내는 쪽은 내장으로
                     cut_rec = cut_and_reconnect("backup")  # 받는 쪽(서버가 고름)도 집으로: 예비를 잠깐 끊음
                     reason += f" ({_cut_note(cut_rec)})"
                     ctl.since = time.time()       # 확인 구간은 옮겨 간 뒤부터 (끊는 동안의 손실이 섞이지 않게)
                 elif done:
                     vpn.rebind()                  # 터널이 새 기본 경로를 따라가게 (안 하면 메트릭을 되돌려도 외장에 남음)
-                    if action == "switch" and switch_cut:
+                    if action == "switch" and use_block:
+                        # 나빠진 내장으로 들어오는 수신을 막아 서버가 예비로 보내게. 예비에 있는 동안 계속 막아 둔다
+                        # (12-03: 내장이 살아 있으면 서버는 손실 중이어도 지연이 짧은 집 경로로 돌아감)
+                        cut_rec = _block_wait(guard, "other", lambda: samples("srv"))
+                        reason += f" ({_block_note(cut_rec, '내장', '예비')})"
+                        if not cut_rec["ok"] and switch_cut:
+                            cut_rec = cut_and_reconnect("primary")
+                            reason += f" → 대신 ({_cut_note(cut_rec, '내장', '예비')})"
+                    elif action == "switch" and switch_cut:
                         # 나빠진 내장을 잠깐 끊어 보내기·받기 모두 예비로 (12-03 실제 손실 시험: 안 끊으면 9번 연속 못 넘김)
                         cut_rec = cut_and_reconnect("primary")
                         reason += f" ({_cut_note(cut_rec, '내장', '예비')})"
@@ -654,6 +697,8 @@ def cmd_wifi_vpn_watch(args):
                     if not moved and action == "switch":
                         # 실제로 안 옮겨 갔으면 '넘겨 봤는데 안 나음'으로 잘못 판단하지 않게 원래대로 (되돌린 효과 없음 대기도 안 함)
                         guard.set_metric(normal)
+                        if guard.block:
+                            guard.set_block("none")
                         vpn.rebind()
                         ctl._go(vw.PRIMARY, now)
                         reason += f" → 터널이 예비로 안 옮겨 가서 넘기지 못함 ({move_note})"
@@ -675,9 +720,15 @@ def cmd_wifi_vpn_watch(args):
             was_backup = ctl.state in (vw.BACKUP, vw.TRY_SWITCH)
             if was_backup:
                 guard.set_metric(normal)
-            guard.__exit__(None, None, None)
+            if was_backup and use_block and guard.active:
+                # 예비에 있는 채로 끝나면 서버가 핫스팟으로 계속 보낼 수 있음 → 예비 수신을 잠깐 막아 집으로 돌려놓고 풂
+                vpn.rebind()
+                end_cut = _block_wait(guard, "self", lambda: samples("srv"))
+                guard.set_block("none")
+                print("끝낼 때 예비 정리: " + _block_note(end_cut, "예비", "집"))
+            guard.__exit__(None, None, None)       # 도우미가 끝나며 수신 차단 규칙도 지움
             vpn.rebind()
-            if was_backup and return_cut:
+            if was_backup and return_cut and not (end_cut and end_cut.get("ok")):
                 # 예비에 있는 채로 끝나면 서버가 핫스팟으로 계속 보낼 수 있음 (감시가 끝난 뒤에도 휴대폰 데이터)
                 end_cut = cut_and_reconnect("backup")
                 print("끝낼 때 예비 정리: " + _cut_note(end_cut))
@@ -688,7 +739,7 @@ def cmd_wifi_vpn_watch(args):
     rec = {"kind": "vpn-watch", "time": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(t0)), "code": _git_rev(),
            "rule_version": vw.RULE_VERSION,
            "exit_node": en["name"], "backup_adapter": bk, "can_switch": can_switch, "dry_run": args.dry_run,
-           "return_cut": return_cut, "switch_cut": switch_cut, "end_cut": end_cut,
+           "use_block": use_block, "return_cut": return_cut, "switch_cut": switch_cut, "end_cut": end_cut,
            "fake": {"kind": args.fake_kind, "after": args.fake_after, "until": args.fake_until} if args.fake_kind else None,
            "config": cfg, "base": base, "polls": log,
            "samples": {k: [(round(t - t0, 2), r) for t, r in samples(k)] for k in p if p[k]},
@@ -909,6 +960,8 @@ def add_parsers(sub):
     s.add_argument("--dry-run", action="store_true", help="판단만, 우선순위는 안 바꿈")
     s.add_argument("--keep-backup", action="store_true",
                    help="되돌릴 때 예비 연결을 끊지 않음 (예전 방식. 서버가 예비로 계속 보낼 수 있음)")
+    s.add_argument("--no-block", action="store_true",
+                   help="떠나는 쪽 Tailscale 수신 차단(도우미의 방화벽 규칙)을 쓰지 않고 Wi-Fi 잠깐 끊기로 (예전 방식)")
     s.add_argument("--keep-primary", action="store_true",
                    help="넘길 때 내장 연결을 끊지 않음 (예전 방식. 실제 회선 문제에서 넘기지 못하는 일이 잦았음)")
     s.add_argument("--fast", action="store_true", help="확인용으로 시간 값을 짧게 (평소 20초, 확인 12초, 예비 머묾 40초)")

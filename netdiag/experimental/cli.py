@@ -1084,7 +1084,8 @@ def cmd_wifi_setup(args):
     print(f"  - {taskhelper.install_dir()} 에 도우미(관리자만 고칠 수 있게)와 허용 어댑터 목록")
     print(f"  - 작업 스케줄러에 '{taskhelper.TASK_NAME}' (지금 사용자, 가장 높은 권한)")
     print(f"  - 허용 어댑터: {args.probe_iface} ({w.get('description')}){' 외 ' + str(len(guids) - 1) + '개' if len(guids) > 1 else ''}")
-    print("  - 도우미가 하는 일은 허용 어댑터의 우선순위(메트릭) 바꾸기·되돌리기뿐이에요. 지우기: wifi-setup --remove")
+    print("  - 도우미가 하는 일은 허용 어댑터의 우선순위(메트릭) 바꾸기·되돌리기와, VPN 감시 중 Tailscale UDP(41641)")
+    print("    수신 차단 규칙 'netdiag-ts-block' 넣고 지우기(끝나면 늘 지움)뿐입니다. 지우기: wifi-setup --remove")
     ok, why = taskhelper.install(guids)
     if not ok:
         sys.exit(f"설치하지 못했어요: {why}")

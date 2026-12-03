@@ -18,7 +18,9 @@
   2. 요청 파일은 사용자가 쓸 수 있으므로 **데이터로만** 다룬다: mode 는 guard/restore 만, guid 는 allowed.json 목록에 있어야 함,
      어댑터 이름은 요청을 믿지 않고 GUID 로 다시 찾음, metric 1~9999 정수, ppid 정수, wait 0~600, 복구 값은 af 2/23·Enabled/
      Disabled·1~9999 만, 결과 폴더는 %LOCALAPPDATA% 아래 이미 있는 폴더만 (관리자로 아무 데나 파일을 만들지 않게).
-  3. 할 수 있는 일은 '등록된 외장 어댑터의 인터페이스 메트릭 바꾸기·되돌리기' 하나뿐. 다른 명령은 받지 않는다.
+  3. 할 수 있는 일은 '등록된 외장 어댑터의 인터페이스 메트릭(+ 그 기본 경로의 경로 메트릭) 바꾸기·되돌리기'와
+     (12-03, VPN 감시) 'Tailscale 바깥 UDP(41641) 수신 차단 규칙 하나를 넣고 지우기' 뿐. 규칙 이름·포트·방향은 고정이고
+     대상은 none/self/other 세 값만 받는다 (elevate.guard_body). 도우미가 시작·끝·복구할 때 그 규칙을 지운다. 다른 명령은 받지 않는다.
   4. 작업은 지금 사용자에게만 묶임 (다른 사용자가 실행 못 함). 숨기지 않음 (작업 스케줄러에서 보임).
 """
 import hashlib
@@ -126,7 +128,7 @@ try {{
   $act = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument ('-NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -File "' + (Join-Path $d 'helper.ps1') + '"')
   $pr = New-ScheduledTaskPrincipal -UserId {_ps(user)} -LogonType Interactive -RunLevel Highest
   $set = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -MultipleInstances Parallel -ExecutionTimeLimit (New-TimeSpan -Hours 2)
-  Register-ScheduledTask -TaskName '{TASK_LEAF}' -TaskPath '{TASK_PATH}' -Action $act -Principal $pr -Settings $set -Description 'netdiag: 외장 측정 어댑터 우선순위(메트릭) 바꾸기·되돌리기 (wifi-setup --remove 로 제거)' -Force | Out-Null
+  Register-ScheduledTask -TaskName '{TASK_LEAF}' -TaskPath '{TASK_PATH}' -Action $act -Principal $pr -Settings $set -Description 'netdiag: 외장 측정 어댑터 우선순위(메트릭) 바꾸기·되돌리기, VPN 감시용 Tailscale UDP 수신 차단 규칙 넣고 지우기 (wifi-setup --remove 로 제거)' -Force | Out-Null
   New-Item -ItemType File -Force (Join-Path $res 'done_ok') | Out-Null
 }} catch {{
   Set-Content -Encoding UTF8 (Join-Path $res 'error.txt') $_.Exception.Message
@@ -140,6 +142,7 @@ def remove_script(result_dir):
     return f"""$ErrorActionPreference = 'SilentlyContinue'
 $res = {_ps(result_dir)}
 Unregister-ScheduledTask -TaskName '{TASK_LEAF}' -TaskPath '{TASK_PATH}' -Confirm:$false
+Get-NetFirewallRule -DisplayName 'netdiag-ts-block' -ErrorAction SilentlyContinue | Remove-NetFirewallRule
 Remove-Item -LiteralPath (Join-Path $env:ProgramData 'netdiag') -Recurse -Force
 $left = (Get-ScheduledTask -TaskName '{TASK_LEAF}' -TaskPath '{TASK_PATH}' -ErrorAction SilentlyContinue) -or (Test-Path (Join-Path $env:ProgramData 'netdiag'))
 New-Item -ItemType File -Force (Join-Path $res $(if ($left) {{ 'done_bad' }} else {{ 'done_ok' }})) | Out-Null
