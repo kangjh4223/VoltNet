@@ -615,6 +615,19 @@ def cmd_wifi_vpn_watch(args):
             r["ip_changed"] = True
         return r
 
+    # 화면에서 돌릴 때 (service.run_vpn_watch, 12-03): stop_event 가 켜지면 멈추고, on_event(kind, data) 로 상태를 바로 알림.
+    # kind: start / base / poll / switch / return. 콘솔에서는 둘 다 없음 (print 만)
+    stop = getattr(args, "stop_event", None)
+    hook = getattr(args, "on_event", None)
+
+    def emit(event, **data):
+        # 첫 인자 이름을 'kind' 로 하면 판단 알림의 data 'kind' 와 겹쳐 TypeError 로 감시가 멈춤 (12-03 실기에서 겪음)
+        if hook:
+            try:
+                hook(event, data)
+            except Exception:
+                pass
+
     inner = [c["metric"] for c in current_metrics(alias)]
     normal = max(500, (max(inner) + 10) if inner else 0)
     t0 = time.time()
@@ -634,8 +647,15 @@ def cmd_wifi_vpn_watch(args):
         t0 = time.time()
         ctl = vw.Controller(cfg, now=t0)
         end = t0 + args.minutes * 60 if args.minutes else None
+        emit("start", server=en["name"], backup=bk if can_switch else None,
+             backup_ssid=bk_ssid if can_switch else None, base_sec=cfg["base_sec"],
+             method=("block" if use_block else "cut" if (switch_cut or return_cut) else None) if can_switch else None)
         while end is None or time.time() < end:
-            time.sleep(5)
+            if stop is not None:
+                if stop.wait(5):
+                    break
+            else:
+                time.sleep(5)
             now = time.time()
             on_backup = ctl.state in (vw.BACKUP, vw.TRY_SWITCH)
             since = max(now - cfg["window_sec"], ctl.since)
@@ -645,10 +665,13 @@ def cmd_wifi_vpn_watch(args):
                 if now - t0 < cfg["base_sec"]:
                     print(f"[{time.strftime('%H:%M:%S')}] 평소 재는 중 ({now - t0:.0f}/{cfg['base_sec']}초) · "
                           f"공유기 {_fmt(gw['p90'])} · 서버까지 {_fmt(srv['p90'])} · 인터넷 {_fmt(ext['p90'])}ms")
+                    emit("poll", state="base", elapsed=round(now - t0), base_sec=cfg["base_sec"],
+                         gw=gw["p90"], srv=srv["p90"], ext=ext["p90"])
                     continue
                 g0, s0, e0 = (vw.stats(samples(k), t0, now) for k in ("gw", "srv", "ext"))
                 base = vw.make_base(g0, s0, e0)
                 print(f"평소: 공유기 p90 {_fmt(g0['p90'])} · 서버까지 p90 {_fmt(s0['p90'])} · 인터넷 p90 {_fmt(e0['p90'])}ms")
+                emit("base", gw=g0["p90"], srv=s0["p90"], ext=e0["p90"])
                 ctl.since = now
                 continue
             own = vw.traffic_mbps(traffic.out, now - cfg["window_sec"], now)
@@ -708,6 +731,11 @@ def cmd_wifi_vpn_watch(args):
             print(f"[{time.strftime('%H:%M:%S')}] {ctl.state:<10} 공유기 {_fmt(gw['p90'])}·서버까지 {_fmt(srv['p90'])}·"
                   f"인터넷 {_fmt(ext['p90'])}ms (손실 {_fmt(srv['loss_pct'])}/{_fmt(ext['loss_pct'])}%) → {reason}"
                   + (f"  [{'넘김' if action == 'switch' else '되돌림'}{'' if done else ' (시험·못 함)'}]" if action else ""))
+            emit("poll", state=ctl.state, kind=kind, kind_ko=KIND(kind) if kind else None, reason=reason,
+                 gw=gw["p90"], srv=srv["p90"], ext=ext["p90"], srv_loss=srv["loss_pct"], ext_loss=ext["loss_pct"])
+            if action:
+                emit("switch" if action == "switch" else "return", done=bool(done), can_switch=can_switch,
+                     state=ctl.state, reason=reason)
             log.append({"t": round(now - t0, 1), "state": ctl.state, "kind": kind, "why": why, "action": action,
                         "done": done, "reason": reason, "cut": cut_rec, "gw": gw, "srv": srv, "ext": ext, "own_mbps": own,
                         "phys_mbps": vw.traffic_mbps(traffic.out_phys, now - cfg["window_sec"], now),

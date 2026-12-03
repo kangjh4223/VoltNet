@@ -713,3 +713,73 @@ def test_login_dialog_sibling_checkbox():
     d.also.setChecked(False)
     assert not d.include_extra()
     assert PasswordDialog(["School"], login=True).also is None
+
+
+def test_vpn_watch_toggle_runs_and_reports():
+    """VPN 감시 (설정 'VPN', 12-03): 서버 목록 → 켜면 돌고 상태를 보여 줌, 넘김·복귀를 알림 + 판정 기록,
+    도는 동안 예비 연결·탐색 측정은 막음, 끄면 멈춤. 켜기는 저장하지 않음 (서버만 기억)."""
+    svc = SimWifiService(delay=0.05, external="Wi-Fi 2")
+    svc.vpn_script = [("base", {"gw": 3, "srv": 40, "ext": 45}),
+                      ("poll", {"state": "primary"}),
+                      ("switch", {"done": True, "state": "try_switch"}),
+                      ("poll", {"state": "backup"}),
+                      ("return", {"done": True, "state": "try_return"})]
+    app, eng, win = _scan_window(svc)
+    win.rail.settings.click()
+    s = win.settings_scr
+    assert _pump(app, 3, lambda: s.vpn.isEnabled() and s.selected_vpn_server() == "sim-exit")
+    assert win.prefs.get("vpn/server") == "sim-exit"
+    assert "(꺼짐)" in s.vpn_combo.itemText(1)                       # 꺼진 서버는 보이지만 못 고름
+    s.vpn.click()
+    assert _pump(app, 3, eng.vpn_running) and s.vpn.isChecked()
+    assert _pump(app, 3, lambda: not s.dual.isEnabled() and win.scan.locked)    # 같은 외장을 쓰는 기능은 막음
+    titles = lambda: [e[1] for e in win.diag.timeline.entries]
+    assert _pump(app, 5, lambda: "VPN: 예비 Wi-Fi 로 넘김" in titles() and "VPN: 원래 Wi-Fi 로 복귀" in titles())
+    assert "sim-exit" in s.vpn_row.desc.text()
+    assert not eng.request_wifi_measure() and not eng.start_dual()
+    s.vpn.click()                                                    # 끄기
+    assert _pump(app, 3, lambda: not eng.vpn_running() and not s.vpn.isChecked() and s.dual.isEnabled())
+    assert _pump(app, 3, lambda: not win.scan.locked)
+    win._closing = True
+    win.close()
+
+
+def test_vpn_refused_while_dual_runs():
+    svc = SimWifiService(delay=0.05, external="Wi-Fi 2")
+    app, eng, win = _scan_window(svc)
+    win.rail.settings.click()
+    s = win.settings_scr
+    assert _pump(app, 3, lambda: s.dual.isEnabled() and s.selected_vpn_server())
+    s.dual.click()
+    assert _pump(app, 3, lambda: eng.dual_running() and not s.vpn.isEnabled())
+    assert not eng.start_vpn("sim-exit")
+    eng.stop_dual(wait=2)
+    assert _pump(app, 3, lambda: not eng.dual_running() and s.vpn.isEnabled())
+    win._closing = True
+    win.close()
+
+
+def test_vpn_needs_external_and_stops_when_unplugged():
+    """VPN 감시는 외장으로 넘기는 기능이라 외장이 있어야 켤 수 있고, 도중에 뽑으면 멈춤 (12-03 사용자). 다시 꽂아도 자동으로 안 켬."""
+    svc = SimWifiService(delay=0.02, external=None)
+    app, eng, win = _scan_window(svc)
+    ctl, s = win.ctl, win.settings_scr
+    win.rail.settings.click()
+    assert _pump(app, 5, lambda: s.selected_vpn_server() == "sim-exit" and "인식되지 않음" in s.adapter_row.desc.text())
+    assert not s.vpn.isEnabled() and "외장 어댑터가 인식될 때만" in s.vpn_row.desc.text()
+    win._vpn(True)                                                   # 화면을 거치지 않고 눌러도 켜지 않음
+    assert not eng.vpn_running() and "인식되지 않아" in s.vpn_row.desc.text()
+    svc.external = "Wi-Fi 2"                                         # 꽂음
+    ctl._mark_adapter_dirty()
+    assert _pump(app, 10, lambda: s.vpn.isEnabled())
+    s.vpn.click()
+    assert _pump(app, 5, eng.vpn_running)
+    svc.external = None                                              # 도는 중에 뽑음
+    ctl._mark_adapter_dirty()
+    assert _pump(app, 10, lambda: not eng.vpn_running() and "빠져 멈췄습니다" in s.vpn_row.desc.text())
+    assert not s.vpn.isEnabled() and not s.vpn.isChecked()
+    svc.external = "Wi-Fi 2"                                         # 다시 꽂아도 자동으로 켜지 않음
+    ctl._mark_adapter_dirty()
+    assert _pump(app, 10, lambda: s.vpn.isEnabled()) and not eng.vpn_running()
+    win._closing = True
+    win.close()

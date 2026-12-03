@@ -255,3 +255,96 @@ def test_block_wait_waits_for_server(monkeypatch):
     r = vpn_cli._block_wait(g, "self", lambda: [(99.0, 30), (103.0, 31)])
     assert g.target == "self" and r["ok"] and r["server_back"] and 2.0 <= r["wait_sec"] < 4
     assert vpn_cli._block_note(r, "예비", "집").startswith("예비 수신 차단 → 서버가 집으로 보냄")
+
+
+def test_watch_loop_emits_events_and_stops(monkeypatch):
+    """화면이 쓰는 실제 감시 반복문(cmd_wifi_vpn_watch)을 가짜 시계·ping·도우미로: start → base → poll(판단 kind 포함)
+    → switch 알림이 나오고 stop_event 로 멈춤 (12-03: 알림 함수 인자 이름이 'kind' 와 겹쳐 실기에서 멈췄던 것)."""
+    import types
+    from netdiag.experimental import elevate, vpn_cli
+    from netdiag.experimental import probe_live as pl
+    clock = {"t": 1000.0}
+    monkeypatch.setattr(vpn_cli.time, "time", lambda: clock["t"])
+    monkeypatch.setattr(vpn_cli.time, "sleep", lambda s: clock.__setitem__("t", clock["t"] + s))
+
+    class Pinger:
+        def __init__(self, src, dst, interval):
+            self.src, self.dst, self.t0 = src, dst, clock["t"]
+
+        @property
+        def samples(self):
+            return {"idle": [(float(t), 10.0) for t in range(int(self.t0), int(clock["t"]))]}
+
+        def start(self):
+            pass
+
+        def stop(self):
+            pass
+
+    class Traffic:
+        tunnel, out, out_phys = "Tailscale", [], []
+
+        def __init__(self, names):
+            pass
+
+        def start(self):
+            pass
+
+        def stop(self):
+            pass
+
+        def record(self, rel):
+            return {}
+
+    class Guard:
+        def __init__(self, *a, **k):
+            self.active, self.note, self.via, self.block = True, "가짜", "task", None
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+        def set_metric(self, m):
+            return True
+
+        def set_block(self, target):
+            self.block = target
+            return True
+
+    class Stop:
+        n = 0
+
+        def wait(self, sec):
+            clock["t"] += sec
+            Stop.n += 1
+            return Stop.n > 14
+
+    st = {"exit_node": {"name": "srv", "online": True, "ip": "100.64.0.9"},
+          "options": [{"name": "srv", "ip": "100.64.0.9", "online": True, "os": "linux"}]}
+    monkeypatch.setattr(vpn_cli.vpn, "status", lambda: st)
+    monkeypatch.setattr(vpn_cli.vpn, "rebind", lambda: True)
+    monkeypatch.setattr(vpn_cli, "_server_close_enough", lambda *a: True)
+    monkeypatch.setattr(vpn_cli, "_Traffic", Traffic)
+    monkeypatch.setattr(vpn_cli, "_confirm_move", lambda to, frm: (True, "보내기 몫 99%"))
+    monkeypatch.setattr(vpn_cli, "_block_wait", lambda g, target, s: {"block": target, "ok": True, "server_back": True,
+                                                                       "wait_sec": 2.0})
+    monkeypatch.setattr(vpn_cli, "_save_rec", lambda *a: None)
+    monkeypatch.setattr(pl, "Pinger", Pinger)
+    monkeypatch.setattr(pl, "ip_config", lambda a: ("192.168.0.2", "192.168.0.1", None))
+    monkeypatch.setattr(pl, "wifi_state", lambda a: {"connected": True, "ssid": "s-" + a, "profile": "s-" + a, "guid": "g"})
+    monkeypatch.setattr(elevate, "MetricGuard", Guard)
+    monkeypatch.setattr(elevate, "current_metrics", lambda a: [{"metric": 35}])
+    events = []
+    args = types.SimpleNamespace(iface="Wi-Fi", probe_iface="Wi-Fi 2", minutes=None, dry_run=False, keep_backup=False,
+                                 keep_primary=False, no_block=False, fast=True, fake_kind="line", fake_after=0.0,
+                                 fake_until=None, save=None, switch_config=None, stop_event=Stop(),
+                                 on_event=lambda k, d: events.append((k, d)))
+    assert vpn_cli.cmd_wifi_vpn_watch(args) == 0
+    kinds = [k for k, _ in events]
+    assert kinds[0] == "start" and events[0][1]["method"] == "block" and events[0][1]["backup_ssid"] == "s-Wi-Fi 2"
+    assert "base" in kinds
+    polls = [d for k, d in events if k == "poll" and d.get("state") != "base"]
+    assert polls and polls[0]["kind"] == "line"                      # 판단 kind 가 알림에 실림 (예전엔 여기서 TypeError)
+    assert ("switch" in kinds) and next(d for k, d in events if k == "switch")["done"]
