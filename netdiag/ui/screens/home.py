@@ -215,7 +215,7 @@ class HomeScreen(QWidget):
         self.arrows = _ArrowKeys(self, self.move_selection)
         self.grid_box.installEventFilter(self.arrows)
         self.search.installEventFilter(self.arrows)  # 검색하다가 바로 ↑/↓ 로 골라도 됨
-        self.busy, self.lock = False, None
+        self.busy, self.lock, self.lock_text = False, None, None
         self.compact = False
         self.set_busy(False)
 
@@ -231,18 +231,20 @@ class HomeScreen(QWidget):
             b.setEnabled(not busy and not locked)
         self._update_btn()
 
-    def set_lock(self, kind):
+    def set_lock(self, kind, text=None):
         """측정 중 (11-22 왼쪽 바): 'diagnosis' = 진단 중 -> 버튼이 진단 화면으로 (메인 창이 처리),
-        'baseline' = 기준점 측정 중 -> 진단 막음 + 이유. None = 풂."""
-        self.lock = kind
+        'baseline' = 기준점 측정 중 -> 진단 막음 + 이유. 'vpn' = VPN 감시 중 -> 진단 막음 + 이유(text, 12-03). None = 풂."""
+        self.lock, self.lock_text = kind, text
         self._update_btn()
 
     def _update_btn(self):
         diagnosing = self.lock == "diagnosis"
-        self.diag_btn.setEnabled(not self.busy and self.lock != "baseline")
+        blocked = self.lock in ("baseline", "vpn")
+        self.diag_btn.setEnabled(not self.busy and not blocked)
         self.diag_btn.setText("준비 중…" if self.busy else "  진단 화면 보기" if diagnosing else DIAG_TEXT)
-        self.lock_lb.setText("기준점 측정 중에는 진단할 수 없습니다." if self.lock == "baseline" else "")
-        self.lock_lb.setVisible(self.lock == "baseline")
+        self.lock_lb.setText("기준점 측정 중에는 진단할 수 없습니다." if self.lock == "baseline"
+                             else (self.lock_text or "") if blocked else "")
+        self.lock_lb.setVisible(blocked)
 
     def retheme(self, old, new):
         """테마를 바꿨을 때 (retheme.py): 그림으로 만든 아이콘만 다시. 스타일시트 색은 retheme 이 바꿈."""

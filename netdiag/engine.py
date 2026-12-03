@@ -90,6 +90,7 @@ class Engine:
         실험에 쓰인 기준은 교체하지 않는다 (ValueError)."""
         with self._lock:
             self._require_idle()
+            self._require_no_vpn("기준점을 측정")
             name = normalize_name(name)
             if not name:
                 raise ValueError("기준점 이름을 입력하세요.")
@@ -120,6 +121,7 @@ class Engine:
         """baseline_name_ 이 없으면 지금 Wi-Fi(SSID)와 시간대에 맞는 기준을 자동으로 고른다."""
         with self._lock:
             self._require_idle()
+            self._require_no_vpn("진단")
             probes = self.probe_factory()
             net = probes.network_info()
             b = self.storage.get_baseline(baseline_name_) if baseline_name_ else self._auto_baseline(net)
@@ -383,10 +385,23 @@ class Engine:
 
     def start_vpn(self, server):
         """켜기. 이벤트: vpn_state(running, error, server) / vpn_event(kind, data) / vpn_progress(text).
-        예비 자동 전환·탐색 작업과 같은 외장 어댑터를 쓰므로 그것들이 도는 중이면 False."""
+        예비 자동 전환·탐색 작업과 같은 외장 어댑터를 쓰므로 그것들이 도는 중이면 False.
+        기준점 측정·진단 중(시작하는 중 포함)에도 False (12-03 사용자 결정): 출구 서버를 켜면 터널 밖 인터넷 통신이 막혀
+        메인 측정의 외부·통신사 ping 이 모두 손실된다 (틀린 기준점이 저장되고 진단은 '회선 문제'로 오판).
+        반대쪽은 start_baseline·start_diagnosis 가 막는다 (_require_no_vpn). 둘 다 같은 잠금 안에서 확인."""
         if self.wifi is None or not hasattr(self.wifi, "run_vpn_watch") or self.vpn_running() or self.dual_running() \
                 or self.wifi_busy:
             return False
+        if not self._lock.acquire(timeout=0.5):      # 측정을 시작하는 중 (화면 스레드를 오래 기다리게 하지 않음)
+            return False
+        try:
+            if self.state != IDLE:
+                return False
+            return self._start_vpn_thread(server)
+        finally:
+            self._lock.release()
+
+    def _start_vpn_thread(self, server):
         stop = threading.Event()
         self._vpn_stop = stop
 
@@ -570,6 +585,15 @@ class Engine:
     def _require_idle(self):
         if self.state != IDLE:
             raise RuntimeError(f"현재 {self.state}입니다. 먼저 중지하세요.")
+
+    def _require_no_vpn(self, what):
+        """VPN 감시가 도는 동안에는 메인 측정을 시작하지 않는다 (12-03 사용자 결정, start_vpn 참고).
+        감시 스레드는 '꺼짐' 이벤트를 보낸 직후 끝나므로, 화면이 그 이벤트를 보고 바로 시작해도 되게 잠깐 기다려 본다."""
+        t = self._vpn_thread
+        if t is not None and t.is_alive():
+            t.join(0.5)
+        if self.vpn_running():
+            raise RuntimeError(f"VPN 감시 중에는 {what}할 수 없습니다. 설정에서 VPN 감시를 끈 뒤 다시 하세요.")
 
     def _emit(self, type_, **data):
         self.events.put(Event(type_, data))

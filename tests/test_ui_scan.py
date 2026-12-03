@@ -842,3 +842,36 @@ def test_vpn_stop_error_sends_windows_notice():
     assert _pump(app, 3, lambda: ("VPN 감시를 멈췄습니다", True) in notes and "멈춤" in s.vpn_row.desc.text())
     win._closing = True
     win.close()
+
+
+def test_vpn_and_main_measurement_block_each_other():
+    """VPN 감시와 기준점 측정·진단은 함께 못 씀 (12-03 사용자 결정): 출구 서버를 켜면 메인 측정의 외부·통신사 ping 이 막혀
+    틀린 기준점이 저장되고 진단이 오판함. 감시 중에는 시작 버튼을 막고 이유를 보이고 Engine 도 거절, 측정 중에는 감시를 못 켬."""
+    from netdiag.engine import DIAGNOSIS, IDLE
+    svc = SimWifiService(delay=0.05, external="Wi-Fi 2")
+    app, eng, win = _scan_window(svc)
+    ctl, s = win.ctl, win.settings_scr
+    win.rail.settings.click()
+    assert _pump(app, 3, lambda: s.vpn.isEnabled())
+    s.vpn.click()
+    assert _pump(app, 3, lambda: eng.vpn_running() and not win.home.diag_btn.isEnabled())
+    assert "VPN 감시 중에는 진단할 수 없습니다" in win.home.lock_lb.text()
+    assert not win.idle.btn.isEnabled() and "VPN 감시 중" in win.idle.lock_lb.text()
+    win.first.name_edit.setText("집")
+    assert not win.first.start_btn.isEnabled() and "VPN 감시 중에는 기준점" in win.first.lock_lb.text()
+    for start in (lambda: eng.start_diagnosis(), lambda: eng.start_baseline("집")):   # 화면을 거치지 않아도 거절
+        with pytest.raises(RuntimeError, match="VPN 감시 중"):
+            start()
+    assert eng.state == IDLE and not eng.storage.list_sessions()
+    s.vpn.click()                                                    # 끄면 풀림
+    assert _pump(app, 3, lambda: not eng.vpn_running() and win.home.diag_btn.isEnabled() and win.idle.btn.isEnabled())
+    assert win.first.start_btn.isEnabled() and not win.home.lock_lb.text()
+    ctl.start_diagnosis(None)                                        # 진단 중에는 감시를 못 켬
+    assert _pump(app, 5, lambda: eng.state == DIAGNOSIS)
+    assert not eng.start_vpn("sim-exit")
+    s.vpn.click()
+    assert not eng.vpn_running() and not s.vpn.isChecked() and "진단 중에는 VPN 감시를 켤 수 없습니다" in s.vpn_row.desc.text()
+    ctl.stop()
+    assert _pump(app, 8, lambda: eng.state == IDLE)
+    win._closing = True
+    win.close()

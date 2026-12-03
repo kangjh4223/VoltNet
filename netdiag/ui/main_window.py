@@ -7,7 +7,7 @@ from PySide6.QtGui import QCursor, QGuiApplication, QPainter
 from PySide6.QtWidgets import (QAbstractButton, QApplication, QComboBox, QHBoxLayout, QLineEdit, QMainWindow, QMessageBox,
                                QStackedWidget, QVBoxLayout, QWidget)
 
-from netdiag.engine import BASELINE, DIAGNOSIS
+from netdiag.engine import BASELINE, DIAGNOSIS, IDLE
 from netdiag.ui import text as T
 from netdiag.ui import theme
 from netdiag.ui.screens.baseline_run import BaselineRunScreen
@@ -23,6 +23,9 @@ from netdiag.ui.widgets.nav_rail import NavRail
 
 LOCK_BASELINE = "진단 중에는 기준점을 측정할 수 없습니다. 진단을 먼저 중지하세요."
 LOCK_DIAGNOSIS = "기준점 측정 중에는 진단할 수 없습니다."
+# VPN 감시와 메인 측정은 함께 못 씀 (12-03 사용자 결정): 출구 서버를 켜면 메인 측정의 외부·통신사 ping 이 막힘
+LOCK_VPN_BASELINE = "VPN 감시 중에는 기준점을 측정할 수 없습니다. 설정에서 VPN 감시를 끈 뒤 측정하세요."
+LOCK_VPN_DIAGNOSIS = "VPN 감시 중에는 진단할 수 없습니다. 설정에서 VPN 감시를 끈 뒤 진단하세요."
 
 
 COMPACT_OPEN_W = 780     # 처음 열 때 가로 (좁은 배치)
@@ -465,12 +468,14 @@ class MainWindow(QMainWindow):
         self.home._picked(i)
 
     def _sync_state(self):
-        """측정 상태 -> 왼쪽 바 점, 화면별 막기 (측정은 한 번에 하나)."""
+        """측정 상태 -> 왼쪽 바 점, 화면별 막기 (측정은 한 번에 하나). VPN 감시가 켜져 있으면 기준점 측정·진단 시작을 막음."""
         st = self.engine.state
+        vpn = getattr(self, "_vpn_on", False) and st not in (DIAGNOSIS, BASELINE)
         self.rail.set_running("diag" if st == DIAGNOSIS else "base" if st == BASELINE else None)
-        self.first.set_lock(LOCK_BASELINE if st == DIAGNOSIS else None)
-        self.home.set_lock("diagnosis" if st == DIAGNOSIS else "baseline" if st == BASELINE else None)
-        self.idle.set_lock(LOCK_DIAGNOSIS if st == BASELINE else None)
+        self.first.set_lock(LOCK_BASELINE if st == DIAGNOSIS else LOCK_VPN_BASELINE if vpn else None)
+        self.home.set_lock("diagnosis" if st == DIAGNOSIS else "baseline" if st == BASELINE else "vpn" if vpn else None,
+                           LOCK_VPN_DIAGNOSIS if vpn else None)
+        self.idle.set_lock(LOCK_DIAGNOSIS if st == BASELINE else LOCK_VPN_DIAGNOSIS if vpn else None)
 
     def _set_subtitle(self, text):
         self.header.subtitle.setText(text)
@@ -682,6 +687,15 @@ class MainWindow(QMainWindow):
                 s.set_vpn_running(False)
                 s.set_vpn_status("출구 서버를 먼저 고르세요.", "warn")
                 return
+            # 메인 측정과 함께 못 씀 (12-03 사용자 결정): 출구 서버를 켜면 메인 측정의 외부·통신사 ping 이 막혀
+            # 틀린 기준점이 저장되고 진단이 오판함. 반대쪽(VPN 감시 중 측정 시작)은 _sync_state 가 막음
+            st = self.engine.state
+            if st != IDLE or self.ctl.starting:
+                s.set_vpn_running(False)
+                s.set_vpn_status("기준점 측정 중에는 VPN 감시를 켤 수 없습니다. 측정이 끝난 뒤 켜세요." if st == BASELINE
+                                 else "진단 중에는 VPN 감시를 켤 수 없습니다. 진단을 먼저 중지하세요." if st == DIAGNOSIS
+                                 else "측정을 시작하는 중이라 켜지 않았습니다.", "warn")
+                return
             if self.engine.dual_running():
                 # 같은 외장을 쓰는 예비 연결은 끄고 켬 (12-03 사용자: 예비 연결이 켜진 채로 VPN 감시가 왜 안 켜지는지 몰랐음.
                 # VPN 감시는 예비 연결 기능 없이 외장을 바로 씀)
@@ -717,6 +731,8 @@ class MainWindow(QMainWindow):
             running = bool(d.get("running"))      # 도는 동안 예비 연결·탐색 측정은 막음 (같은 외장 어댑터)
             s.set_vpn_running(running)
             self.scan.set_locked(running or self.engine.dual_running())
+            self._vpn_on = running                # 도는 동안 기준점 측정·진단 시작도 막음 (홈·진단 대기·기준점 화면)
+            self._sync_state()
             if running:
                 self._vpn_info = {"server": d.get("server"), "backup": None}
                 self._vpn_unplugged = False
@@ -802,14 +818,16 @@ class MainWindow(QMainWindow):
     def _maybe_auto_search(self, r):
         """문제 발견 시 자동 탐색 (설정, 11-23 사용자 결정. 원클릭 버튼 대신): 확정 판정이 문제로 바뀌면 바로 빠른 측정.
         '측정 후 자동 전환'도 켜져 있으면 더 나은 곳으로 확인 없이 전환. 바꿔도 소용없는 판정(정상·내 트래픽 포화)은 빼고,
-        예비 연결이 켜져 있으면 그쪽이 맡음. 외장이 없으면 진단을 멈추고 지금 어댑터로 잰 뒤 진단을 다시 시작."""
+        예비 연결이 켜져 있으면 그쪽이 맡음 (VPN 감시가 켜져 있어도 건너뜀: 같은 외장을 쓰고, 감시가 넘김을 맡음).
+        외장이 없으면 진단을 멈추고 지금 어댑터로 잰 뒤 진단을 다시 시작."""
         import time as _t
         from netdiag.analysis.rules import NORMAL, OWN_TRAFFIC, WARMUP
         from netdiag.engine import DIAGNOSIS as _D
         if not self.scan or not self.prefs.get("switch/auto_search") or r.verdict in (NORMAL, OWN_TRAFFIC, WARMUP) \
                 or self.scan.locked:
             return
-        if self.engine.dual_running() or self.engine.wifi_busy or _t.time() - self._auto_last < self.AUTO_SEARCH_COOLDOWN_SEC:
+        if self.engine.dual_running() or self.engine.vpn_running() or self.engine.wifi_busy \
+                or _t.time() - self._auto_last < self.AUTO_SEARCH_COOLDOWN_SEC:
             return
         if self.engine.experiment_running():     # 다른 창에서 실험 중이면 진단을 멈추거나 Wi-Fi 를 바꾸지 않음 (11-23)
             return
