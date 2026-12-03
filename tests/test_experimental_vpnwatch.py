@@ -351,15 +351,18 @@ def test_watch_loop_emits_events_and_stops(monkeypatch):
 
 # ---------------------------------------------------------------- 도는 중에 무언가 죽었을 때 (12-03 최종 점검)
 
-def _run_watch(monkeypatch, rtt, minutes=14, guard_active=True, helper_ok=lambda t: True, backup_connected=True, ipcfg=None):
+def _run_watch(monkeypatch, rtt, minutes=14, guard_active=True, helper_ok=lambda t: True, backup_connected=True, ipcfg=None,
+               offline_from=None):
     """실제 감시 반복문(cmd_wifi_vpn_watch)을 가짜 시계·ping·도우미로 돌린다 (판단·넘김 순서는 진짜 코드).
     rtt(key, t, on_backup, src) → ms | None. key: gw(원래 공유기) / bgw(예비 공유기) / srv(서버까지) / ext(인터넷), t = 감시 시작 뒤 초.
-    반환 (rc, [(t, kind, data)], world, args). world: on_backup(터널이 실제로 있는 곳), block(남은 수신 차단), calls(도우미 호출)."""
+    offline_from: 이 초부터 Tailscale 이 출구 서버를 '연결 안 됨'으로 표시 (None 이면 늘 연결됨).
+    반환 (rc, [(t, kind, data)], world, args). world: on_backup(터널이 실제로 있는 곳), block(남은 수신 차단), calls(도우미 호출),
+    status_calls(감시가 서버 상태를 읽은 시각)."""
     import types
     from netdiag.experimental import elevate, vpn_cli
     from netdiag.experimental import probe_live as pl
     clock = {"t": 1000.0}
-    world = {"on_backup": False, "t0": None, "block": None, "calls": [], "restored": 0}
+    world = {"on_backup": False, "t0": None, "block": None, "calls": [], "restored": 0, "status_calls": []}
     monkeypatch.setattr(vpn_cli.time, "time", lambda: clock["t"])
     monkeypatch.setattr(vpn_cli.time, "sleep", lambda s: clock.__setitem__("t", clock["t"] + s))
 
@@ -444,7 +447,14 @@ def _run_watch(monkeypatch, rtt, minutes=14, guard_active=True, helper_ok=lambda
     st = {"exit_node": {"name": "srv", "online": True, "ip": "100.64.0.9"},
           "options": [{"name": "srv", "ip": "100.64.0.9", "online": True, "os": "linux"}]}
     ipcfg = ipcfg or (lambda a, t: ("10.0.0.2", "10.0.0.1", None) if a == "Wi-Fi 2" else ("192.168.0.2", "192.168.0.1", None))
-    monkeypatch.setattr(vpn_cli.vpn, "status", lambda: st)
+    def status():
+        if world["t0"] is None:
+            return st
+        world["status_calls"].append(round(rel()))
+        on = offline_from is None or rel() < offline_from
+        return dict(st, running=True, exit_node=dict(st["exit_node"], online=on))
+
+    monkeypatch.setattr(vpn_cli.vpn, "status", status)
     monkeypatch.setattr(vpn_cli.vpn, "rebind", lambda: True)
     monkeypatch.setattr(vpn_cli, "_server_close_enough", lambda *a: True)
     monkeypatch.setattr(vpn_cli, "_Traffic", Traffic)
@@ -500,6 +510,42 @@ def test_watch_stops_when_exit_server_dies(monkeypatch):
     assert len(_acts(events, "switch")) == 1                         # 예비로 한 번 넘겨 확인해 본 뒤에 멈춤 (되풀이 안 함)
     assert max(t for t, _, _ in events) < 300 + 120                  # 죽은 지 2분 안에
     assert not world["on_backup"] and world["block"] == "none"       # 원래 Wi-Fi 로 돌아와 있고 수신 차단도 풀림
+
+
+def test_server_offline_reads_tailscale_state():
+    from netdiag.experimental.vpn_cli import server_offline
+    assert server_offline({"running": True, "exit_node": {"name": "s", "online": False}})
+    assert not server_offline({"running": True, "exit_node": {"name": "s", "online": True}})
+    assert not server_offline({"running": False, "exit_node": {"name": "s", "online": False}})   # 상태를 못 읽음
+    assert not server_offline({"running": True, "exit_node": None})
+    assert not server_offline(None)
+
+
+def test_watch_stops_at_once_when_tailscale_says_server_offline(monkeypatch):
+    """12-03 실패 상황 c: 집 서버의 Tailscale 을 멈춤 → 6초 뒤 인터넷 끊김, 22초 뒤 Tailscale 이 '연결 안 됨'. 예전 감시는
+    '회선 문제'로 예비로 넘겨 보고, 돌아와 본 뒤에야 멈춰서 약 75초 끊김. 이제: '연결 안 됨'을 본 다음 점검에서 바로 멈춤.
+    실제 순서대로 넘기기(+17초)가 '연결 안 됨'(+22초)보다 먼저라 한 번은 넘기지만 돌아와 보는 단계는 없음."""
+    rc, events, world, args = _run_watch(monkeypatch, _rtt(server_dead_from=300), offline_from=322)
+    assert rc == 2 and "연결 끊김으로 표시" in args.stop_reason
+    assert len(_acts(events, "switch")) <= 1 and not _acts(events, "return")
+    assert max(t for t, _, _ in events) <= 335                       # '연결 안 됨' 다음 점검 안에 (예전 방식은 +75초쯤)
+    assert not world["on_backup"]                                    # 끝낼 때 원래로 돌려놓음
+    assert "block self ok" not in world["calls"] and world["calls"][-1] == "exit"   # 죽은 서버를 집으로 돌리려 기다리지 않음
+    assert world["status_calls"] and min(world["status_calls"]) >= 300   # 서버 응답이 올 때는 상태를 안 읽음
+
+
+def test_watch_does_not_switch_when_server_already_offline(monkeypatch):
+    """서버가 '연결 안 됨'으로 표시된 뒤에 응답이 끊긴 것을 보면 넘겨 보지도 않음."""
+    rc, events, world, args = _run_watch(monkeypatch, _rtt(server_dead_from=300), offline_from=290)
+    assert rc == 2 and "연결 끊김으로 표시" in args.stop_reason
+    assert not _acts(events, "switch") and world["block"] is None and not world["on_backup"]
+
+
+def test_watch_ignores_offline_flag_while_server_still_replies(monkeypatch):
+    """Tailscale 이 '연결 안 됨'이라도 서버까지 응답이 오면 멈추지 않음 (제어 서버와의 연결만 끊긴 경우 등)."""
+    rc, events, world, args = _run_watch(monkeypatch, _rtt(), minutes=8, offline_from=200)
+    assert rc == 0 and not getattr(args, "stop_reason", None)
+    assert not world["status_calls"]
 
 
 def test_watch_returns_at_once_when_backup_dies(monkeypatch):
