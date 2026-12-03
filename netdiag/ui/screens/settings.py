@@ -46,6 +46,7 @@ class SettingsScreen(QWidget):
     adapterRefresh = Signal()
     helperAction = Signal(str)               # 'install' / 'remove'
     vpnToggled = Signal(bool)                # VPN 감시 켜기/끄기 (저장 안 함, 메인 창이 Engine 에)
+    vpnOff = Signal()                        # 감시가 멈춘 뒤 켜 둔 VPN(출구 서버) 끄기 (12-03)
 
     def __init__(self, prefs, wifi=False):
         super().__init__()
@@ -126,6 +127,13 @@ class SettingsScreen(QWidget):
             self.vpn.toggled.connect(lambda on: self.vpnToggled.emit(on))
             self.vpn_row = _row("VPN 감시", VPN_DESC, self.vpn)
             col.addWidget(self.vpn_row)
+            # 감시가 멈췄지만 출구 서버는 켜 둔 상태 (외장 뽑힘 등, 12-03 사용자 결정): 상태 + [VPN 끄기], 평소엔 숨김
+            self.vpn_off_btn = button("VPN 끄기", "secondary")
+            self.vpn_off_btn.clicked.connect(self.vpnOff)
+            self.vpn_kept_row = _row("VPN 켜짐 (감시 멈춤)", "", self.vpn_off_btn)
+            self.vpn_kept_row.desc.setStyleSheet(f"color: {theme.ORANGE};")
+            self.vpn_kept_row.hide()
+            col.addWidget(self.vpn_kept_row)
             self.vpn.setEnabled(False)
             self.vpn_combo.setEnabled(False)
 
@@ -312,6 +320,22 @@ class SettingsScreen(QWidget):
             self.dual.blockSignals(False)
             self.dual.update()
             self.prefs.set("switch/dual", False)
+
+    def set_vpn_kept(self, server):
+        """감시가 멈춘 뒤 켜 둔 출구 서버 (None 이면 줄을 숨김)."""
+        if not self.wifi:
+            return
+        self.vpn_kept_row.setVisible(bool(server))
+        self.vpn_off_btn.setEnabled(True)
+        self.vpn_off_btn.setText("VPN 끄기")
+        if server:
+            self.vpn_kept_row.desc.setText(f"출구 서버 {server} 를 거쳐 인터넷을 쓰고 있습니다. 회선 감시와 자동 넘기기는 "
+                                           "멈춰 있습니다. VPN 감시를 다시 켜거나 VPN 을 끄세요.")
+
+    def set_vpn_off_busy(self):
+        if self.wifi:
+            self.vpn_off_btn.setEnabled(False)
+            self.vpn_off_btn.setText("끄는 중…")
 
     def set_vpn_lock(self, locked):
         """예비 연결이 도는 동안 VPN 감시를 못 켜게 (같은 외장 어댑터)."""

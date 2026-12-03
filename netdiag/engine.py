@@ -414,20 +414,54 @@ class Engine:
             except Exception as e:
                 err = str(e) or repr(e)
             finally:
-                self._emit("vpn_state", running=False, error=err, server=server)
+                # kept: 감시는 멈췄지만 출구 서버를 켜 둠 (서버는 살아 있는데 외장 뽑힘 등, 12-03 사용자 결정)
+                self._emit("vpn_state", running=False, error=err, server=server,
+                           kept=self.wifi.vpn_kept() if hasattr(self.wifi, "vpn_kept") else None)   # 스레드 안: vpn_running() 이 아직 참
 
         self._vpn_thread = threading.Thread(target=run, daemon=True, name="vpn-watch")
         self._vpn_thread.start()
         return True
 
-    def stop_vpn(self, wait=0.0):
-        """끄기 (예비에 있으면 집으로 되돌리고, 출구 서버를 끄고 끝남). wait 초까지 기다림 (프로그램 종료 때)."""
+    def stop_vpn(self, wait=0.0, keep_exit=False):
+        """끄기 (예비에 있으면 집으로 되돌리고, 출구 서버를 끄고 끝남). wait 초까지 기다림 (프로그램 종료 때).
+        keep_exit: 감시만 멈추고 출구 서버는 켜 둠 (외장이 뽑혔을 때, 12-03)."""
         if self._vpn_stop is not None:
+            if keep_exit and not self._vpn_stop.is_set():
+                self._vpn_stop.keep_exit = True
             self._vpn_stop.set()
         t = self._vpn_thread
         if t is not None and wait:
             t.join(wait)
         return not (t is not None and t.is_alive())
+
+    def vpn_kept(self):
+        """감시가 멈춘 뒤 켜 둔 출구 서버 이름 (없으면 None). 감시가 도는 중이면 None."""
+        if self.wifi is None or not hasattr(self.wifi, "vpn_kept") or self.vpn_running():
+            return None
+        return self.wifi.vpn_kept()
+
+    def vpn_off(self, wait=0.0):
+        """켜 둔 출구 서버 끄기 (설정 [VPN 끄기]·앱 종료). 뒤에서 끄고 vpn_state(running=False, kept=…, error=…) 이벤트.
+        wait 초까지 기다림. 켜 둔 것이 없으면 False."""
+        if self.vpn_running() or not self.vpn_kept():
+            return False
+        server = self.vpn_kept()
+
+        def run():
+            err = None
+            try:
+                ok, msg = self.wifi.vpn_off()
+                if not ok:
+                    err = f"출구 서버를 끄지 못했습니다 {msg}".strip()
+            except Exception as e:
+                err = str(e) or repr(e)
+            self._emit("vpn_state", running=False, error=err, server=server, kept=self.vpn_kept(), off=True)
+
+        t = threading.Thread(target=run, daemon=True, name="vpn-off")
+        t.start()
+        if wait:
+            t.join(wait)
+        return True
 
     def experiment_running(self):
         """다른 창(콘솔 experiment)에서 실험 세션이 진행 중인지 (같은 DB, 읽기 전용, 11-23). 화면의 자동 탐색이 실험을 흔들지 않게."""
@@ -594,6 +628,8 @@ class Engine:
             t.join(0.5)
         if self.vpn_running():
             raise RuntimeError(f"VPN 감시 중에는 {what}할 수 없습니다. 설정에서 VPN 감시를 끈 뒤 다시 하세요.")
+        if self.vpn_kept():                     # 감시는 멈췄어도 출구 서버가 켜져 있으면 같은 문제 (외부 ping 이 터널을 탐)
+            raise RuntimeError(f"VPN 이 켜져 있어 {what}할 수 없습니다. 설정에서 VPN 을 끈 뒤 다시 하세요.")
 
     def _emit(self, type_, **data):
         self.events.put(Event(type_, data))

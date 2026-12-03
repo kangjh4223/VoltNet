@@ -31,9 +31,47 @@ def test_judge_segments():
 
 def test_better_after_switch():
     assert vw.better(S(80), S(35, n=20))[0]
-    assert vw.better(S(30, loss=12), S(30, loss=0, n=20))[0]
+    assert vw.better(S(30, loss=12), S(30, loss=0, n=20))[0]                # 넘긴 뒤 손실이 거의 없음 (3판도 그대로)
     assert not vw.better(S(80), S(75, n=20))[0]
     assert not vw.better(S(80), S(35, n=5))[0]                              # 넘긴 뒤 측정이 적음
+
+
+def test_loss_z_two_proportions():
+    assert round(vw.loss_z(S(30, loss=23, n=35), S(30, loss=0, n=20)), 1) == 2.3
+    assert vw.loss_z(S(30, loss=0, n=60), S(30, loss=0, n=20)) == 0.0
+    assert vw.loss_z(S(30, loss=10, n=0), S(30, loss=0, n=20)) is None
+    assert vw.loss_z(S(30, loss=20, n=60), S(30, loss=45, n=20)) < 0       # 넘긴 뒤가 더 나쁨
+
+
+def test_compare_v3_needs_real_loss_difference():
+    """3판 (12-03 실패 상황 b): 두 경로 모두 손실 30% 인데 20초 확인에서 우연히 44% → 24% 로 보여 '나음' → 지연만 늘어난 예비에 머묾.
+    이제: 넘긴 뒤에도 손실이 있으면 약 99% 확실할 때만 '나음', 그 사이면 '애매함'(더 잼). 값은 실기 기록 그대로."""
+    assert vw.compare(S(37, loss=44.1, n=59), S(84, loss=23.8, n=21))[0] == "unsure"    # b: 20초째
+    assert vw.compare(S(37, loss=44.1, n=59), S(87, loss=22.6, n=31))[0] == "unsure"    # b: 30초째 (95% 였다면 '나음')
+    assert vw.compare(S(37, loss=44.1, n=59), S(85, loss=26.8, n=41))[0] == "unsure"    # b: 40초째
+    assert vw.compare(S(35, loss=22.9, n=35), S(60, loss=0, n=20))[0] == "yes"          # 실제 손실 시험: 넘긴 뒤 손실 없음
+    assert vw.compare(S(3, loss=5, n=40), S(60, loss=0, n=20))[0] == "yes"              # a: 손실이 막 오르던 때 넘김
+    assert vw.compare(S(30, loss=60, n=60), S(80, loss=10, n=20))[0] == "yes"           # 예비도 손실이 있지만 확실히 나음
+    assert vw.compare(S(28, loss=20, n=60), S(85, loss=45, n=20))[0] == "no"            # 예비가 더 나쁨
+    assert vw.compare(S(80), S(35, n=20))[0] == "yes"                                   # 응답 시간 비교는 그대로
+
+
+def test_try_switch_waits_longer_when_unsure_then_returns():
+    """애매하면 verify_max_sec(40초)까지 더 재고, 그래도 애매하면 되돌림 (2판은 20초에 '나음'으로 머묾)."""
+    c = vw.Controller(dict(confirm_polls=1), now=0)
+    before = S(37, loss=44, n=59)
+    assert c.step(5, vw.LINE, "이유", before)[0] == "switch"
+    assert c.step(25, None, "이유", S(84, loss=24, n=20))[0] is None and c.state == vw.TRY_SWITCH   # 2판은 여기서 머묾
+    assert "더 확인" in c.step(35, None, "이유", S(85, loss=27, n=30))[1] and c.state == vw.TRY_SWITCH
+    a, why = c.step(46, None, "이유", S(85, loss=27, n=41))
+    assert a == "return" and c.state == vw.PRIMARY and "우연" in why
+
+
+def test_try_switch_stays_when_later_clearly_better():
+    c = vw.Controller(dict(confirm_polls=1), now=0)
+    c.step(5, vw.LINE, "이유", S(37, loss=44, n=59))
+    assert c.step(25, None, "이유", S(84, loss=24, n=20))[0] is None and c.state == vw.TRY_SWITCH
+    assert c.step(35, None, "이유", S(80, loss=3, n=30))[0] is None and c.state == vw.BACKUP     # 그 뒤 손실이 거의 없어짐
 
 
 def run(ctl, seq):
@@ -351,15 +389,18 @@ def test_watch_loop_emits_events_and_stops(monkeypatch):
 
 # ---------------------------------------------------------------- 도는 중에 무언가 죽었을 때 (12-03 최종 점검)
 
-def _run_watch(monkeypatch, rtt, minutes=14, guard_active=True, helper_ok=lambda t: True, backup_connected=True, ipcfg=None):
+def _run_watch(monkeypatch, rtt, minutes=14, guard_active=True, helper_ok=lambda t: True, backup_connected=True, ipcfg=None,
+               offline_from=None):
     """실제 감시 반복문(cmd_wifi_vpn_watch)을 가짜 시계·ping·도우미로 돌린다 (판단·넘김 순서는 진짜 코드).
     rtt(key, t, on_backup, src) → ms | None. key: gw(원래 공유기) / bgw(예비 공유기) / srv(서버까지) / ext(인터넷), t = 감시 시작 뒤 초.
-    반환 (rc, [(t, kind, data)], world, args). world: on_backup(터널이 실제로 있는 곳), block(남은 수신 차단), calls(도우미 호출)."""
+    offline_from: 이 초부터 Tailscale 이 출구 서버를 '연결 안 됨'으로 표시 (None 이면 늘 연결됨).
+    반환 (rc, [(t, kind, data)], world, args). world: on_backup(터널이 실제로 있는 곳), block(남은 수신 차단), calls(도우미 호출),
+    status_calls(감시가 서버 상태를 읽은 시각)."""
     import types
     from netdiag.experimental import elevate, vpn_cli
     from netdiag.experimental import probe_live as pl
     clock = {"t": 1000.0}
-    world = {"on_backup": False, "t0": None, "block": None, "calls": [], "restored": 0}
+    world = {"on_backup": False, "t0": None, "block": None, "calls": [], "restored": 0, "status_calls": []}
     monkeypatch.setattr(vpn_cli.time, "time", lambda: clock["t"])
     monkeypatch.setattr(vpn_cli.time, "sleep", lambda s: clock.__setitem__("t", clock["t"] + s))
 
@@ -444,7 +485,14 @@ def _run_watch(monkeypatch, rtt, minutes=14, guard_active=True, helper_ok=lambda
     st = {"exit_node": {"name": "srv", "online": True, "ip": "100.64.0.9"},
           "options": [{"name": "srv", "ip": "100.64.0.9", "online": True, "os": "linux"}]}
     ipcfg = ipcfg or (lambda a, t: ("10.0.0.2", "10.0.0.1", None) if a == "Wi-Fi 2" else ("192.168.0.2", "192.168.0.1", None))
-    monkeypatch.setattr(vpn_cli.vpn, "status", lambda: st)
+    def status():
+        if world["t0"] is None:
+            return st
+        world["status_calls"].append(round(rel()))
+        on = offline_from is None or rel() < offline_from
+        return dict(st, running=True, exit_node=dict(st["exit_node"], online=on))
+
+    monkeypatch.setattr(vpn_cli.vpn, "status", status)
     monkeypatch.setattr(vpn_cli.vpn, "rebind", lambda: True)
     monkeypatch.setattr(vpn_cli, "_server_close_enough", lambda *a: True)
     monkeypatch.setattr(vpn_cli, "_Traffic", Traffic)
@@ -496,10 +544,46 @@ def test_watch_stops_when_exit_server_dies(monkeypatch):
     """출구 서버가 죽으면 인터넷이 통째로 막힌다. 예전: '회선 문제'로 넘김 → '낫지 않음' → 복귀를 계속 되풀이 (VPN 은 켜진 채).
     이제: 예비에서도 원래에서도 응답이 하나도 없으면 멈추고 이유를 알림 (화면은 출구 서버를 끔)."""
     rc, events, world, args = _run_watch(monkeypatch, _rtt(server_dead_from=300))
-    assert rc == 2 and "어느 쪽으로도 응답하지 않습니다" in args.stop_reason
+    assert rc == 2 and "어느 쪽으로도 응답하지 않습니다" in args.stop_reason and args.stop_server_dead
     assert len(_acts(events, "switch")) == 1                         # 예비로 한 번 넘겨 확인해 본 뒤에 멈춤 (되풀이 안 함)
     assert max(t for t, _, _ in events) < 300 + 120                  # 죽은 지 2분 안에
     assert not world["on_backup"] and world["block"] == "none"       # 원래 Wi-Fi 로 돌아와 있고 수신 차단도 풀림
+
+
+def test_server_offline_reads_tailscale_state():
+    from netdiag.experimental.vpn_cli import server_offline
+    assert server_offline({"running": True, "exit_node": {"name": "s", "online": False}})
+    assert not server_offline({"running": True, "exit_node": {"name": "s", "online": True}})
+    assert not server_offline({"running": False, "exit_node": {"name": "s", "online": False}})   # 상태를 못 읽음
+    assert not server_offline({"running": True, "exit_node": None})
+    assert not server_offline(None)
+
+
+def test_watch_stops_at_once_when_tailscale_says_server_offline(monkeypatch):
+    """12-03 실패 상황 c: 집 서버의 Tailscale 을 멈춤 → 6초 뒤 인터넷 끊김, 22초 뒤 Tailscale 이 '연결 안 됨'. 예전 감시는
+    '회선 문제'로 예비로 넘겨 보고, 돌아와 본 뒤에야 멈춰서 약 75초 끊김. 이제: '연결 안 됨'을 본 다음 점검에서 바로 멈춤.
+    실제 순서대로 넘기기(+17초)가 '연결 안 됨'(+22초)보다 먼저라 한 번은 넘기지만 돌아와 보는 단계는 없음."""
+    rc, events, world, args = _run_watch(monkeypatch, _rtt(server_dead_from=300), offline_from=322)
+    assert rc == 2 and "연결 끊김으로 표시" in args.stop_reason and args.stop_server_dead
+    assert len(_acts(events, "switch")) <= 1 and not _acts(events, "return")
+    assert max(t for t, _, _ in events) <= 335                       # '연결 안 됨' 다음 점검 안에 (예전 방식은 +75초쯤)
+    assert not world["on_backup"]                                    # 끝낼 때 원래로 돌려놓음
+    assert "block self ok" not in world["calls"] and world["calls"][-1] == "exit"   # 죽은 서버를 집으로 돌리려 기다리지 않음
+    assert world["status_calls"] and min(world["status_calls"]) >= 300   # 서버 응답이 올 때는 상태를 안 읽음
+
+
+def test_watch_does_not_switch_when_server_already_offline(monkeypatch):
+    """서버가 '연결 안 됨'으로 표시된 뒤에 응답이 끊긴 것을 보면 넘겨 보지도 않음."""
+    rc, events, world, args = _run_watch(monkeypatch, _rtt(server_dead_from=300), offline_from=290)
+    assert rc == 2 and "연결 끊김으로 표시" in args.stop_reason and args.stop_server_dead
+    assert not _acts(events, "switch") and world["block"] is None and not world["on_backup"]
+
+
+def test_watch_ignores_offline_flag_while_server_still_replies(monkeypatch):
+    """Tailscale 이 '연결 안 됨'이라도 서버까지 응답이 오면 멈추지 않음 (제어 서버와의 연결만 끊긴 경우 등)."""
+    rc, events, world, args = _run_watch(monkeypatch, _rtt(), minutes=8, offline_from=200)
+    assert rc == 0 and not getattr(args, "stop_reason", None)
+    assert not world["status_calls"]
 
 
 def test_watch_returns_at_once_when_backup_dies(monkeypatch):
@@ -520,6 +604,7 @@ def test_watch_stops_when_helper_dies(monkeypatch):
     rc, events, world, args = _run_watch(monkeypatch, _rtt(primary_bad=(200, 600)), minutes=16,
                                          helper_ok=lambda t: t < 300)
     assert rc == 2 and "관리자 도우미가 동작하지 않아" in args.stop_reason and "되돌리지 못했습니다" in args.stop_reason
+    assert not args.stop_server_dead                                  # 서버는 살아 있음 → 화면은 VPN 을 켜 둠
     assert "되돌렸습니다" in args.stop_reason                         # 복구 전용 도우미의 결과도 알림에
     assert world["restored"] == 1 and not world["on_backup"] and world["block"] == "none"
     failed = [c for c in world["calls"] if c.endswith("fail")]
@@ -540,7 +625,7 @@ def test_watch_only_alerts_and_does_not_pretend_to_switch(monkeypatch):
         assert {d["state"] for _, d in _acts(events, "poll")} <= {"base", "primary"}
     # 넘길 곳이 없는데 서버가 죽으면: 1분쯤 응답이 하나도 없을 때 멈춤
     rc, events, world, args = _run_watch(monkeypatch, _rtt(server_dead_from=300), backup_connected=False)
-    assert rc == 2 and "넘길 예비도 없습니다" in args.stop_reason and max(t for t, _, _ in events) < 300 + 120
+    assert rc == 2 and "넘길 예비도 없습니다" in args.stop_reason and args.stop_server_dead and max(t for t, _, _ in events) < 300 + 120
 
 
 def test_watch_stops_when_primary_network_changes(monkeypatch):
@@ -553,6 +638,7 @@ def test_watch_stops_when_primary_network_changes(monkeypatch):
         return lambda a, t: ("10.0.0.2", "10.0.0.1", None) if a == "Wi-Fi 2" else new if t >= 300 else ("192.168.0.2", "192.168.0.1", None)
     rc, events, world, args = _run_watch(monkeypatch, old_addr_dead, minutes=9, ipcfg=cfg(("172.16.5.9", "172.16.5.1", None)))
     assert rc == 2 and "다른 네트워크로 바뀌어" in args.stop_reason and not _acts(events, "switch")
+    assert not args.stop_server_dead
     assert max(t for t, _, _ in events) < 300 + 30
     rc, events, world, args = _run_watch(monkeypatch, old_addr_dead, minutes=9, ipcfg=cfg(("192.168.0.7", "192.168.0.1", None)))
     assert rc == 0 and not _acts(events, "switch") and not _acts(events, "alert")
@@ -579,12 +665,65 @@ def test_service_turns_exit_node_off_and_reports_why_watch_stopped(monkeypatch, 
     def watch(args):
         seen.append((vpn.exit_mark(), svc.cleanup()["vpn"]))         # 도는 중: 표시 있음, 정리가 이 출구 서버를 끄지 않음
         args.stop_reason = "출구 서버가 원래 Wi-Fi 와 예비 Wi-Fi 어느 쪽으로도 응답하지 않습니다."
+        args.stop_server_dead = True
         return 2
     monkeypatch.setattr(vpn_cli, "cmd_wifi_vpn_watch", watch)
     monkeypatch.setattr(svc, "adapters", lambda: ("Wi-Fi", "Wi-Fi 2"))
     with pytest.raises(RuntimeError, match="어느 쪽으로도 응답하지 않습니다. 출구 서버를 껐습니다."):
         svc.run_vpn_watch("srv", threading.Event())
     assert cleared == [1] and seen == [("srv", None)] and vpn.exit_mark() is None
+
+
+def test_vpn_keep_after_rules():
+    """감시가 끝난 뒤 출구 서버를 켜 둘지 (12-03 사용자 결정): 서버가 살아 있는데 멈췄으면 켜 둠."""
+    from netdiag.experimental.service import vpn_keep_after
+    assert vpn_keep_after(2, "원래 Wi-Fi 가 다른 네트워크로 바뀌어…", False, False)      # 스스로 멈춤, 서버 살아 있음
+    assert not vpn_keep_after(2, "출구 서버가 … 응답하지 않습니다.", True, False)        # 서버 응답 없음 → 끔
+    assert not vpn_keep_after(2, None, False, False)                                   # 시작 못 함
+    assert vpn_keep_after(0, None, False, True)                                        # 외장 뽑힘으로 멈춤 요청
+    assert not vpn_keep_after(0, None, False, False)                                   # 사용자 끄기·앱 종료
+    assert not vpn_keep_after(None, None, False, True)                                 # 오류로 끝남
+
+
+def test_service_keeps_exit_node_when_server_alive_and_turns_off_later(monkeypatch, tmp_path):
+    """서버는 살아 있는데 감시가 멈춤(Wi-Fi 바뀜·외장 뽑힘) → 출구 서버를 켜 둠. 정리(외장 다시 꽂기)는 끄지 않고,
+    vpn_off() 로 끔. 표시 파일은 남겨서 강제 종료돼도 다음 실행이 끔."""
+    import threading
+
+    import pytest
+    from netdiag.experimental import service, vpn, vpn_cli
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
+    cleared = []
+    st = {"installed": True, "running": True, "state": "Running", "exit_node": {"name": "srv", "online": True},
+          "options": [{"name": "srv", "online": True, "ip": "100.64.0.9", "os": "linux"}]}
+    monkeypatch.setattr(vpn, "status", lambda: st)
+    monkeypatch.setattr(vpn, "use_exit_node", lambda name: (True, ""))
+    monkeypatch.setattr(vpn, "wait_exit_node", lambda on: {"exit_node": {"online": True}})
+    monkeypatch.setattr(vpn, "clear_exit_node", lambda: cleared.append(1) or (True, ""))
+    monkeypatch.setattr(vpn_cli, "_server_close_enough", lambda *a: True)
+    svc = service.WifiService()
+    monkeypatch.setattr(svc, "adapters", lambda: ("Wi-Fi", "Wi-Fi 2"))
+
+    def halt(args):
+        args.stop_reason, args.stop_server_dead = "원래 Wi-Fi 가 다른 네트워크로 바뀌어 평소 기준이 맞지 않습니다.", False
+        return 2
+    monkeypatch.setattr(vpn_cli, "cmd_wifi_vpn_watch", halt)
+    with pytest.raises(RuntimeError, match=r"VPN\(srv\)은 계속 켜져 있습니다"):
+        svc.run_vpn_watch("srv", threading.Event())
+    assert not cleared and svc.vpn_kept() == "srv" and vpn.exit_mark() == "srv"
+    assert svc.cleanup()["vpn"] is None and not cleared               # 외장을 다시 꽂아 정리해도 그대로
+    assert svc.vpn_off() == (True, "") and cleared == [1] and svc.vpn_kept() is None and vpn.exit_mark() is None
+
+    stop = threading.Event()                                         # 외장 뽑힘: 멈춤 요청 + 켜 두기
+    monkeypatch.setattr(vpn_cli, "cmd_wifi_vpn_watch", lambda args: (stop.wait(), 0)[1])
+    stop.keep_exit = True
+    stop.set()
+    svc.run_vpn_watch("srv", stop)
+    assert cleared == [1] and svc.vpn_kept() == "srv"
+    stop2 = threading.Event()                                        # 다시 켰다가 사용자가 끔 → 끔
+    stop2.set()
+    svc.run_vpn_watch("srv", stop2)
+    assert cleared == [1, 1] and svc.vpn_kept() is None and vpn.exit_mark() is None
 
 
 def test_leftover_exit_node_is_turned_off_on_next_start(monkeypatch, tmp_path):

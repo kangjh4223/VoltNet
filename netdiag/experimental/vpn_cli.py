@@ -542,18 +542,29 @@ def _cut_note(r, cut_name="예비", to_name="집"):
 
 
 # ---- 도는 중에 무언가 죽었을 때 (12-03 최종 점검, 사용자 결정 '이상하면 멈추고 알린다').
-# 판단 규칙(vpnwatch.py, 태그 vpnwatch-v2)은 그대로 두고 감시 반복문에서만 처리한다 (판단 정확도 실험과 무관).
+# 판단 규칙(vpnwatch.py)은 그대로 두고 감시 반복문에서만 처리한다 (판단 정확도 실험과 무관).
 BACKUP_DEAD_SEC, BACKUP_DEAD_MIN = 15.0, 8   # 예비에 있는 동안 최근 이만큼(이 개수 이상) 서버 응답이 하나도 없으면 예비가 죽은 것
 BACKUP_BAD_HOLD_SEC = 600.0                  # 예비가 응답하지 않았으면 이만큼은 다시 넘기지 않음
 NO_SWITCH_ALERT_SEC = 300.0                  # 넘길 수 없을 때 같은 알림을 다시 내기까지
 SERVER_DEAD_MIN = 45                         # 넘길 곳이 없을 때: 최근 1분에 이만큼 보냈는데 응답이 하나도 없으면 멈춤
 BOTH_CHECK_MIN = 10                          # 예비에서 응답이 없어 돌아온 뒤 원래에서도 이만큼 응답이 없으면 서버가 죽은 것
 GW_GONE_SEC, GW_GONE_MIN = 10.0, 5           # 원래 공유기 응답이 최근 이만큼 하나도 없으면 원래 Wi-Fi 가 바뀌었는지 확인
+# 출구 서버가 꺼짐 (12-03 실패 상황 c): 서버까지 응답이 최근 이만큼 하나도 없을 때만 Tailscale 이 보는 서버 상태를 읽음.
+# 서버를 멈춘 실험에서 Tailscale 은 22초 만에 '연결 안 됨'으로 알았는데, 감시는 '회선 문제'로 예비로 넘겨 보고
+# 돌아와 보고서야 멈춰서 인터넷이 약 75초 끊겼음 (바깥 확인 1.1.1.1 도 출구 서버를 거쳐 같이 끊겨 서버 탓인지 못 가림)
+SERVER_GONE_SEC, SERVER_GONE_MIN = 10.0, 5
 
 
 def no_reply(st, min_n):
     """구간 통계(vpnwatch.stats)에서 응답이 하나도 없는지 (순수 함수): min_n 개 이상 보냈고 모두 손실."""
     return (st.get("n") or 0) >= min_n and st.get("loss_pct") is not None and st["loss_pct"] >= 100.0
+
+
+def server_offline(st):
+    """`vpn.status()` 결과에서 지금 쓰는 출구 서버를 Tailscale 이 '연결 안 됨'으로 보는지 (순수 함수).
+    상태를 못 읽었거나 출구 서버가 목록에 없으면 False (모르면 멈추지 않음)."""
+    en = (st or {}).get("exit_node")
+    return bool(st and st.get("running") and en and en.get("online") is False)
 
 
 def _restore_dead_helper(guard, alias):
@@ -687,6 +698,8 @@ def cmd_wifi_vpn_watch(args):
     both_check = False          # 예비에서 서버 응답이 하나도 없어 돌아옴 → 원래에서도 없으면 서버가 죽은 것
     backup_bad_until = 0.0      # 예비가 응답하지 않았음 → 이때까지는 넘기지 않음
     restore_note = None
+    server_dead = False         # 멈춘 이유가 '출구 서버가 응답 없음' (화면은 이때만 출구 서버를 끔. 그 밖의 멈춤은 VPN 을 켜 둠, 12-03)
+    server_gone = False         # Tailscale 이 출구 서버를 '연결 안 됨'으로 봐서 멈춤 (끝낼 때 서버 응답을 기다리지 않음)
     # guid 를 넘겨야 등록된 작업 도우미(UAC 없음)를 쓴다. 없으면 매번 UAC 창 (12-03 발견: 감시가 늘 UAC 로 띄우고 있었음)
     guard = MetricGuard(bk, normal, force=True, guid=bst.get("guid"), description=bst.get("description"))         if can_switch else None
     try:
@@ -730,6 +743,7 @@ def cmd_wifi_vpn_watch(args):
                 g0, s0, e0 = (vw.stats(samples(k), t0, now) for k in ("gw", "srv", "ext"))
                 if s0.get("p90") is None:         # 평소를 재는 동안 서버 응답이 한 번도 없음: 비교할 기준이 없다
                     halt = "출구 서버가 응답하지 않아 평소 상태를 잴 수 없습니다."
+                    server_dead = True
                     break
                 base = vw.make_base(g0, s0, e0)
                 print(f"평소: 공유기 p90 {_fmt(g0['p90'])} · 서버까지 p90 {_fmt(s0['p90'])} · 인터넷 p90 {_fmt(e0['p90'])}ms")
@@ -756,11 +770,19 @@ def cmd_wifi_vpn_watch(args):
                     ctl.streak = 0
                     print(f"[{time.strftime('%H:%M:%S')}] 원래 Wi-Fi 의 주소가 바뀌어 공유기 측정을 새 주소로 다시 시작합니다")
                     continue
+            # 출구 서버 자체가 꺼짐: 최근 응답이 하나도 없고 Tailscale 도 서버를 '연결 안 됨'으로 봄 → 넘겨 볼 것 없이 멈춤
+            # (상태 읽기는 응답이 없을 때만. 어느 상태에서든: 넘긴 직후 확인 중이어도 예비로 버틸 이유가 없음)
+            if no_reply(vw.stats(samples("srv"), now - SERVER_GONE_SEC, now), SERVER_GONE_MIN) \
+                    and server_offline(vpn.status()):
+                halt = "출구 서버가 Tailscale 에서 연결 끊김으로 표시되고 응답하지 않습니다. 서버가 꺼졌거나 서버 쪽 인터넷이 끊겼을 수 있습니다."
+                server_gone = server_dead = True
+                break
             # 예비에서 서버 응답이 하나도 없어 돌아온 뒤: 원래에서도 없으면 서버가 죽은 것 (VPN 을 켜 두면 인터넷이 막힘)
             if both_check and not on_backup:
                 chk = vw.stats(samples("srv"), ctl.since, now)
                 if no_reply(chk, BOTH_CHECK_MIN):
                     halt = "출구 서버가 원래 Wi-Fi 와 예비 Wi-Fi 어느 쪽으로도 응답하지 않습니다."
+                    server_dead = True
                     break
                 if (chk.get("n") or 0) >= BOTH_CHECK_MIN:    # 원래에서는 응답이 옴 → 예비 쪽이 죽은 것: 한동안 넘기지 않음
                     both_check, backup_bad_until = False, now + BACKUP_BAD_HOLD_SEC
@@ -769,6 +791,7 @@ def cmd_wifi_vpn_watch(args):
             # 넘길 곳이 없는데 서버 응답이 1분 가까이 하나도 없음: 서버가 죽었든 회선이 죽었든 VPN 을 켜 둘 이유가 없음
             if no_switch_why and not on_backup and no_reply(srv, SERVER_DEAD_MIN):
                 halt = "출구 서버가 1분 가까이 응답하지 않고 넘길 예비도 없습니다."
+                server_dead = True
                 break
 
             forced = alert = False
@@ -879,7 +902,8 @@ def cmd_wifi_vpn_watch(args):
             was_backup = phys_backup               # 판단 상태가 아니라 터널이 실제로 있는 곳 (되돌리기가 실패했을 수 있음)
             if was_backup and not helper_dead:
                 guard.set_metric(normal)
-            if was_backup and use_block and guard.active and not helper_dead:
+            # 서버가 꺼졌으면 집으로 돌려놓을 상대가 없어 기다려도 소용없음 (12-03 c 재시험: 끝낼 때 10초를 그냥 기다림)
+            if was_backup and use_block and guard.active and not helper_dead and not server_gone:
                 # 예비에 있는 채로 끝나면 서버가 핫스팟으로 계속 보낼 수 있음 → 예비 수신을 잠깐 막아 집으로 돌려놓고 풂
                 vpn.rebind()
                 end_cut = _block_wait(guard, "self", lambda: samples("srv"))
@@ -892,7 +916,7 @@ def cmd_wifi_vpn_watch(args):
                 restored, restore_note = _restore_dead_helper(guard, bk)
                 print(f"우선순위·수신 차단 규칙: {restore_note}")
             vpn.rebind()
-            if was_backup and restored and return_cut and not (end_cut and end_cut.get("ok")):
+            if was_backup and restored and return_cut and not server_gone and not (end_cut and end_cut.get("ok")):
                 # 예비에 있는 채로 끝나면 서버가 핫스팟으로 계속 보낼 수 있음 (감시가 끝난 뒤에도 휴대폰 데이터)
                 end_cut = cut_and_reconnect("backup")
                 print("끝낼 때 예비 정리: " + _cut_note(end_cut))
@@ -915,6 +939,7 @@ def cmd_wifi_vpn_watch(args):
         if helper_dead:
             halt += f" 우선순위와 수신 차단 규칙은 {restore_note or '프로그램을 다시 켜면 되돌립니다'}."
         args.stop_reason = halt
+        args.stop_server_dead = server_dead
         print(f"VPN 감시를 멈췄습니다: {halt}")
         if hook is None:
             print("출구 서버는 켜져 있습니다. 끄려면: python -m netdiag wifi-vpn --off")

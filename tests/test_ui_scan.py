@@ -799,11 +799,21 @@ def test_vpn_needs_external_and_stops_when_unplugged():
     assert _pump(app, 5, eng.vpn_running)
     svc.external = None                                              # 도는 중에 뽑음
     ctl._mark_adapter_dirty()
-    assert _pump(app, 10, lambda: not eng.vpn_running() and "빠져 멈췄습니다" in s.vpn_row.desc.text())
+    assert _pump(app, 10, lambda: not eng.vpn_running() and "빠져 자동 넘기기를 멈췄습니다" in s.vpn_row.desc.text())
     assert not s.vpn.isEnabled() and not s.vpn.isChecked()
+    # 서버는 살아 있으니 VPN 은 켜 둠 (12-03 사용자 결정): 'VPN 켜짐 (감시 멈춤)' + [VPN 끄기], 메인 측정은 계속 막음
+    assert "계속 켜져 있습니다" in s.vpn_row.desc.text() and eng.vpn_kept() == "sim-exit" and svc.vpn_on == "sim-exit"
+    assert s.vpn_kept_row.isVisibleTo(s) and "sim-exit" in s.vpn_kept_row.desc.text()
+    import pytest
+    with pytest.raises(RuntimeError, match="VPN 이 켜져 있어"):
+        eng._require_no_vpn("진단")
     svc.external = "Wi-Fi 2"                                         # 다시 꽂아도 자동으로 켜지 않음
     ctl._mark_adapter_dirty()
-    assert _pump(app, 10, lambda: s.vpn.isEnabled()) and not eng.vpn_running()
+    assert _pump(app, 10, lambda: s.vpn.isEnabled()) and not eng.vpn_running() and eng.vpn_kept() == "sim-exit"
+    s.vpn_off_btn.click()                                            # [VPN 끄기]
+    assert _pump(app, 5, lambda: eng.vpn_kept() is None and not s.vpn_kept_row.isVisibleTo(s))
+    assert svc.vpn_on is None
+    eng._require_no_vpn("진단")                                       # 이제 막지 않음
     win._closing = True
     win.close()
 

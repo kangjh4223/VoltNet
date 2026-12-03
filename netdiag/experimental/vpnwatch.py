@@ -30,6 +30,21 @@ VPN 을 켜도 잴 수 있는 것 세 가지로 길을 세 구간으로 나눈�
   넘긴 뒤 verify_sec 동안 서버까지·인터넷을 재서 넘기기 전보다 확실히 나으면 머물고, 아니면 되돌린다 (그러면 원인이 지금 Wi-Fi 가
   아니었던 것: 밖에서 쓰는 중 서버 쪽 회선 문제가 '서버까지'에도 보인 경우). 예비에 min_backup_sec 머문 뒤에는 원래로 돌아가
   verify_sec 재 보고, 원래가 평소대로면 그대로, 아니면 다시 예비로 (이것도 연결이 안 끊겨서 할 수 있음).
+
+3판 (vpnwatch-v3, 2026-12-03 사용자 결정): '넘긴 뒤 나은지'의 손실 비교를 **우연이 아닌 차이**일 때만 '나음'으로.
+  계기 (실패 상황 b 실기, reports/vpn-watch-live/both-bad-summary.md): 두 경로 모두 손실 30% 인데 두 번째 넘김에서
+  20초 확인 동안 손실이 우연히 44% → 24% 로 보여 '예비가 나아서 머묾' → 손실은 같고 지연만 7 → 85ms 인 예비에 4분 넘게 머묾.
+  '손실 4%p 이상 줄어듦'은 ping 20개 남짓의 우연 차이(30% 손실이면 ±10%p 정도)보다 작았다.
+  손실이 better_loss_pp 이상 줄었을 때:
+  - 예비 손실이 거의 없으면(ok_loss_pct 4% 이하, 메인 진단 외부 손실 '나쁨' 경계와 같은 값) '나음' (2판과 같음)
+  - 예비도 손실이 있으면 **두 비율 비교(합친 비율로 본 z) ≥ better_loss_z(2.58, 약 99%)** 일 때만 '나음'.
+    엄격한 이유: 넘기기 직전 값은 마침 나빠 보일 때 잡힌 값이라 높게 나오기 쉽고(그래서 넘김), 여러 번 들여다보면 우연히 넘기 쉬움.
+    b 의 실제 ping 으로 다시 돌려 보면 95% 로는 30초째(23% vs 44%, z 1.96)에 여전히 '나음'
+  - 그 사이(줄어 보이지만 확신이 모자람)면 바로 되돌리지 않고 verify_max_sec(40초)까지 더 잼. 그래도 모자라면 '낫지 않음'
+  오늘 실기 기록 재실행: 23% → 0%(실제 손실 시험), 5% → 0%(a, 손실이 막 오르던 때 넘김)는 '나음' 그대로, b 의 44% → 24% 는 '낫지 않음'
+  - 응답 시간 비교(better_ratio·better_abs_ms)와 '넘기기 전엔 응답이 없었음'은 그대로. 넘기기 판단(judge)도 그대로
+  - 지연이 늘어난 것은 따지지 않음: 실제 손실 시험에서 예비는 3.8 → 60ms 로 늘었어도 손실 23% → 0% 라 머무는 것이 맞았음
+  2판 결과를 보고 고친 판이라 3판은 새 실기로만 평가한다 (2판 기록은 그대로)
 """
 from netdiag.analysis import status as mstatus
 
@@ -38,7 +53,7 @@ WIFI, LINE, SERVER_LINE, NORMAL = "wifi", "line", "server_line", "normal"
 OWN_TRAFFIC = "own_traffic"
 KIND_KO = {WIFI: "Wi-Fi 문제", LINE: "지금 Wi-Fi 의 회선 문제", SERVER_LINE: "서버 쪽 회선 문제", NORMAL: "정상",
            OWN_TRAFFIC: "내 사용량 때문일 수 있음"}
-RULE_VERSION = "vpnwatch-v2"
+RULE_VERSION = "vpnwatch-v3"
 
 DEFAULT = {
     "window_sec": 60,         # 판단에 쓰는 최근 구간 (메인 진단과 같음)
@@ -49,7 +64,10 @@ DEFAULT = {
     "verify_min_samples": 12,
     "better_ratio": 0.7,      # 넘긴 뒤 서버까지 p90 이 이 비율 이하 AND better_abs_ms 이상 빨라지면 '나음' (dual 과 같은 값)
     "better_abs_ms": 20.0,
-    "better_loss_pp": 4.0,    # 또는 손실이 이만큼 적으면
+    "better_loss_pp": 4.0,    # 또는 손실이 이만큼 적고
+    "ok_loss_pct": 4.0,       # 3판: 넘긴 뒤 손실이 이 이하면 그 자체로 '나음' (메인 진단 외부 손실 '나쁨' 경계 +4%p 와 같은 값)
+    "better_loss_z": 2.58,    # 3판: 넘긴 뒤에도 손실이 있으면 차이가 우연이 아닐 때만 (두 비율 비교 z 가 이 값 이상, 약 99%)
+    "verify_max_sec": 40,     # 3판: 손실이 줄어 보이는데 확신이 모자라면 이때까지 더 잼
     "min_backup_sec": 180,    # 예비에 최소 이만큼 머문 뒤 원래로 돌아가 봄
     "retry_return_sec": 300,  # 돌아가 봤는데 아직 나쁘면 이만큼 뒤에 다시 돌아가 봄
     "cooldown_sec": 120,      # 넘겼다가 효과가 없어 되돌린 뒤 이만큼은 다시 안 넘김
@@ -139,19 +157,43 @@ def judge(gw, srv, ext, base, metrics, disconnect_cut=80, min_samples=10, own_mb
     return NORMAL, "평소 범위 안"
 
 
-def better(before, after, cfg=DEFAULT):
-    """넘긴 뒤(after)가 넘기기 전(before)보다 확실히 나은지 (서버까지 구간, 순수 함수). 반환 (bool, 이유)."""
-    if (after.get("n") or 0) < cfg["verify_min_samples"]:
-        return False, "넘긴 뒤 측정이 적어요"
+def loss_z(before, after):
+    """두 구간의 손실 비율 차이가 우연이 아닌 정도 (순수 함수): 합친 비율로 본 두 비율 비교 z = (전 - 후) / 표준오차.
+    개수(n)·손실률이 없으면 None. 두 구간 모두 손실 0 이거나 모두 100% 면 0."""
+    bn, an = before.get("n") or 0, after.get("n") or 0
     bl, al = before.get("loss_pct"), after.get("loss_pct")
-    if bl is not None and al is not None and bl - al >= cfg["better_loss_pp"]:
-        return True, f"서버까지 손실 {bl:.0f}% → {al:.0f}%"
+    if not bn or not an or bl is None or al is None:
+        return None
+    b, a = bl / 100.0, al / 100.0
+    pool = (b * bn + a * an) / (bn + an)
+    se = (pool * (1 - pool) * (1.0 / bn + 1.0 / an)) ** 0.5
+    return (b - a) / se if se > 0 else 0.0
+
+
+def compare(before, after, cfg=DEFAULT):
+    """넘긴 뒤(after)가 넘기기 전(before)보다 확실히 나은지 (서버까지 구간, 순수 함수).
+    반환 ('yes' | 'no' | 'unsure', 이유). unsure = 손실이 줄어 보이지만 우연일 수 있음 (3판: 더 재 볼 것)."""
+    cfg = dict(DEFAULT, **(cfg or {}))
+    if (after.get("n") or 0) < cfg["verify_min_samples"]:
+        return "no", "넘긴 뒤 측정이 적어요"
     bp, ap = before.get("p90"), after.get("p90")
     if bp is not None and ap is not None and ap <= bp * cfg["better_ratio"] and bp - ap >= cfg["better_abs_ms"]:
-        return True, f"서버까지 응답 p90 {bp:.0f}ms → {ap:.0f}ms"
+        return "yes", f"서버까지 응답 p90 {bp:.0f}ms → {ap:.0f}ms"
     if bp is None and ap is not None:
-        return True, "넘기기 전엔 서버까지 응답이 없었어요"
-    return False, "넘겼는데 확실히 낫지 않아요"
+        return "yes", "넘기기 전엔 서버까지 응답이 없었어요"
+    bl, al = before.get("loss_pct"), after.get("loss_pct")
+    if bl is not None and al is not None and bl - al >= cfg["better_loss_pp"]:
+        z = loss_z(before, after)
+        if al <= cfg["ok_loss_pct"] or (z is not None and z >= cfg["better_loss_z"]):
+            return "yes", f"서버까지 손실 {bl:.0f}% → {al:.0f}%"
+        return "unsure", f"서버까지 손실 {bl:.0f}% → {al:.0f}% 지만 우연일 수 있어요"
+    return "no", "넘겼는데 확실히 낫지 않아요"
+
+
+def better(before, after, cfg=DEFAULT):
+    """compare 의 예/아니오만 (확신이 모자라면 '낫지 않음'). 반환 (bool, 이유)."""
+    v, reason = compare(before, after, cfg)
+    return v == "yes", reason
 
 
 class Controller:
@@ -198,8 +240,10 @@ class Controller:
         if self.state == TRY_SWITCH:
             if now - self.since < c["verify_sec"]:
                 return None, f"예비로 넘긴 뒤 확인 중 ({now - self.since:.0f}/{c['verify_sec']}초)"
-            ok, reason = better(self.before or {}, srv_recent or {}, c)
-            if ok:
+            v, reason = compare(self.before or {}, srv_recent or {}, c)
+            if v == "unsure" and now - self.since < c["verify_max_sec"]:
+                return None, f"예비로 넘긴 뒤 더 확인 중: {reason} ({now - self.since:.0f}/{c['verify_max_sec']}초)"
+            if v == "yes":
                 self._go(BACKUP, now)
                 self.next_return = now + c["min_backup_sec"]
                 return None, f"예비가 나아서 머물러요: {reason}"
