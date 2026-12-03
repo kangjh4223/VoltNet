@@ -634,6 +634,11 @@ class MainWindow(QMainWindow):
                 self.toast.show_text(f"예비 연결을 멈췄습니다: {d['error']}", "warn")
             else:
                 s.set_dual_status("")
+            server = getattr(self, "_vpn_after_dual", None)
+            if not running and server:               # VPN 감시를 켜려고 예비 연결을 끈 것: 다 꺼졌으니 이제 켬
+                self._vpn_after_dual = None
+                s.set_vpn_status("")
+                self._vpn(True)
             return
         if t != "dual_event":
             return
@@ -677,6 +682,21 @@ class MainWindow(QMainWindow):
                 s.set_vpn_running(False)
                 s.set_vpn_status("출구 서버를 먼저 고르세요.", "warn")
                 return
+            if self.engine.dual_running():
+                # 같은 외장을 쓰는 예비 연결은 끄고 켬 (12-03 사용자: 예비 연결이 켜진 채로 VPN 감시가 왜 안 켜지는지 몰랐음.
+                # VPN 감시는 예비 연결 기능 없이 외장을 바로 씀)
+                if not self._ask("VPN 감시 켜기", "예비 연결이 켜져 있습니다. 둘 다 같은 외장 어댑터를 써서 함께 켤 수 없습니다.\n"
+                                 "예비 연결을 끄고 VPN 감시를 켜시겠습니까?", "예비 연결 끄고 켜기", "취소"):
+                    s.set_vpn_running(False)
+                    return
+                s.turn_dual_off()
+                self._vpn_after_dual = server
+                self.engine.stop_dual()
+                s.set_vpn_running(False)
+                s.vpn.setEnabled(False)
+                s.set_vpn_status("예비 연결을 끄는 중… 끝나면 VPN 감시를 켭니다")
+                s.set_dual_status("끄는 중… (전환돼 있으면 원래 Wi-Fi 로 되돌립니다)")
+                return
             if not self.engine.start_vpn(server):
                 s.set_vpn_running(False)
                 busy = "예비 연결이 켜져 있어" if self.engine.dual_running() else "다른 작업 중이라"
@@ -704,9 +724,12 @@ class MainWindow(QMainWindow):
                 self._vpn_unplugged = False
                 s.set_vpn_status("외장 어댑터가 빠져 멈췄습니다. 출구 서버도 껐습니다. 다시 꽂은 뒤 켜세요.", "warn")
                 self.toast.show_text("외장 어댑터가 빠져 VPN 감시를 멈췄습니다.", "warn")
+                # 창을 안 보고 있으면 Windows 알림 (12-03 사용자: 백그라운드에서 멈춘 걸 모르면 VPN 없이 쓰게 됨)
+                self.notify("VPN 감시를 멈췄습니다", "외장 어댑터가 빠져 멈추고 출구 서버를 껐습니다.", warn=True)
             elif d.get("error"):
                 s.set_vpn_status(f"멈춤 · {d['error']}", "warn")
                 self.toast.show_text(f"VPN 감시를 멈췄습니다: {d['error']}", "warn")
+                self.notify("VPN 감시를 멈췄습니다", d["error"], warn=True)
             else:
                 s.set_vpn_status("")
                 self.toast.show_text("VPN 감시를 끄고 출구 서버를 껐습니다.")
@@ -734,6 +757,12 @@ class MainWindow(QMainWindow):
         elif kind == "switch" and data.get("done"):
             self._dual_notice("VPN: 예비 Wi-Fi 로 넘김",
                               f"지금 Wi-Fi 의 회선이 나빠 {backup or '예비 Wi-Fi'} 로 넘겼습니다. 연결은 끊기지 않습니다.")
+        elif kind == "switch" and data.get("can_switch"):
+            # 넘기려 했는데 못 넘김 (터널이 안 옮겨 감 등): 회선은 나쁜데 그대로라 알림 (12-03 사용자)
+            title, text = "VPN: 예비로 넘기지 못했습니다", "지금 Wi-Fi 의 회선이 나쁜데 예비로 옮기지 못했습니다. 잠시 뒤 다시 시도합니다."
+            self.toast.show_text(f"{title}: {text}", "warn")
+            self.diag.timeline.add(title, text)
+            self.notify(title, text, warn=True)
         elif kind == "return" and data.get("done"):
             self._dual_notice("VPN: 원래 Wi-Fi 로 복귀", "예비에서 원래 Wi-Fi 로 되돌렸습니다.")
 

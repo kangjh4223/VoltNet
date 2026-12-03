@@ -744,17 +744,27 @@ def test_vpn_watch_toggle_runs_and_reports():
     win.close()
 
 
-def test_vpn_refused_while_dual_runs():
+def test_vpn_while_dual_runs_asks_then_turns_dual_off():
+    """예비 연결이 켜져 있어도 VPN 감시를 누를 수 있고, 묻고 나서 예비 연결을 끈 뒤 켬 (12-03 사용자: 툴팁에만 이유가 있어
+    왜 안 켜지는지 몰랐음, VPN 감시는 예비 연결 없이 외장을 바로 씀). 취소면 그대로. Engine 은 둘을 동시에 안 돌림."""
     svc = SimWifiService(delay=0.05, external="Wi-Fi 2")
     app, eng, win = _scan_window(svc)
     win.rail.settings.click()
     s = win.settings_scr
     assert _pump(app, 3, lambda: s.dual.isEnabled() and s.selected_vpn_server())
     s.dual.click()
-    assert _pump(app, 3, lambda: eng.dual_running() and not s.vpn.isEnabled())
-    assert not eng.start_vpn("sim-exit")
-    eng.stop_dual(wait=2)
-    assert _pump(app, 3, lambda: not eng.dual_running() and s.vpn.isEnabled())
+    assert _pump(app, 3, lambda: eng.dual_running() and s.vpn.isEnabled()
+                 and "VPN 감시를 켜면 예비 연결은 꺼집니다" in s.vpn_row.desc.text())   # 이유를 보이는 글씨로
+    assert not eng.start_vpn("sim-exit")                             # Engine 은 동시에 안 돌림
+    asked = []
+    win._ask = lambda *a, **k: asked.append(a) or False              # 취소
+    s.vpn.click()
+    assert asked and eng.dual_running() and not eng.vpn_running() and not s.vpn.isChecked()
+    win._ask = lambda *a, **k: True                                  # 예비 연결 끄고 켜기
+    s.vpn.click()
+    assert _pump(app, 5, lambda: not eng.dual_running() and eng.vpn_running())
+    assert not win.prefs.get("switch/dual") and not s.dual.isChecked() and s.vpn.isChecked()
+    eng.stop_vpn(wait=2)
     win._closing = True
     win.close()
 
@@ -781,5 +791,54 @@ def test_vpn_needs_external_and_stops_when_unplugged():
     svc.external = "Wi-Fi 2"                                         # 다시 꽂아도 자동으로 켜지 않음
     ctl._mark_adapter_dirty()
     assert _pump(app, 10, lambda: s.vpn.isEnabled()) and not eng.vpn_running()
+    win._closing = True
+    win.close()
+
+
+def test_vpn_tray_and_windows_notices():
+    """VPN 감시와 알림 영역 (12-03 사용자): 마우스를 올리면 둘째 줄에 VPN 감시 상태, 메뉴 'VPN 감시 끄기'(도는 중만),
+    창을 안 볼 때 넘김·복귀·넘기지 못함·멈춤을 Windows 알림으로."""
+    from netdiag.ui.tray import Tray
+    svc = SimWifiService(delay=0.05, external="Wi-Fi 2")
+    svc.vpn_script = [("poll", {"state": "primary"}),
+                      ("switch", {"done": False, "can_switch": True}),       # 넘기지 못함
+                      ("switch", {"done": True, "can_switch": True}),
+                      ("poll", {"state": "backup"}),
+                      ("return", {"done": True})]
+    app, eng, win = _scan_window(svc)
+    tray = Tray(win, app.windowIcon())
+    win.attach_tray(tray)
+    notes = []
+    tray.notify = lambda title, msg, kind=None: notes.append(title)
+    win.should_notify = lambda: True                                 # 창을 안 보고 있는 것처럼
+    assert not tray.act_vpn.isVisible() and "VPN" not in tray.icon.toolTip()
+    win.rail.settings.click()
+    s = win.settings_scr
+    assert _pump(app, 3, lambda: s.vpn.isEnabled())
+    s.vpn.click()
+    assert _pump(app, 3, lambda: tray.act_vpn.isVisible() and "VPN 감시 · " in tray.icon.toolTip())
+    assert _pump(app, 5, lambda: "VPN: 원래 Wi-Fi 로 복귀" in notes)
+    assert notes[:3] == ["VPN: 예비로 넘기지 못했습니다", "VPN: 예비 Wi-Fi 로 넘김", "VPN: 원래 Wi-Fi 로 복귀"]
+    assert "예비 사용 중" in tray.icon.toolTip() or "지켜보는 중" in tray.icon.toolTip()
+    tray.stop_vpn()                                                  # 메뉴 'VPN 감시 끄기'
+    assert _pump(app, 3, lambda: not eng.vpn_running() and not tray.act_vpn.isVisible()
+                 and "VPN" not in tray.icon.toolTip() and not s.vpn.isChecked())
+    win._closing = True
+    win.close()
+    tray.remove()
+
+
+def test_vpn_stop_error_sends_windows_notice():
+    svc = SimWifiService(delay=0.05, external="Wi-Fi 2")
+    svc.SIM_VPN_SERVERS = [{"name": "sim-exit", "online": True, "os": "linux"}]
+    app, eng, win = _scan_window(svc)
+    notes = []
+    win.notify = lambda title, text, **k: notes.append((title, k.get("warn"))) or True
+    win.rail.settings.click()
+    s = win.settings_scr
+    assert _pump(app, 3, lambda: s.vpn.isEnabled())
+    svc.SIM_VPN_SERVERS = [{"name": "sim-exit", "online": False, "os": "linux"}]   # 켜는 사이 서버가 꺼짐
+    s.vpn.click()
+    assert _pump(app, 3, lambda: ("VPN 감시를 멈췄습니다", True) in notes and "멈춤" in s.vpn_row.desc.text())
     win._closing = True
     win.close()

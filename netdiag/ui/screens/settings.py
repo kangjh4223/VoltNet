@@ -15,7 +15,9 @@ PAD = 28
 THEME_ITEMS = (("light", "밝게"), ("dark", "어둡게"))
 DUAL_DESC = "문제가 생기면 외장 어댑터로 더 나은 Wi-Fi 에 연결을 넘기고, 회복되면 되돌립니다."
 VPN_DESC = ("출구 서버(Tailscale)로 인터넷을 쓰면서 회선을 지켜봅니다. 지금 Wi-Fi 의 회선에 문제가 생기면 외장 어댑터의 "
-            "Wi-Fi 로 넘기고, 회복되면 되돌립니다. VPN 이라 넘어가도 연결이 끊기지 않습니다.")
+            "Wi-Fi 로 넘기고, 회복되면 되돌립니다. VPN 이라 넘어가도 연결이 끊기지 않습니다. "
+            "위의 '예비 연결' 기능 없이 외장 어댑터를 바로 씁니다.")
+VPN_DUAL_NOTE = " 지금 예비 연결이 켜져 있습니다. VPN 감시를 켜면 예비 연결은 꺼집니다 (둘 다 같은 외장 어댑터를 씀)."
 
 
 def _row(title, desc, control):
@@ -276,18 +278,17 @@ class SettingsScreen(QWidget):
         """VPN 감시는 외장 어댑터가 인식될 때만 켤 수 있음 (12-03 사용자: 회선이 나빠지면 외장으로 넘기는 기능이라 내장만 있으면
         할 일이 없음). 도는 동안은 끄기만 되게 켜 둠."""
         running = getattr(self, "_vpn_running", False)
-        locked = getattr(self, "_vpn_locked", False)
+        locked = getattr(self, "_vpn_locked", False)     # 예비 연결이 도는 중: 누를 수는 있고, 메인 창이 끌지 묻고 끈 뒤 켬
         has = bool(self.selected_vpn_server())
         ext = bool(self.adapter)
-        self.vpn.setEnabled(running or (has and ext and not locked))
+        self.vpn.setEnabled(running or (has and ext))
         self.vpn_combo.setEnabled(self.vpn_combo.count() > 0 and not running)
-        tip = ("" if running else "외장 어댑터가 인식될 때만 켤 수 있습니다." if not ext
-               else "예비 연결이 켜져 있는 동안은 쓸 수 없습니다." if locked else "")
-        self.vpn_row.setToolTip(tip)
+        self.vpn_row.setToolTip("" if running or ext else "외장 어댑터가 인식될 때만 켤 수 있습니다.")
         if not running and not getattr(self, "_vpn_status_set", False):
             d = self.vpn_row.desc
-            d.setText(VPN_DESC + ("" if ext else " 외장 어댑터가 인식될 때만 켤 수 있습니다."))
-            d.setStyleSheet(f"color: {theme.MUTED};")
+            note = " 외장 어댑터가 인식될 때만 켤 수 있습니다." if not ext else VPN_DUAL_NOTE if locked else ""
+            d.setText(VPN_DESC + note)          # 이유는 툴팁이 아니라 보이는 글씨로 (12-03: 툴팁에만 있어 왜 안 켜지는지 몰랐음)
+            d.setStyleSheet(f"color: {theme.ORANGE if locked and ext else theme.MUTED};")
 
     def set_vpn_running(self, running):
         """VPN 감시가 도는지 (스위치 모양을 맞추고, 도는 동안 서버 고르기·예비 연결을 막음)."""
@@ -302,6 +303,15 @@ class SettingsScreen(QWidget):
         self.dual_row.setToolTip("VPN 감시가 켜져 있는 동안은 쓸 수 없습니다." if running
                                  else "" if self.adapter else "외장 어댑터가 인식될 때만 켤 수 있습니다.")
         self._vpn_enable()
+
+    def turn_dual_off(self):
+        """VPN 감시를 켜려고 예비 연결을 끌 때: 스위치를 꺼짐으로 + 저장값도 꺼짐 (신호는 안 냄, 메인 창이 직접 멈춤)."""
+        if self.wifi:
+            self.dual.blockSignals(True)
+            self.dual.setChecked(False)
+            self.dual.blockSignals(False)
+            self.dual.update()
+            self.prefs.set("switch/dual", False)
 
     def set_vpn_lock(self, locked):
         """예비 연결이 도는 동안 VPN 감시를 못 켜게 (같은 외장 어댑터)."""
