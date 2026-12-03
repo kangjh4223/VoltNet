@@ -375,6 +375,19 @@ def test_leftover_cleanup_on_start_and_replug():
     win.close()
 
 
+def test_leftover_exit_node_notice_on_start():
+    """지난번에 프로그램이 강제로 끝나 켜진 채 남은 출구 서버: 앱을 켤 때 끄고 알림 (12-03 최종 점검)."""
+    svc = SimWifiService(delay=0.02, external="Wi-Fi 2")
+    svc.pending = {"vpn": "sim-exit"}
+    app, eng, win = _scan_window(svc)
+    notes = []
+    win.notify = lambda title, text, **k: notes.append(title) or True
+    assert _pump(app, 10, lambda: "켜진 채 남은 출구 서버(sim-exit)를 껐습니다" in win.toast.text())
+    assert notes == ["VPN 출구 서버를 껐습니다"] and svc.pending is None
+    win._closing = True
+    win.close()
+
+
 def _row(scan, ssid, measured=None, share=False):
     return next(r for r in SV.table(scan, measured, share) if r["ssid"] == ssid)
 

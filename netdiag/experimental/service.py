@@ -153,11 +153,14 @@ class WifiService:
     def cleanup(self, progress=None):
         """지난번에 외장이 뽑혀 못 되돌린 우선순위·못 지운 임시 프로필을 정리 (cli.cleanup_leftovers 그대로, 11-23).
         화면이 앱을 켤 때·외장을 다시 꽂았을 때·갈아타기 전에 부름. 반환 {metrics, profiles: 되돌린/지운 개수,
-        left_metrics, left_profiles: 아직 남은 개수(그 어댑터가 없어서)}. 남은 게 없으면 아무것도 안 함 (관리자 권한도 안 부름)."""
-        from netdiag.experimental import pending
+        left_metrics, left_profiles: 아직 남은 개수(그 어댑터가 없어서)}. 남은 게 없으면 아무것도 안 함 (관리자 권한도 안 부름).
+        + (12-03) 지난 실행의 VPN 감시가 켠 채 끝난 출구 서버도 끔: vpn = 끈 서버 이름, vpn_left = 끄지 못한 서버 이름."""
+        from netdiag.experimental import pending, vpn
         from netdiag.experimental.cli import cleanup_leftovers
         before = pending.load()
-        out = {"metrics": 0, "profiles": 0, "left_metrics": 0, "left_profiles": 0}
+        out = {"metrics": 0, "profiles": 0, "left_metrics": 0, "left_profiles": 0, "vpn": None, "vpn_left": None}
+        if not getattr(self, "_vpn_active", False):
+            out["vpn"], out["vpn_left"] = vpn.clear_leftover_exit_node()
         if not before["metrics"] and not before["profiles"]:
             return out
         with _captured(progress):
@@ -496,14 +499,18 @@ class WifiService:
                 raise RuntimeError(f"출구 서버 {server} 가 꺼져 있거나 목록에 없습니다" if server else "켜져 있는 출구 서버가 없습니다")
             if not _server_close_enough(st, server, args):
                 raise RuntimeError(last["line"] or "출구 서버가 너무 멉니다")
-            ok, msg = vpn.use_exit_node(server)
-            if not ok or not (vpn.wait_exit_node(True).get("exit_node") or {}).get("online"):
-                vpn.clear_exit_node()
-                raise RuntimeError(f"출구 서버를 켜지 못했습니다 {msg}".strip())
+            self._vpn_active = True              # 도는 동안에는 정리(cleanup)가 이 출구 서버를 '남은 것'으로 보고 끄지 않게
+            vpn.mark_exit_on(server)             # 강제로 끝나도 다음 실행이 끌 수 있게 (vpn.clear_leftover_exit_node)
             try:
+                ok, msg = vpn.use_exit_node(server)
+                if not ok or not (vpn.wait_exit_node(True).get("exit_node") or {}).get("online"):
+                    raise RuntimeError(f"출구 서버를 켜지 못했습니다 {msg}".strip())
                 rc = cmd_wifi_vpn_watch(args)
             finally:
-                vpn.clear_exit_node()            # 끝나면 늘 끔 (켠 채 끝나면 서버가 죽었을 때 인터넷이 막힘, 12-02 겪음)
+                # 끝나면 늘 끔 (켠 채 끝나면 서버가 죽었을 때 인터넷이 막힘, 12-02 겪음). 끈 것이 확인될 때만 표시를 지움
+                if vpn.clear_exit_node()[0]:
+                    vpn.clear_exit_mark()
+                self._vpn_active = False
             if rc:
                 why = getattr(args, "stop_reason", None)   # 도는 중에 스스로 멈춘 이유 (서버·도우미가 죽음, Wi-Fi 가 바뀜)
                 raise RuntimeError(f"{why} 출구 서버를 껐습니다." if why
@@ -578,8 +585,9 @@ class SimWifiService:
     pending = None                               # 테스트: {"metrics": 1, ...} 처럼 정리 결과를 흉내
 
     def cleanup(self, progress=None):
-        out = {"metrics": 0, "profiles": 0, "left_metrics": 0, "left_profiles": 0}
+        out = {"metrics": 0, "profiles": 0, "left_metrics": 0, "left_profiles": 0, "vpn": None, "vpn_left": None}
         if self.pending:
+            out["vpn"] = self.pending.pop("vpn", None)       # 지난 실행이 켠 채 끝난 출구 서버를 끔 (한 번만)
             if self.external:
                 out.update(metrics=self.pending.get("metrics", 0), profiles=self.pending.get("profiles", 0))
                 self.pending = None

@@ -183,6 +183,67 @@ def wait_exit_node(want_on, timeout=15.0):
     return st
 
 
+# ---------------------------------------------------------------- 이 프로그램이 켠 출구 서버 표시 (12-03 최종 점검)
+# 화면의 VPN 감시가 출구 서버를 켠 채 프로그램이 강제로 끝나면(작업 관리자·전원·오류) 출구 서버가 켜진 채 남는다.
+# 그러면 프로그램이 꺼진 뒤에도 모든 인터넷이 서버를 거치고(서버가 꺼져 있으면 인터넷이 막힘), 그 상태로 진단을 켜면
+# '회선 문제'로 오판한다. 켤 때 표시 파일을 남기고 끌 때 지워서, 다음 실행 때 표시가 남아 있으면 꺼 준다.
+# 사용자가 직접 켠 출구 서버는 표시가 없어서 건드리지 않는다.
+
+def exit_mark_path():
+    base = os.environ.get("LOCALAPPDATA") or tempfile.gettempdir()
+    return os.path.join(base, "netdiag", "vpn_exit_on.json")
+
+
+def mark_exit_on(server):
+    """출구 서버를 켜기 직전에 남기는 표시. 못 써도 감시는 막지 않는다."""
+    path = exit_mark_path()
+    try:
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump({"server": server, "time": time.time()}, f, ensure_ascii=False)
+        return True
+    except OSError:
+        return False
+
+
+def exit_mark():
+    """남아 있는 표시의 서버 이름 (없거나 못 읽으면 None)."""
+    try:
+        with open(exit_mark_path(), encoding="utf-8") as f:
+            v = json.load(f)
+        return str(v.get("server") or "") or None if isinstance(v, dict) else None
+    except (OSError, ValueError):
+        return None
+
+
+def clear_exit_mark():
+    try:
+        os.remove(exit_mark_path())
+    except OSError:
+        pass
+
+
+def clear_leftover_exit_node():
+    """지난 실행이 켠 채 끝낸 출구 서버를 끈다. 반환 (끈 서버 이름 | None, 아직 남은 서버 이름 | None).
+    표시가 없으면 아무것도 안 함 (tailscale 도 부르지 않음). 표시의 서버가 지금 켜져 있을 때만 끈다:
+    꺼져 있거나 다른 서버로 바뀌어 있으면(사용자가 그 뒤에 직접 바꾼 것) 표시만 지운다."""
+    server = exit_mark()
+    if not server:
+        return None, None
+    st = status()
+    if st.get("state") == "Error":               # Tailscale 상태를 못 읽음: 다음에 다시 봄
+        return None, server
+    cur = (st.get("exit_node") or {}).get("name")
+    if cur != server:
+        clear_exit_mark()
+        return None, None
+    ok, _ = clear_exit_node()
+    if not ok:
+        return None, server
+    clear_exit_mark()
+    return server, None
+
+
 # ---------------------------------------------------------------- VPN 종류와 상관없이 알아보기
 
 # 어댑터 설명(Description)에 들어가는 말 → VPN 종류. 갈아타기 실험은 어떤 VPN 이든 기본 경로가 터널이면 'VPN 켬'으로 본다

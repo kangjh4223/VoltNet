@@ -559,26 +559,54 @@ def test_watch_stops_when_primary_network_changes(monkeypatch):
     assert _acts(events, "poll")[-1][1]["kind"] == "normal"          # 새 주소로 다시 재서 평소대로
 
 
-def test_service_turns_exit_node_off_and_reports_why_watch_stopped(monkeypatch):
-    """감시가 스스로 멈추면(서버·도우미가 죽음 등) 화면 쪽 서비스가 출구 서버를 끄고 그 이유를 오류로 올린다."""
+def test_service_turns_exit_node_off_and_reports_why_watch_stopped(monkeypatch, tmp_path):
+    """감시가 스스로 멈추면(서버·도우미가 죽음 등) 화면 쪽 서비스가 출구 서버를 끄고 그 이유를 오류로 올린다.
+    도는 동안에는 '이 프로그램이 켠 출구 서버' 표시가 있고, 끈 뒤에는 없다."""
     import threading
 
     import pytest
     from netdiag.experimental import service, vpn, vpn_cli
-    cleared = []
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
+    cleared, seen = [], []
     st = {"installed": True, "running": True, "options": [{"name": "srv", "online": True, "ip": "100.64.0.9", "os": "linux"}]}
     monkeypatch.setattr(vpn, "status", lambda: st)
     monkeypatch.setattr(vpn, "use_exit_node", lambda name: (True, ""))
     monkeypatch.setattr(vpn, "wait_exit_node", lambda on: {"exit_node": {"online": True}})
     monkeypatch.setattr(vpn, "clear_exit_node", lambda: cleared.append(1) or (True, ""))
     monkeypatch.setattr(vpn_cli, "_server_close_enough", lambda *a: True)
+    svc = service.WifiService()
 
     def watch(args):
+        seen.append((vpn.exit_mark(), svc.cleanup()["vpn"]))         # 도는 중: 표시 있음, 정리가 이 출구 서버를 끄지 않음
         args.stop_reason = "출구 서버가 원래 Wi-Fi 와 예비 Wi-Fi 어느 쪽으로도 응답하지 않습니다."
         return 2
     monkeypatch.setattr(vpn_cli, "cmd_wifi_vpn_watch", watch)
-    svc = service.WifiService()
     monkeypatch.setattr(svc, "adapters", lambda: ("Wi-Fi", "Wi-Fi 2"))
     with pytest.raises(RuntimeError, match="어느 쪽으로도 응답하지 않습니다. 출구 서버를 껐습니다."):
         svc.run_vpn_watch("srv", threading.Event())
-    assert cleared == [1]
+    assert cleared == [1] and seen == [("srv", None)] and vpn.exit_mark() is None
+
+
+def test_leftover_exit_node_is_turned_off_on_next_start(monkeypatch, tmp_path):
+    """VPN 감시가 출구 서버를 켠 채 프로그램이 강제로 끝남 → 다음 실행의 정리가 꺼 줌 (12-03 최종 점검).
+    표시의 서버가 지금 켜져 있을 때만 끄고, 사용자가 직접 켠 출구 서버(표시 없음·다른 서버)는 건드리지 않는다."""
+    from netdiag.experimental import service, vpn
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
+    cleared, now = [], {"st": {"state": "Running", "exit_node": {"name": "srv"}}, "off_ok": True}
+    monkeypatch.setattr(vpn, "status", lambda: now["st"])
+    monkeypatch.setattr(vpn, "clear_exit_node", lambda: cleared.append(1) or (now["off_ok"], ""))
+    svc = service.WifiService()
+    assert svc.cleanup()["vpn"] is None and not cleared              # 표시 없음: 사용자가 켠 것이라 그대로 둠
+    vpn.mark_exit_on("srv")                                          # (지난 실행이 켜고 강제 종료됨)
+    now["off_ok"] = False
+    r = svc.cleanup()
+    assert r["vpn"] is None and r["vpn_left"] == "srv" and vpn.exit_mark() == "srv"   # 끄지 못하면 표시를 남겨 다음에 다시
+    now["off_ok"] = True
+    assert svc.cleanup()["vpn"] == "srv" and len(cleared) == 2 and vpn.exit_mark() is None
+    assert svc.cleanup()["vpn"] is None and len(cleared) == 2        # 한 번만
+    vpn.mark_exit_on("srv")
+    now["st"] = {"state": "Running", "exit_node": {"name": "other"}}  # 그 뒤 사용자가 다른 서버로 바꿈
+    assert svc.cleanup()["vpn"] is None and len(cleared) == 2 and vpn.exit_mark() is None
+    vpn.mark_exit_on("srv")
+    now["st"] = {"state": "Error", "exit_node": None}                # Tailscale 상태를 못 읽음: 표시를 남김
+    assert svc.cleanup()["vpn_left"] == "srv" and vpn.exit_mark() == "srv"

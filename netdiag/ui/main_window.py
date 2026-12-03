@@ -1000,6 +1000,16 @@ class MainWindow(QMainWindow):
             done = r.get("metrics", 0) + r.get("profiles", 0)
             if done:
                 self.toast.show_text("지난번에 외장 어댑터가 빠져 못 되돌린 설정을 원래대로 돌렸습니다.")
+            if r.get("vpn"):
+                # 지난번에 프로그램이 강제로 끝나 켜진 채 남은 출구 서버 (모든 인터넷이 서버를 거치고 진단이 오판함)
+                title, text = "VPN 출구 서버를 껐습니다", f"지난번에 프로그램이 갑자기 종료되어 켜진 채 남은 출구 서버({r['vpn']})를 껐습니다."
+                self.toast.show_text(text)
+                self.notify(title, text)
+            elif r.get("vpn_left"):
+                title = "VPN 출구 서버가 켜져 있습니다"
+                text = f"지난번에 켠 출구 서버({r['vpn_left']})를 끄지 못했습니다. Tailscale 에서 출구 서버를 직접 끄세요."
+                self.toast.show_text(text, "warn")
+                self.notify(title, text, warn=True)
             self.settings_scr.pending_left = r.get("left_metrics", 0) + r.get("left_profiles", 0)
             if self.settings_scr.adapter is None:
                 self.settings_scr.set_adapter(None, self.settings_scr.helper)
