@@ -31,9 +31,47 @@ def test_judge_segments():
 
 def test_better_after_switch():
     assert vw.better(S(80), S(35, n=20))[0]
-    assert vw.better(S(30, loss=12), S(30, loss=0, n=20))[0]
+    assert vw.better(S(30, loss=12), S(30, loss=0, n=20))[0]                # 넘긴 뒤 손실이 거의 없음 (3판도 그대로)
     assert not vw.better(S(80), S(75, n=20))[0]
     assert not vw.better(S(80), S(35, n=5))[0]                              # 넘긴 뒤 측정이 적음
+
+
+def test_loss_z_two_proportions():
+    assert round(vw.loss_z(S(30, loss=23, n=35), S(30, loss=0, n=20)), 1) == 2.3
+    assert vw.loss_z(S(30, loss=0, n=60), S(30, loss=0, n=20)) == 0.0
+    assert vw.loss_z(S(30, loss=10, n=0), S(30, loss=0, n=20)) is None
+    assert vw.loss_z(S(30, loss=20, n=60), S(30, loss=45, n=20)) < 0       # 넘긴 뒤가 더 나쁨
+
+
+def test_compare_v3_needs_real_loss_difference():
+    """3판 (12-03 실패 상황 b): 두 경로 모두 손실 30% 인데 20초 확인에서 우연히 44% → 24% 로 보여 '나음' → 지연만 늘어난 예비에 머묾.
+    이제: 넘긴 뒤에도 손실이 있으면 약 99% 확실할 때만 '나음', 그 사이면 '애매함'(더 잼). 값은 실기 기록 그대로."""
+    assert vw.compare(S(37, loss=44.1, n=59), S(84, loss=23.8, n=21))[0] == "unsure"    # b: 20초째
+    assert vw.compare(S(37, loss=44.1, n=59), S(87, loss=22.6, n=31))[0] == "unsure"    # b: 30초째 (95% 였다면 '나음')
+    assert vw.compare(S(37, loss=44.1, n=59), S(85, loss=26.8, n=41))[0] == "unsure"    # b: 40초째
+    assert vw.compare(S(35, loss=22.9, n=35), S(60, loss=0, n=20))[0] == "yes"          # 실제 손실 시험: 넘긴 뒤 손실 없음
+    assert vw.compare(S(3, loss=5, n=40), S(60, loss=0, n=20))[0] == "yes"              # a: 손실이 막 오르던 때 넘김
+    assert vw.compare(S(30, loss=60, n=60), S(80, loss=10, n=20))[0] == "yes"           # 예비도 손실이 있지만 확실히 나음
+    assert vw.compare(S(28, loss=20, n=60), S(85, loss=45, n=20))[0] == "no"            # 예비가 더 나쁨
+    assert vw.compare(S(80), S(35, n=20))[0] == "yes"                                   # 응답 시간 비교는 그대로
+
+
+def test_try_switch_waits_longer_when_unsure_then_returns():
+    """애매하면 verify_max_sec(40초)까지 더 재고, 그래도 애매하면 되돌림 (2판은 20초에 '나음'으로 머묾)."""
+    c = vw.Controller(dict(confirm_polls=1), now=0)
+    before = S(37, loss=44, n=59)
+    assert c.step(5, vw.LINE, "이유", before)[0] == "switch"
+    assert c.step(25, None, "이유", S(84, loss=24, n=20))[0] is None and c.state == vw.TRY_SWITCH   # 2판은 여기서 머묾
+    assert "더 확인" in c.step(35, None, "이유", S(85, loss=27, n=30))[1] and c.state == vw.TRY_SWITCH
+    a, why = c.step(46, None, "이유", S(85, loss=27, n=41))
+    assert a == "return" and c.state == vw.PRIMARY and "우연" in why
+
+
+def test_try_switch_stays_when_later_clearly_better():
+    c = vw.Controller(dict(confirm_polls=1), now=0)
+    c.step(5, vw.LINE, "이유", S(37, loss=44, n=59))
+    assert c.step(25, None, "이유", S(84, loss=24, n=20))[0] is None and c.state == vw.TRY_SWITCH
+    assert c.step(35, None, "이유", S(80, loss=3, n=30))[0] is None and c.state == vw.BACKUP     # 그 뒤 손실이 거의 없어짐
 
 
 def run(ctl, seq):
