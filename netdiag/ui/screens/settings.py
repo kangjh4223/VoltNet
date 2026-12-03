@@ -1,7 +1,9 @@
 """설정 화면 (왼쪽 아래 톱니바퀴, 2026-11-22 사용자 설계): 항목을 범주로 묶음.
 
-화면(테마) / 실행(백그라운드) / 외장 어댑터(연결 상태, 권한 창 없이 사용, 예비 연결) / 갈아타기(문제 발견 시 자동 탐색, 측정 후 자동 전환).
-외장 어댑터·갈아타기 범주는 실험 기능 창구(Engine.wifi)가 있을 때만. 예비 연결은 외장이 인식될 때만 켤 수 있음.
+화면(테마) / 실행(백그라운드) / 외장 어댑터(연결 상태, 권한 창 없이 사용, 예비 연결) / VPN(출구 서버, VPN 감시, 12-03) /
+갈아타기(문제 발견 시 자동 탐색, 측정 후 자동 전환).
+외장 어댑터·VPN·갈아타기 범주는 실험 기능 창구(Engine.wifi)가 있을 때만. 예비 연결·VPN 감시는 외장이 인식될 때만 켤 수 있고
+같은 외장을 써서 동시에는 못 켬.
 값 저장은 prefs.Prefs, 실제 동작은 메인 창이 읽음 (화면은 신호만 냄)."""
 from PySide6.QtCore import QSize, Qt, Signal
 from PySide6.QtWidgets import QComboBox, QFrame, QHBoxLayout, QScrollArea, QToolButton, QVBoxLayout, QWidget
@@ -12,6 +14,10 @@ from netdiag.ui.widgets.common import ToggleSwitch, button, hline, label, line_i
 PAD = 28
 THEME_ITEMS = (("light", "밝게"), ("dark", "어둡게"))
 DUAL_DESC = "문제가 생기면 외장 어댑터로 더 나은 Wi-Fi 에 연결을 넘기고, 회복되면 되돌립니다."
+VPN_DESC = ("출구 서버(Tailscale)로 인터넷을 쓰면서 회선을 지켜봅니다. 지금 Wi-Fi 의 회선에 문제가 생기면 외장 어댑터의 "
+            "Wi-Fi 로 넘기고, 회복되면 되돌립니다. VPN 이라 넘어가도 연결이 끊기지 않습니다. "
+            "위의 '예비 연결' 기능 없이 외장 어댑터를 바로 씁니다.")
+VPN_DUAL_NOTE = " 지금 예비 연결이 켜져 있습니다. VPN 감시를 켜면 예비 연결은 꺼집니다 (둘 다 같은 외장 어댑터를 씀)."
 
 
 def _row(title, desc, control):
@@ -39,6 +45,7 @@ class SettingsScreen(QWidget):
     prefChanged = Signal(str, object)
     adapterRefresh = Signal()
     helperAction = Signal(str)               # 'install' / 'remove'
+    vpnToggled = Signal(bool)                # VPN 감시 켜기/끄기 (저장 안 함, 메인 창이 Engine 에)
 
     def __init__(self, prefs, wifi=False):
         super().__init__()
@@ -107,6 +114,20 @@ class SettingsScreen(QWidget):
             self.dual.toggled.connect(lambda on: self._set("switch/dual", on))
             self.dual_row = _row("예비 연결", DUAL_DESC, self.dual)
             col.addWidget(self.dual_row)
+
+            # ---------------- VPN (12-03): 출구 서버를 켜고 회선을 지켜보다 예비로 넘김 (예비 연결과 같은 외장을 써서 동시에는 안 됨)
+            self._section("VPN")
+            self.vpn_combo = QComboBox()
+            self.vpn_combo.setMinimumWidth(180)
+            self.vpn_combo.activated.connect(self._vpn_server_picked)
+            self.vpn_server_row = _row("출구 서버", "확인하는 중…", self.vpn_combo)
+            col.addWidget(self.vpn_server_row)
+            self.vpn = ToggleSwitch(False)
+            self.vpn.toggled.connect(lambda on: self.vpnToggled.emit(on))
+            self.vpn_row = _row("VPN 감시", VPN_DESC, self.vpn)
+            col.addWidget(self.vpn_row)
+            self.vpn.setEnabled(False)
+            self.vpn_combo.setEnabled(False)
 
             # ---------------- 갈아타기 (둘 다 켜면: 문제가 확정되는 즉시 측정하고, 더 나은 곳이 있으면 바로 전환)
             self._section("갈아타기")
@@ -184,8 +205,12 @@ class SettingsScreen(QWidget):
             self.helper_btn.setEnabled(bool(adapter))
         # 예비 연결은 외장이 인식될 때만 (11-22 사용자 결정)
         ok = bool(adapter) and not checking
-        self.dual.setEnabled(ok)
-        self.dual_row.setToolTip("" if ok else "외장 어댑터가 인식될 때만 켤 수 있습니다.")
+        vpn_on = getattr(self, "_vpn_running", False)        # VPN 감시가 같은 외장을 쓰는 중이면 막은 채로 (12-03)
+        self.dual.setEnabled(ok and not vpn_on)
+        self.dual_row.setToolTip("VPN 감시가 켜져 있는 동안은 쓸 수 없습니다." if vpn_on
+                                 else "" if ok else "외장 어댑터가 인식될 때만 켤 수 있습니다.")
+        if hasattr(self, "vpn"):
+            self._vpn_enable()                   # VPN 감시도 외장이 있어야 켤 수 있음
 
     def set_dual_status(self, text, tone="muted"):
         """예비 자동 전환 줄 설명 자리에 지금 상태 (켜짐 · 지켜보는 중 / 예비 사용 중 · SSID / 오류). 빈 글이면 기본 설명."""
@@ -208,6 +233,103 @@ class SettingsScreen(QWidget):
             sw.setEnabled(not locked)
             sw.setToolTip(tip)
             sw.update()
+
+    # ------------------------------------------------------------------ VPN (12-03)
+    def set_vpn_options(self, data, error=None):
+        """출구 서버 목록 (Engine vpn_options). 켜져 있는 서버만 고를 수 있고, 저장된 서버를 먼저 고름."""
+        if not self.wifi:
+            return
+        self.vpn_options = data
+        d = self.vpn_server_row.desc
+        self.vpn_combo.blockSignals(True)
+        self.vpn_combo.clear()
+        if error or not data:
+            d.setText(f"확인하지 못했습니다: {error}" if error else "확인하지 못했습니다")
+        elif not data.get("installed"):
+            d.setText("Tailscale 이 설치되어 있지 않습니다.")
+        elif not data.get("running"):
+            d.setText("Tailscale 에 로그인되어 있지 않습니다.")
+        else:
+            on = [s for s in data.get("servers") or [] if s.get("online")]
+            off = [s for s in data.get("servers") or [] if not s.get("online")]
+            for s in on + off:
+                self.vpn_combo.addItem(s["name"] + ("" if s.get("online") else " (꺼짐)"), s["name"])
+                if not s.get("online"):
+                    self.vpn_combo.model().item(self.vpn_combo.count() - 1).setEnabled(False)
+            want = self.prefs.get("vpn/server")
+            names = [s["name"] for s in on]
+            pick = want if want in names else (names[0] if names else None)
+            if pick:
+                self.vpn_combo.setCurrentIndex(self.vpn_combo.findData(pick))
+                if pick != want:
+                    self._set("vpn/server", pick)
+            d.setText(f"응답이 {data.get('max_ms', 30)}ms 이내인 서버만 쓸 수 있습니다 (VPN 은 모든 연결에 그 지연이 더해짐)."
+                      if names else "켜져 있는 출구 서버가 없습니다. 서버에서 Tailscale 을 켜세요.")
+        self.vpn_combo.blockSignals(False)
+        self._vpn_enable()
+
+    def _vpn_server_picked(self, i):
+        self._set("vpn/server", self.vpn_combo.itemData(i))
+
+    def selected_vpn_server(self):
+        return self.vpn_combo.currentData() if self.wifi else None
+
+    def _vpn_enable(self):
+        """VPN 감시는 외장 어댑터가 인식될 때만 켤 수 있음 (12-03 사용자: 회선이 나빠지면 외장으로 넘기는 기능이라 내장만 있으면
+        할 일이 없음). 도는 동안은 끄기만 되게 켜 둠."""
+        running = getattr(self, "_vpn_running", False)
+        locked = getattr(self, "_vpn_locked", False)     # 예비 연결이 도는 중: 누를 수는 있고, 메인 창이 끌지 묻고 끈 뒤 켬
+        has = bool(self.selected_vpn_server())
+        ext = bool(self.adapter)
+        self.vpn.setEnabled(running or (has and ext))
+        self.vpn_combo.setEnabled(self.vpn_combo.count() > 0 and not running)
+        self.vpn_row.setToolTip("" if running or ext else "외장 어댑터가 인식될 때만 켤 수 있습니다.")
+        if not running and not getattr(self, "_vpn_status_set", False):
+            d = self.vpn_row.desc
+            note = " 외장 어댑터가 인식될 때만 켤 수 있습니다." if not ext else VPN_DUAL_NOTE if locked else ""
+            d.setText(VPN_DESC + note)          # 이유는 툴팁이 아니라 보이는 글씨로 (12-03: 툴팁에만 있어 왜 안 켜지는지 몰랐음)
+            d.setStyleSheet(f"color: {theme.ORANGE if locked and ext else theme.MUTED};")
+
+    def set_vpn_running(self, running):
+        """VPN 감시가 도는지 (스위치 모양을 맞추고, 도는 동안 서버 고르기·예비 연결을 막음)."""
+        if not self.wifi:
+            return
+        self._vpn_running = running
+        self.vpn.blockSignals(True)
+        self.vpn.setChecked(running)
+        self.vpn.blockSignals(False)
+        self.vpn.update()
+        self.dual.setEnabled(not running and bool(self.adapter))
+        self.dual_row.setToolTip("VPN 감시가 켜져 있는 동안은 쓸 수 없습니다." if running
+                                 else "" if self.adapter else "외장 어댑터가 인식될 때만 켤 수 있습니다.")
+        self._vpn_enable()
+
+    def turn_dual_off(self):
+        """VPN 감시를 켜려고 예비 연결을 끌 때: 스위치를 꺼짐으로 + 저장값도 꺼짐 (신호는 안 냄, 메인 창이 직접 멈춤)."""
+        if self.wifi:
+            self.dual.blockSignals(True)
+            self.dual.setChecked(False)
+            self.dual.blockSignals(False)
+            self.dual.update()
+            self.prefs.set("switch/dual", False)
+
+    def set_vpn_lock(self, locked):
+        """예비 연결이 도는 동안 VPN 감시를 못 켜게 (같은 외장 어댑터)."""
+        if self.wifi:
+            self._vpn_locked = locked
+            self._vpn_enable()
+
+    def set_vpn_status(self, text, tone="muted"):
+        """VPN 감시 줄 설명 자리에 지금 상태. 빈 글이면 기본 설명."""
+        if not self.wifi:
+            return
+        self._vpn_status_set = bool(text)        # 빈 글이면 기본 설명(외장 여부 포함)으로 돌아감
+        if not text:
+            self._vpn_enable()
+            return
+        d = self.vpn_row.desc
+        d.setText(text)
+        d.setStyleSheet(f"color: {dict(ok=theme.BLUE, warn=theme.ORANGE).get(tone, theme.MUTED)};")
 
     def set_helper_busy(self, busy):
         if self.wifi:

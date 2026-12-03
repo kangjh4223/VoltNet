@@ -7,7 +7,7 @@ from PySide6.QtGui import QCursor, QGuiApplication, QPainter
 from PySide6.QtWidgets import (QAbstractButton, QApplication, QComboBox, QHBoxLayout, QLineEdit, QMainWindow, QMessageBox,
                                QStackedWidget, QVBoxLayout, QWidget)
 
-from netdiag.engine import BASELINE, DIAGNOSIS
+from netdiag.engine import BASELINE, DIAGNOSIS, IDLE
 from netdiag.ui import text as T
 from netdiag.ui import theme
 from netdiag.ui.screens.baseline_run import BaselineRunScreen
@@ -23,6 +23,9 @@ from netdiag.ui.widgets.nav_rail import NavRail
 
 LOCK_BASELINE = "진단 중에는 기준점을 측정할 수 없습니다. 진단을 먼저 중지하세요."
 LOCK_DIAGNOSIS = "기준점 측정 중에는 진단할 수 없습니다."
+# VPN 감시와 메인 측정은 함께 못 씀 (12-03 사용자 결정): 출구 서버를 켜면 메인 측정의 외부·통신사 ping 이 막힘
+LOCK_VPN_BASELINE = "VPN 감시 중에는 기준점을 측정할 수 없습니다. 설정에서 VPN 감시를 끈 뒤 측정하세요."
+LOCK_VPN_DIAGNOSIS = "VPN 감시 중에는 진단할 수 없습니다. 설정에서 VPN 감시를 끈 뒤 진단하세요."
 
 
 COMPACT_OPEN_W = 780     # 처음 열 때 가로 (좁은 배치)
@@ -267,6 +270,8 @@ class MainWindow(QMainWindow):
         self.settings_scr.prefChanged.connect(self._pref_changed)
         self.settings_scr.adapterRefresh.connect(self._check_adapter)
         self.settings_scr.helperAction.connect(self._helper_action)
+        if hasattr(self.settings_scr, "vpnToggled"):
+            self.settings_scr.vpnToggled.connect(self._vpn)
 
         # 화면 -> 명령
         self.first.startBaseline.connect(lambda name: self.ctl.start_baseline(name))
@@ -463,12 +468,14 @@ class MainWindow(QMainWindow):
         self.home._picked(i)
 
     def _sync_state(self):
-        """측정 상태 -> 왼쪽 바 점, 화면별 막기 (측정은 한 번에 하나)."""
+        """측정 상태 -> 왼쪽 바 점, 화면별 막기 (측정은 한 번에 하나). VPN 감시가 켜져 있으면 기준점 측정·진단 시작을 막음."""
         st = self.engine.state
+        vpn = getattr(self, "_vpn_on", False) and st not in (DIAGNOSIS, BASELINE)
         self.rail.set_running("diag" if st == DIAGNOSIS else "base" if st == BASELINE else None)
-        self.first.set_lock(LOCK_BASELINE if st == DIAGNOSIS else None)
-        self.home.set_lock("diagnosis" if st == DIAGNOSIS else "baseline" if st == BASELINE else None)
-        self.idle.set_lock(LOCK_DIAGNOSIS if st == BASELINE else None)
+        self.first.set_lock(LOCK_BASELINE if st == DIAGNOSIS else LOCK_VPN_BASELINE if vpn else None)
+        self.home.set_lock("diagnosis" if st == DIAGNOSIS else "baseline" if st == BASELINE else "vpn" if vpn else None,
+                           LOCK_VPN_DIAGNOSIS if vpn else None)
+        self.idle.set_lock(LOCK_DIAGNOSIS if st == BASELINE else LOCK_VPN_DIAGNOSIS if vpn else None)
 
     def _set_subtitle(self, text):
         self.header.subtitle.setText(text)
@@ -540,6 +547,8 @@ class MainWindow(QMainWindow):
             self.diag.on_event(ev)
         elif t.startswith("dual_") and self.scan:
             self._on_dual(t, d)
+        elif t.startswith("vpn_") and self.scan:
+            self._on_vpn(t, d)
         elif t.startswith("wifi_") and self.scan:
             self._on_wifi(t, d)
         elif t == "stopped":
@@ -556,6 +565,8 @@ class MainWindow(QMainWindow):
     def _check_adapter(self):
         if self.scan and self.engine.request_wifi_adapter():
             self.settings_scr.set_adapter(None, None, checking=True)
+        if self.scan and not self.engine.vpn_running():
+            self.engine.request_vpn_options()
 
     def _pref_changed(self, key, value):
         if key == "ui/theme":
@@ -595,7 +606,12 @@ class MainWindow(QMainWindow):
             self.settings_scr.set_dual_status("끄는 중… (전환돼 있으면 원래 Wi-Fi 로 되돌립니다)")
 
     def _dual_follow_adapter(self, adapter, error=None):
-        """외장 어댑터를 뽑으면 예비 자동 전환을 멈추고, 다시 꽂으면 (설정이 켜져 있으면) 다시 켬 (11-23 자동 인식)."""
+        """외장 어댑터를 뽑으면 예비 자동 전환을 멈추고, 다시 꽂으면 (설정이 켜져 있으면) 다시 켬 (11-23 자동 인식).
+        VPN 감시도 외장을 뽑으면 멈춤 (12-03 사용자: 외장으로 넘기는 기능이라). 다시 꽂아도 자동으로 켜지 않음 (켜기는 저장 안 함)."""
+        if not error and adapter is None and self.engine.vpn_running():
+            self._vpn_unplugged = True
+            self.engine.stop_vpn()
+            self.settings_scr.set_vpn_status("외장 어댑터가 빠져 멈추는 중… (출구 서버를 끕니다)", "warn")
         if error or not self.prefs.get("switch/dual"):
             return
         if adapter is None and self.engine.dual_running():
@@ -611,7 +627,8 @@ class MainWindow(QMainWindow):
         if t == "dual_state":
             running = bool(d.get("running"))      # 도는 동안 갈아타기 설정·탐색 측정은 끔, 멈추면 원래대로 (11-23)
             self.settings_scr.set_dual_lock(running)
-            self.scan.set_locked(running)
+            self.settings_scr.set_vpn_lock(running)        # 같은 외장을 쓰는 VPN 감시도 (12-03)
+            self.scan.set_locked(running or self.engine.vpn_running())
             if d.get("running"):
                 self._dual_backup = None
                 s.set_dual_status("켜짐 · 예비를 찾는 중")
@@ -622,6 +639,11 @@ class MainWindow(QMainWindow):
                 self.toast.show_text(f"예비 연결을 멈췄습니다: {d['error']}", "warn")
             else:
                 s.set_dual_status("")
+            server = getattr(self, "_vpn_after_dual", None)
+            if not running and server:               # VPN 감시를 켜려고 예비 연결을 끈 것: 다 꺼졌으니 이제 켬
+                self._vpn_after_dual = None
+                s.set_vpn_status("")
+                self._vpn(True)
             return
         if t != "dual_event":
             return
@@ -648,6 +670,117 @@ class MainWindow(QMainWindow):
             self._dual_notice("원래 Wi-Fi 로 복귀", "원래 Wi-Fi 가 회복되어 되돌렸습니다.")
         elif kind == "hold":
             s.set_dual_status("기준점 측정 중이라 멈춤")
+
+    # ------------------------------------------------------------------ VPN 감시 (설정 'VPN', 12-03)
+    def _vpn(self, on):
+        """VPN 감시 켜기/끄기 (설정 스위치. 저장 안 함: 다시 켤 때 자동으로 켜지 않음)."""
+        s = self.settings_scr
+        if not self.scan:
+            return
+        if on:
+            server = s.selected_vpn_server()
+            if self.engine.wifi_external() is None:     # 외장으로 넘기는 기능이라 내장만 있으면 켜지 않음 (12-03 사용자)
+                s.set_vpn_running(False)
+                s.set_vpn_status("외장 어댑터가 인식되지 않아 켜지 않았습니다.", "warn")
+                return
+            if not server:
+                s.set_vpn_running(False)
+                s.set_vpn_status("출구 서버를 먼저 고르세요.", "warn")
+                return
+            # 메인 측정과 함께 못 씀 (12-03 사용자 결정): 출구 서버를 켜면 메인 측정의 외부·통신사 ping 이 막혀
+            # 틀린 기준점이 저장되고 진단이 오판함. 반대쪽(VPN 감시 중 측정 시작)은 _sync_state 가 막음
+            st = self.engine.state
+            if st != IDLE or self.ctl.starting:
+                s.set_vpn_running(False)
+                s.set_vpn_status("기준점 측정 중에는 VPN 감시를 켤 수 없습니다. 측정이 끝난 뒤 켜세요." if st == BASELINE
+                                 else "진단 중에는 VPN 감시를 켤 수 없습니다. 진단을 먼저 중지하세요." if st == DIAGNOSIS
+                                 else "측정을 시작하는 중이라 켜지 않았습니다.", "warn")
+                return
+            if self.engine.dual_running():
+                # 같은 외장을 쓰는 예비 연결은 끄고 켬 (12-03 사용자: 예비 연결이 켜진 채로 VPN 감시가 왜 안 켜지는지 몰랐음.
+                # VPN 감시는 예비 연결 기능 없이 외장을 바로 씀)
+                if not self._ask("VPN 감시 켜기", "예비 연결이 켜져 있습니다. 둘 다 같은 외장 어댑터를 써서 함께 켤 수 없습니다.\n"
+                                 "예비 연결을 끄고 VPN 감시를 켜시겠습니까?", "예비 연결 끄고 켜기", "취소"):
+                    s.set_vpn_running(False)
+                    return
+                s.turn_dual_off()
+                self._vpn_after_dual = server
+                self.engine.stop_dual()
+                s.set_vpn_running(False)
+                s.vpn.setEnabled(False)
+                s.set_vpn_status("예비 연결을 끄는 중… 끝나면 VPN 감시를 켭니다")
+                s.set_dual_status("끄는 중… (전환돼 있으면 원래 Wi-Fi 로 되돌립니다)")
+                return
+            if not self.engine.start_vpn(server):
+                s.set_vpn_running(False)
+                busy = "예비 연결이 켜져 있어" if self.engine.dual_running() else "다른 작업 중이라"
+                s.set_vpn_status(f"{busy} 켜지 않았습니다.", "warn")
+                return
+            s.set_vpn_running(True)
+            s.set_vpn_status(f"켜는 중… ({server} 까지 응답 확인)")
+        else:
+            self.engine.stop_vpn()
+            s.set_vpn_status("끄는 중… (예비에 있으면 되돌리고 출구 서버를 끕니다)")
+
+    def _on_vpn(self, t, d):
+        s = self.settings_scr
+        if t == "vpn_options":
+            s.set_vpn_options(d.get("data"), d.get("error"))
+            return
+        if t == "vpn_state":
+            running = bool(d.get("running"))      # 도는 동안 예비 연결·탐색 측정은 막음 (같은 외장 어댑터)
+            s.set_vpn_running(running)
+            self.scan.set_locked(running or self.engine.dual_running())
+            self._vpn_on = running                # 도는 동안 기준점 측정·진단 시작도 막음 (홈·진단 대기·기준점 화면)
+            self._sync_state()
+            if running:
+                self._vpn_info = {"server": d.get("server"), "backup": None}
+                self._vpn_unplugged = False
+            elif getattr(self, "_vpn_unplugged", False):
+                self._vpn_unplugged = False
+                s.set_vpn_status("외장 어댑터가 빠져 멈췄습니다. 출구 서버도 껐습니다. 다시 꽂은 뒤 켜세요.", "warn")
+                self.toast.show_text("외장 어댑터가 빠져 VPN 감시를 멈췄습니다.", "warn")
+                # 창을 안 보고 있으면 Windows 알림 (12-03 사용자: 백그라운드에서 멈춘 걸 모르면 VPN 없이 쓰게 됨)
+                self.notify("VPN 감시를 멈췄습니다", "외장 어댑터가 빠져 멈추고 출구 서버를 껐습니다.", warn=True)
+            elif d.get("error"):
+                s.set_vpn_status(f"멈춤 · {d['error']}", "warn")
+                self.toast.show_text(f"VPN 감시를 멈췄습니다: {d['error']}", "warn")
+                self.notify("VPN 감시를 멈췄습니다", d["error"], warn=True)
+            else:
+                s.set_vpn_status("")
+                self.toast.show_text("VPN 감시를 끄고 출구 서버를 껐습니다.")
+            return
+        if t != "vpn_event":
+            return
+        kind, data = d.get("kind"), d.get("data") or {}
+        info = getattr(self, "_vpn_info", None) or {}
+        server = info.get("server") or data.get("server") or "출구 서버"
+        if kind == "start":
+            info["backup"] = data.get("backup_ssid")
+            self._vpn_info = info
+        backup = info.get("backup")
+        tail = f" · 예비: {backup}" if backup else ""
+        if kind == "poll" and data.get("state") == "base":
+            left = max(0, int((data.get("base_sec") or 120) - (data.get("elapsed") or 0)))
+            s.set_vpn_status(f"켜짐 · {server} · 평소 상태 재는 중 ({left}초 남음){tail}", "ok")
+        elif kind == "base":
+            s.set_vpn_status(f"켜짐 · {server} · 지켜보는 중{tail}", "ok")
+        elif kind == "poll":
+            st = data.get("state")
+            text = {"primary": "지켜보는 중", "backup": f"예비 사용 중 · {backup or '예비 Wi-Fi'}",
+                    "try_switch": "예비로 넘겨서 확인 중", "try_return": "원래 Wi-Fi 로 돌아와 확인 중"}.get(st, "지켜보는 중")
+            s.set_vpn_status(f"켜짐 · {server} · {text}" + (tail if st == "primary" else ""), "ok")
+        elif kind == "switch" and data.get("done"):
+            self._dual_notice("VPN: 예비 Wi-Fi 로 넘김",
+                              f"지금 Wi-Fi 의 회선이 나빠 {backup or '예비 Wi-Fi'} 로 넘겼습니다. 연결은 끊기지 않습니다.")
+        elif kind == "switch" and data.get("can_switch"):
+            # 넘기려 했는데 못 넘김 (터널이 안 옮겨 감 등): 회선은 나쁜데 그대로라 알림 (12-03 사용자)
+            title, text = "VPN: 예비로 넘기지 못했습니다", "지금 Wi-Fi 의 회선이 나쁜데 예비로 옮기지 못했습니다. 잠시 뒤 다시 시도합니다."
+            self.toast.show_text(f"{title}: {text}", "warn")
+            self.diag.timeline.add(title, text)
+            self.notify(title, text, warn=True)
+        elif kind == "return" and data.get("done"):
+            self._dual_notice("VPN: 원래 Wi-Fi 로 복귀", "예비에서 원래 Wi-Fi 로 되돌렸습니다.")
 
     def should_notify(self):
         """Windows 알림을 보낼 때인지: 창이 숨었거나 최소화됐거나 다른 창을 보고 있을 때 (11-23)."""
@@ -685,14 +818,16 @@ class MainWindow(QMainWindow):
     def _maybe_auto_search(self, r):
         """문제 발견 시 자동 탐색 (설정, 11-23 사용자 결정. 원클릭 버튼 대신): 확정 판정이 문제로 바뀌면 바로 빠른 측정.
         '측정 후 자동 전환'도 켜져 있으면 더 나은 곳으로 확인 없이 전환. 바꿔도 소용없는 판정(정상·내 트래픽 포화)은 빼고,
-        예비 연결이 켜져 있으면 그쪽이 맡음. 외장이 없으면 진단을 멈추고 지금 어댑터로 잰 뒤 진단을 다시 시작."""
+        예비 연결이 켜져 있으면 그쪽이 맡음 (VPN 감시가 켜져 있어도 건너뜀: 같은 외장을 쓰고, 감시가 넘김을 맡음).
+        외장이 없으면 진단을 멈추고 지금 어댑터로 잰 뒤 진단을 다시 시작."""
         import time as _t
         from netdiag.analysis.rules import NORMAL, OWN_TRAFFIC, WARMUP
         from netdiag.engine import DIAGNOSIS as _D
         if not self.scan or not self.prefs.get("switch/auto_search") or r.verdict in (NORMAL, OWN_TRAFFIC, WARMUP) \
                 or self.scan.locked:
             return
-        if self.engine.dual_running() or self.engine.wifi_busy or _t.time() - self._auto_last < self.AUTO_SEARCH_COOLDOWN_SEC:
+        if self.engine.dual_running() or self.engine.vpn_running() or self.engine.wifi_busy \
+                or _t.time() - self._auto_last < self.AUTO_SEARCH_COOLDOWN_SEC:
             return
         if self.engine.experiment_running():     # 다른 창에서 실험 중이면 진단을 멈추거나 Wi-Fi 를 바꾸지 않음 (11-23)
             return
@@ -702,13 +837,15 @@ class MainWindow(QMainWindow):
         self.toast.show_text(msg)
         self._auto_flow = True                   # 이 자동 탐색의 결과도 Windows 알림으로
         self.notify("더 나은 Wi-Fi 를 찾는 중", msg)
+        # 진단을 멈추면 판정을 못 읽으므로 넘긴다 (12-02). 회선 문제 + 내장만 + 기억상 모두 같은 회선이면 재지 않음 (끊김만 생김)
+        auto = dict(confirm=False, verdict=r.verdict, skip_if_same_line=True)
         if self.engine.wifi_external() is None and self.engine.state == _D:
             self._auto_resume = True
-            self.ctl.stop(then=lambda: self._wifi_measure(confirm=False))
+            self.ctl.stop(then=lambda: self._wifi_measure(**auto))
             return
-        self._wifi_measure(confirm=False)
+        self._wifi_measure(**auto)
 
-    def _wifi_measure(self, confirm=True):
+    def _wifi_measure(self, confirm=True, verdict=None, skip_if_same_line=False):
         from netdiag.engine import BASELINE as _B, DIAGNOSIS as _D
         if self.engine.state == _B:
             self.toast.show_text("기준점 측정 중에는 측정할 수 없습니다.", "warn")
@@ -722,7 +859,8 @@ class MainWindow(QMainWindow):
                              "측정하시겠습니까?", yes="측정"):
                 return
         self.scan.clear_measured()
-        if self.engine.request_wifi_measure(share_password=self.prefs.get("switch/share_band_password")):
+        if self.engine.request_wifi_measure(share_password=self.prefs.get("switch/share_band_password"),
+                                            verdict=verdict, skip_if_same_line=skip_if_same_line):
             self.scan.set_busy("measure")
 
     def _ask_password(self, ssids):
@@ -783,6 +921,14 @@ class MainWindow(QMainWindow):
         elif t == "wifi_measured":
             if d.get("error"):
                 self.scan.show_error(d["error"])
+            elif (d.get("data") or {}).get("skipped") == "same_line":
+                # 자동 탐색을 건너뜀: 후보를 빼지는 않았으니(11-21 결정) 사용자가 빠른 측정으로 직접 잴 수 있음
+                self._auto_flow = False
+                self.scan.clear_measured()
+                msg = ("주변 Wi-Fi 가 모두 지난번에 지금과 같은 회선이라 자동 탐색을 건너뛰었습니다. "
+                       "직접 재려면 탐색에서 빠른 측정을 누르세요.")
+                self.toast.show_text(msg)
+                self.notify("갈아탈 곳이 없을 가능성이 높습니다", msg)
             else:
                 self.scan.set_measured(d["data"])
                 if any(r.get("password_removed") for r in d["data"].get("results") or []):
@@ -1128,7 +1274,7 @@ class MainWindow(QMainWindow):
     def closeEvent(self, event):
         """측정 중이면 확인 → engine.stop() → stopped 이벤트까지 기다린 뒤 닫는다 (세션이 running 으로 남지 않게).
         알림 영역 아이콘이 있으면 측정 중 X 는 묻지 않고 창만 숨긴다 (측정 계속). 끝내기는 아이콘 메뉴 '완전히 종료'."""
-        busy = self.ctl.measuring or self.engine.dual_running()
+        busy = self.ctl.measuring or self.engine.dual_running() or self.engine.vpn_running()
         if self.tray and self.prefs.get("run/background") and busy and not self.quit_requested \
                 and not self._closing:
             event.ignore()
@@ -1152,6 +1298,10 @@ class MainWindow(QMainWindow):
             self.toast.show_text("예비 연결을 끄는 중…")
             QApplication.processEvents()
             self.engine.stop_dual(wait=20)
+        if self.engine.vpn_running():            # VPN 감시: 예비에 있으면 되돌리고, 차단 규칙·우선순위를 원래대로, 출구 서버 끄고 끝냄
+            self.toast.show_text("VPN 감시를 끄는 중…")
+            QApplication.processEvents()
+            self.engine.stop_vpn(wait=40)
         event.accept()
         if self.tray:
             self.tray.remove()

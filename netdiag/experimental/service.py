@@ -83,7 +83,7 @@ def _args(iface, probe_iface=None, **kw):
     a = dict(iface=iface, probe_iface=probe_iface, no_metric_guard=False, profile=None, max=None, no_download=False,
              no_scan=False, no_group=False, open=False, auto_portal=True, switch_config=None,
              save="reports/experimental", verbose=False, no_memo=False, db=None, dry_run=False,
-             min_gain=None, min_gain_abs=None, no_seamless=False, cause="none")
+             min_gain=None, min_gain_abs=None, no_seamless=False, cause="none", force=False)
     a.update(kw)
     return types.SimpleNamespace(**a)
 
@@ -201,15 +201,18 @@ class WifiService:
         return out
 
     # ------------------------------------------------------------------ 측정
-    def measure(self, verdict=None, act=None, use_external=True, progress=None, share_password=False):
+    def measure(self, verdict=None, act=None, use_external=True, progress=None, share_password=False,
+                skip_if_same_line=False):
         """후보를 짧게 재서 점수 (cli wifi-probe 와 같음) + 갈아탈지 판단 (choose_switch, 원인 규칙 반영).
         act: 메인 기능 상태 {kind, live, ext_target} (Engine 이 넘김). 반환 {results, decision, mode, external}.
         share_password: 같은 공유기 다른 대역에 저장된 비밀번호로 시도 (설정, 11-23).
+        skip_if_same_line: 자동 탐색용 (12-02). 회선 문제 + 내장만 + 기억상 후보가 모두 같은 회선이면 재지 않고
+        {skipped: 'same_line', same: [SSID]} 로 돌아옴 (재면 후보마다 끊김만 생김. 빼지는 않으니 사용자가 빠른 측정으로 잴 수 있음).
         새로 만든 프로필(비밀번호 입력·다른 대역)은 붙으면 확인, 못 붙으면 지움 (_settle_added). 못 하면 RuntimeError(이유)."""
         from netdiag.experimental import cause
         from netdiag.experimental import probe_live as pl
-        from netdiag.experimental.cli import (_band, _cleanup, _measure_phase, _prepare, _restore, cause_targets,
-                                              mark_cause_exclusions)
+        from netdiag.experimental.cli import (_band, _cleanup, _measure_phase, _memo, _prepare, _restore, cause_targets,
+                                              current_line_id, mark_cause_exclusions, only_same_line)
         from netdiag.experimental.probe import choose_switch
         from netdiag.experimental.scan import load_switch_config, router_key
         cfg = load_switch_config(self.switch_config)
@@ -232,6 +235,13 @@ class WifiService:
             targets, dropped = cause_targets(targets, mode, cur_router, cur_band)
             for r, why in dropped:
                 print(f"  (뺌) {r['ssid']}: {why}")
+            if skip_if_same_line and mode == cause.OTHER_LINE and not args.probe_iface:
+                memo = _memo(args)
+                same = only_same_line(targets, memo, current_line_id(memo, alias))
+                if same:
+                    _cleanup(created)
+                    return {"results": [], "decision": None, "mode": mode, "external": None, "time": time.time(),
+                            "skipped": "same_line", "same": same}
             try:
                 results = _measure_phase(alias, targets, cfg, args, time.perf_counter(), created)
             finally:
@@ -445,6 +455,58 @@ class WifiService:
             except SystemExit as e:
                 raise RuntimeError(str(e.code) if e.code else "예비 자동 전환을 시작하지 못했습니다")
 
+    # ------------------------------------------------------------------ VPN 감시 (12-03, 설정 'VPN')
+    def vpn_options(self):
+        """{installed, running, servers: [{name, online, os}], current, max_ms} — 화면의 출구 서버 목록 (읽기만)."""
+        from netdiag.experimental import vpn
+        from netdiag.experimental.scan import load_switch_config
+        st = vpn.status()
+        lim = vpn.vpn_limits(load_switch_config(self.switch_config))
+        return {"installed": st.get("installed", False), "running": st.get("running", False),
+                "servers": [{"name": o["name"], "online": o["online"], "os": o["os"]} for o in st.get("options") or []],
+                "current": (st.get("exit_node") or {}).get("name"), "max_ms": lim["max_ms"]}
+
+    def run_vpn_watch(self, server, stop_event, on_event=None, progress=None):
+        """출구 서버(server)를 켜고 VPN 감시(wifi-vpn-watch)를 stop_event 가 켜질 때까지 돌린 뒤 출구 서버를 끈다.
+        외장 어댑터가 있으면 예비로 쓴다 (떠나는 쪽 수신 차단 방식, 관리자 도우미 필요). 못 하면 RuntimeError.
+        on_event(kind, data): start / base / poll / switch / return (vpn_cli.cmd_wifi_vpn_watch)."""
+        from netdiag.experimental import vpn
+        from netdiag.experimental.vpn_cli import _server_close_enough, cmd_wifi_vpn_watch
+        last = {"line": ""}
+
+        def prog(line):
+            last["line"] = line
+            if progress:
+                progress(line)
+        iface, ext = self.adapters()
+        if not ext:                              # 예비(외장)로 넘기는 기능이라 내장만 있으면 켜지 않음 (12-03 사용자)
+            raise RuntimeError("외장 어댑터가 인식되지 않았습니다")
+        args = types.SimpleNamespace(iface=iface, probe_iface=ext, minutes=None, dry_run=False, keep_backup=False,
+                                     keep_primary=False, no_block=False, fast=False, fake_kind=None, fake_after=60.0,
+                                     fake_until=None, save="reports/experimental", switch_config=self.switch_config,
+                                     stop_event=stop_event, on_event=on_event)
+        with _captured(prog):
+            st = vpn.status()
+            if not st.get("installed"):
+                raise RuntimeError("Tailscale 이 설치되어 있지 않습니다")
+            if not st.get("running"):
+                raise RuntimeError("Tailscale 에 로그인되어 있지 않습니다")
+            names = [o["name"] for o in st.get("options") or [] if o["online"]]
+            if server not in names:
+                raise RuntimeError(f"출구 서버 {server} 가 꺼져 있거나 목록에 없습니다" if server else "켜져 있는 출구 서버가 없습니다")
+            if not _server_close_enough(st, server, args):
+                raise RuntimeError(last["line"] or "출구 서버가 너무 멉니다")
+            ok, msg = vpn.use_exit_node(server)
+            if not ok or not (vpn.wait_exit_node(True).get("exit_node") or {}).get("online"):
+                vpn.clear_exit_node()
+                raise RuntimeError(f"출구 서버를 켜지 못했습니다 {msg}".strip())
+            try:
+                rc = cmd_wifi_vpn_watch(args)
+            finally:
+                vpn.clear_exit_node()            # 끝나면 늘 끔 (켠 채 끝나면 서버가 죽었을 때 인터넷이 막힘, 12-02 겪음)
+            if rc:
+                raise RuntimeError(last["line"] or "VPN 감시를 시작하지 못했습니다")
+
     # ------------------------------------------------------------------ 갈아타기
     def switch(self, best, act=None, progress=None):
         """best(측정 결과 행)로 갈아탄다. 외장이 있으면 끊김 없이 (cli._seamless_switch), 없으면 보통 방식.
@@ -597,9 +659,16 @@ class SimWifiService:
                 r.update(profile=r["ssid"], eligible=True, reason="")
         return rows
 
-    def measure(self, verdict=None, act=None, use_external=True, progress=None, share_password=False):
+    def measure(self, verdict=None, act=None, use_external=True, progress=None, share_password=False,
+                skip_if_same_line=False):
         if act and act.get("live") and act.get("kind") == "baseline":
             raise RuntimeError("메인 기능이 기준점을 측정하는 중이에요. 기준점 측정이 끝난 뒤에 실행해 주세요")
+        from netdiag.experimental import cause
+        # 시뮬레이션: same_line_only = [SSID] 를 넣어 두면 '기억상 모두 같은 회선' 으로 봄 (테스트용)
+        if skip_if_same_line and getattr(self, "same_line_only", None) and not (use_external and self.external) \
+                and verdict and cause.policy_for(verdict)[0] == cause.OTHER_LINE:
+            return {"results": [], "decision": None, "mode": cause.OTHER_LINE, "external": None, "time": time.time(),
+                    "skipped": "same_line", "same": list(self.same_line_only)}
         results = []
         plan = [r["ssid"] for r in self._rows_now() if r["eligible"]]
         if progress:
@@ -641,6 +710,34 @@ class SimWifiService:
             if on_event:
                 on_event(kind, data)
         stop_event.wait()
+
+    SIM_VPN_SERVERS = [{"name": "sim-exit", "online": True, "os": "linux"},
+                       {"name": "sim-far", "online": False, "os": "linux"}]
+
+    def vpn_options(self):
+        return {"installed": True, "running": True, "servers": list(self.SIM_VPN_SERVERS),
+                "current": getattr(self, "vpn_on", None), "max_ms": 30}
+
+    def run_vpn_watch(self, server, stop_event, on_event=None, progress=None):
+        """시뮬레이션: 평소 재기 → (vpn_script 가 있으면) 정해진 사건을 차례로 → 끌 때까지 지켜봄."""
+        if not self.external:
+            raise RuntimeError("외장 어댑터가 인식되지 않았습니다")
+        if server not in [s["name"] for s in self.SIM_VPN_SERVERS if s["online"]]:
+            raise RuntimeError(f"출구 서버 {server} 가 꺼져 있거나 목록에 없습니다")
+        self.vpn_on = server
+        try:
+            if on_event:
+                on_event("start", {"server": server, "backup": self.external, "backup_ssid": "SIM_Hotspot"
+                                   if self.external else None, "base_sec": 120, "method": "block" if self.external else None})
+                on_event("poll", {"state": "base", "elapsed": 0, "base_sec": 120})
+            for kind, data in getattr(self, "vpn_script", []):
+                if stop_event.wait(self.delay):
+                    return
+                if on_event:
+                    on_event(kind, data)
+            stop_event.wait()
+        finally:
+            self.vpn_on = None
 
     def switch(self, best, act=None, progress=None):
         time.sleep(self.delay)
