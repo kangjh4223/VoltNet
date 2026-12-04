@@ -1,14 +1,14 @@
 # ABOUT
 - 소프트웨어학부 캡스톤디자인 프로젝트 ( 2026-09 ~ 2026-12 )
 
-## ⚡ VoltNet ⚡
+## ⚡ VoltNet
 평소와 비교해 Wi-Fi 인터넷의 **어느 구간이 문제인지** 짚어 주는 Windows 프로그램
 
 ![VoltNet](assets/banner.png)
 
-**목차** · [Service](#-service) · [Screens](#-screens) · [Architecture](#-architecture) · [Wi-Fi 갈아타기](#-wi-fi-갈아타기--예비-연결-개선-기능) · [Results](#-results) · [Stacks](#stacks) · [Presentation](#-presentation)
+**목차** · [Service](#service) · [Screens](#screens) · [Architecture](#architecture) · [Wi-Fi 갈아타기](#wi-fi-갈아타기--예비-연결-개선-기능) · [Results](#results) · [Stacks](#stacks) · [Presentation](#presentation)
 
-## 🐥 TEAM
+## TEAM
 
 | <img src="https://github.com/kangjh4223.png" width="110"> | <img src="https://github.com/q09009.png" width="110"> | <img src="https://github.com/hahageri030515.png" width="110"> |
 | :---: | :---: | :---: |
@@ -16,7 +16,7 @@
 | [@kangjh4223](https://github.com/kangjh4223) | [@q09009](https://github.com/q09009) | [@hahageri030515](https://github.com/hahageri030515) |
 | 메인 프로그램 · 판정 · 진단 화면 | 측정 · Wi-Fi 탐색 · 갈아타기 · 예비 연결 | 실험 설계 · 기존 도구 비교 · 판정 방식 비교 |
 
-## 🍀 Service
+## Service
 
 인터넷이 느릴 때 원인은 여러 곳에 있을 수 있어요. 노트북 자체의 트래픽, Wi-Fi 신호, Wi-Fi 혼잡, 인터넷 회선, DNS.
 원인마다 해야 할 조치가 다르지만, 일반 사용자는 어느 구간이 문제인지 구분하기 어려워요.
@@ -36,7 +36,7 @@ VoltNet 은 장소마다 **평소 네트워크 상태(기준점)** 를 10분 동
 
 진단 다음 단계로, 문제가 확정되면 **주변의 더 나은 Wi-Fi 로 갈아타기**와 외장 USB 어댑터로 **다른 Wi-Fi 를 미리 잡아 두는 예비 연결**도 지원해요.
 
-## 🖥 Screens
+## Screens
 
 <img src="assets/screens/congestion.png" width="100%">
 
@@ -48,7 +48,7 @@ VoltNet 은 장소마다 **평소 네트워크 상태(기준점)** 를 10분 동
 
 > 화면 사진은 시뮬레이션 측정으로 각 상황을 만들어 찍은 예시예요. 판정과 화면은 실제와 같은 코드예요.
 
-## 🐲 Architecture
+## Architecture
 ![Architecture](assets/slides/s05.png)
 
 - **측정**: ping · Wi-Fi 신호 · DNS · TCP 연결 · 트래픽을 Windows API 로 직접 측정 (회선을 채우는 속도 측정은 하지 않아서 계속 켜 둘 수 있어요)
@@ -71,7 +71,7 @@ VoltNet 은 장소마다 **평소 네트워크 상태(기준점)** 를 10분 동
 3. **조치 후 다시 확인**: 안내대로 조치한 뒤 전후 수치를 비교해 보여 줘요.
 4. **(개선 기능) 더 나은 Wi-Fi 로**: 문제가 확정되면 주변 Wi-Fi 중 효과가 있을 곳만 골라 짧게 재고, 확실히 나을 때만 갈아타요.
 
-## 🛜 Wi-Fi 갈아타기 · 예비 연결 (개선 기능)
+## Wi-Fi 갈아타기 · 예비 연결 (개선 기능)
 
 진단으로 원인은 알지만 사용자가 직접 할 수 있는 일은 적어요. 그래서 **판정이 나오면 더 나은 Wi-Fi 로 옮겨 주는 기능**을 더했어요.
 
@@ -96,7 +96,7 @@ Wi-Fi 를 갈아타면 IP 가 바뀌어서 이미 열린 연결(다운로드·�
 | Tailscale | 8 | **8/8** | 0.2초 |
 | Cloudflare WARP | 4 | 0/4 | - |
 
-## 📊 Results
+## Results
 
 ### 1. 기존 도구와 비교
 ![기존 도구의 한계](assets/slides/s03.png)
@@ -155,11 +155,10 @@ Wi-Fi 를 갈아타면 IP 가 바뀌어서 이미 열린 연결(다운로드·�
 ### Program
 <img src="https://img.shields.io/badge/Python-3776AB?style=for-the-badge&logo=python&logoColor=white"> <img src="https://img.shields.io/badge/PySide6%20(Qt)-41CD52?style=for-the-badge&logo=qt&logoColor=white"> <img src="https://img.shields.io/badge/SQLite-003B57?style=for-the-badge&logo=sqlite&logoColor=white"> <img src="https://img.shields.io/badge/Windows-0078D4?style=for-the-badge&logo=windows&logoColor=white">
 
-## 📑 Presentation
+## Presentation
 [발표자료 (PDF)](docs/VoltNet_presentation.pdf)
 
-## 🔗 Links
-- 캡스톤디자인 준비·개발 기록 (Notion): https://app.notion.com/p/3b3dd3d1985b803b8fabea2976db41eb
+## Links
 - 설치·실행 방법, 콘솔 명령, 폴더 구성: [docs/USAGE.md](docs/USAGE.md)
 - 실험 기능 (갈아타기·예비 연결·VPN): [docs/experimental.md](docs/experimental.md)
 - 실험 보고서: [reports/](reports/)
