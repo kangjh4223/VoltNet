@@ -145,4 +145,4 @@ VPN 을 켠 동안에는 공유기 · 출구 서버까지 · 인터넷 세 구�
 ## Links
 - 설치·실행 방법, 콘솔 명령, 폴더 구성: [docs/USAGE.md](docs/USAGE.md)
 - 실험 기능 (갈아타기·예비 연결·VPN): [docs/experimental.md](docs/experimental.md)
-- 실험 보고서: [reports/](reports/) · 실험 원자료: [experiments/](experiments/)
+- 실험 보고서 · 원자료: [docs/experiments.md](docs/experiments.md)
