@@ -223,6 +223,57 @@ def vpn_segs(R, d, home_server=False):
     return segs, g, False, why
 
 
+# ---- 열린 연결 (12-04 추가, 계산 전에 정함) ----
+# 이미 열려 있던 연결 하나(통화·다운로드)의 점수. 옮겨 갈 때 끊기면 '끊김 + 앱이 다시 연결하는 시간 R' 동안 0점.
+# R 은 잰 적이 없어 세 경우: 10초, 30초, 끊기면 끝(이어받기가 안 되는 다운로드 등, None).
+# - 갈아타기·내장만: 후보를 재러 옮길 때마다 + 마지막에 옮길 때(원래로 돌아와도) 끊김 (② 실측 0/9 와 같은 이유)
+# - 갈아타기·외장: 내장이 실제로 다른 곳으로 옮길 때 한 번 (② 실측: 외장이 붙어 있어도 0/9)
+# - 예비: 열린 연결은 원래 어댑터에 남음 (안 잼, 가정) → 끊기지 않지만 계속 '그대로' 점수
+# - VPN: 끊기지 않음 (② 13/13). 터널이 옮길 때마다 데이터 멈춤 0.3초 (실측 중앙값 0.2~0.3초)
+OPEN_R = ((10.0, "다시 연결 10초"), (30.0, "다시 연결 30초"), (None, "끊기면 끝"))
+VPN_STALL = 0.3
+
+
+def overlay(segs, downs):
+    """segs 위에 0점 구간들(downs)을 덮어씀."""
+    out = []
+    for s, e, v in segs:
+        cuts = sorted((max(s, a), min(e, b)) for a, b in downs if min(e, b) > max(s, a))
+        t = s
+        for a, b in cuts:
+            if a > t:
+                out.append((t, a, v))
+            t = max(t, b)
+        if t < e:
+            out.append((t, e, v))
+    return out + [(a, b, 0.0) for a, b in downs]
+
+
+def _downs(breaks, hold, R):
+    """끊긴 시각들 → 0점 구간. hold = 그 끊김 자체 길이, R = 다시 연결 (None 이면 끝까지)."""
+    if not breaks:
+        return []
+    if R is None:
+        return [(breaks[0], 1e9)]
+    return [(b, b + hold + R) for b in breaks]
+
+
+def open_cases(R, ours, vsegs):
+    """방식별 (품질 구간, 열린 연결이 끊기는 시각, 끊김 자체 길이)."""
+    stay, k = R["cur"]["long"], len(R["got"]) - 1
+    T = CONFIRM + k * (CONNECT + SHORT) + CONNECT
+    q = [(0, T, stay), (T, 1e9, ours["long"])]
+    moved = ours is not R["cur"]
+    inner = [CONFIRM + i * (CONNECT + SHORT) for i in range(k + 1)]
+    cases = {"그대로": ([(0, 1e9, stay)], [], 0.0),
+             "갈아타기·내장만": (q, inner, GAP),
+             "갈아타기·외장": (q, [T] if moved else [], 0.0),
+             "예비 (문제 때만·미리 붙여 둠)": ([(0, 1e9, stay)], [], 0.0)}
+    for name, (segs, _) in vsegs.items():
+        cases[name] = (segs, None, 0.0)
+    return cases
+
+
 def main():
     rounds = [R for R in load_rounds() if R["valid"]]
     groups = {}
@@ -235,6 +286,7 @@ def main():
         groups.setdefault(key, []).append(R)
 
     out = {"groups": {}, "rounds": []}
+    out_open, breaks_cnt = {}, {}
     for key, rs in groups.items():
         if key == "정상":
             continue
@@ -253,6 +305,20 @@ def main():
                 info[name] = (g["ssid"] if g else None, stay, why)
             segs, _, _, why = vpn_segs(R, 5.0, home_server=True)
             m["VPN·집 서버(집 안)"] = segs
+            vsegs = {k: (v, None) for k, v in m.items() if k.startswith("VPN")}
+            for rv, rname in OPEN_R:
+                for name, (q, breaks, hold) in open_cases(R, ours, vsegs).items():
+                    if breaks is None:      # VPN: 터널이 옮기는 시각마다 멈춤만
+                        downs = [(s, s + VPN_STALL) for s, _, _ in q[1:]]
+                        nb = 0
+                    else:
+                        downs = _downs(breaks, hold, rv)
+                        nb = len(breaks)
+                    segs_o = overlay(q, downs)
+                    slot = out_open.setdefault(key, {}).setdefault(rname, {}).setdefault(name, {})
+                    for H in (60, 180, 600):
+                        slot.setdefault(H, []).append(avg(segs_o, 0, H))
+                    breaks_cnt.setdefault(key, {}).setdefault(name, []).append(nb)
             for name, segs in m.items():
                 rows.setdefault(name, {"confirm": {}, "start": {}})
                 for H in (60, 180, 600):
@@ -264,6 +330,10 @@ def main():
                                   "vpn_backup_long": next((R["got"][v[0]]["long"] for v in info.values() if v[0]), None)})
         out["groups"][key] = {"n": len(rs), "rows": {k: {fr: {H: statistics.fmean(v) for H, v in d.items()}
                                                         for fr, d in r.items()} for k, r in rows.items()}}
+    out["open"] = {key: {rn: {name: {H: statistics.fmean(v) for H, v in d.items()} for name, d in r.items()}
+                         for rn, r in g.items()} for key, g in out_open.items()}
+    # 라운드마다 같은 값이 R 세 경우만큼 들어가 있으므로 평균은 그대로
+    out["open_breaks"] = {key: {name: statistics.fmean(v) for name, v in g.items()} for key, g in breaks_cnt.items()}
     print(json.dumps(out, ensure_ascii=False, indent=1))
 
 
