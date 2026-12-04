@@ -1,10 +1,11 @@
 """윈도우 하나 -> 판정 결과. 실시간 진단과 재생 실험이 같은 Analyzer를 쓴다."""
 from dataclasses import dataclass, field
 
+from netdiag.analysis import knn
 from netdiag.analysis.hysteresis import Hysteresis
-from netdiag.analysis.rules import WARMUP, Verdict, diagnose
+from netdiag.analysis.rules import CONTEXT_FLAGS, CONTEXT_METRICS, DISCONNECTED, NORMAL, WARMUP, Verdict, diagnose
 from netdiag.analysis.stats import stats_options, window_stats
-from netdiag.analysis.status import evaluate
+from netdiag.analysis.status import evaluate, is_bad
 
 
 @dataclass
@@ -33,6 +34,27 @@ def detect_availability(stats):
     return {"gw": ok(stats.get("gw_loss_pct"), stats.get("gw_sent")),
             "ext": ok(stats.get("ext_loss_pct"), stats.get("ext_sent")),
             "isp": ok(stats.get("isp_loss_pct"), stats.get("isp_sent"))}     # config-v5
+
+
+def knn_verdict(model, stats, baseline, availability, status, cfg, rule):
+    """kNN 판정 -> Verdict. '공유기 연결 끊김'은 부르기 전에 규칙으로 걸러짐.
+    근거(evidence) = 표시용으로 '나쁨' 이상인 지표 (정상 판정이면 없음, 맥락 지표는 상세 플래그로).
+    detail.knn = {표 비율, 규칙 판정} (window_results.detail_json 에 남아 나중에 비교 가능)."""
+    label, shares = knn.classify(model, knn.vector(model, stats, baseline, availability))
+    conf = knn.confidence(shares.get(label, 0.0), cfg.get("knn"))
+    detail = {"knn": {"shares": {k: round(v, 3) for k, v in shares.items()}, "rule": rule.label}}
+    if label == NORMAL:
+        evidence = []
+        for m in CONTEXT_METRICS:
+            if is_bad(status, m):
+                detail[CONTEXT_FLAGS[m]] = True
+        conf = None
+    else:
+        evidence = [m for m in status if m not in CONTEXT_METRICS and is_bad(status, m)] \
+            or [m for m in CONTEXT_METRICS if is_bad(status, m)]
+        if rule.detail.get("internet_down") and label == rule.label:
+            detail["internet_down"] = True
+    return Verdict(label, conf, evidence, detail)
 
 
 class Analyzer:
@@ -77,6 +99,9 @@ class Analyzer:
         avail = self._effective_availability()
         status = evaluate(stats, self.baseline, self.cfg, avail)
         raw = diagnose(stats, status, self.cfg, avail)
+        model = self.cfg.get("_knn_model")
+        if self.cfg.get("classifier") == "knn" and model and raw.label != DISCONNECTED:
+            raw = knn_verdict(model, stats, self.baseline, avail, status, self.cfg, raw)
         if raw.detail.get("weak_signal"):       # 설명용: 수신 링크 속도 (평소 -> 지금)
             raw.detail["rx_rate"] = stats.get("rx_rate_med")
             raw.detail["rx_rate_base"] = (self.baseline.get("rx_rate_med") or {}).get("median")

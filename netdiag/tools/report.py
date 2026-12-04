@@ -106,6 +106,8 @@ def replay_config(s, cfg):
         except ValueError:
             return cfg
         merged = _merge(cfg, sess)
+        if "classifier" not in sess:
+            merged["classifier"] = "rules"          # kNN 판정(2026-11-30) 전 세션 = 규칙 판정 그대로 재생
         if "own_traffic_symptoms" not in (sess.get("rules") or {}):
             # v1~v3 세션의 설정에는 이 칸이 없다 = '내 트래픽 포화'를 RTT 로만 보던 규칙 (지금 설정의 any 를 물려받지 않게)
             merged["rules"] = dict(merged.get("rules") or {}, own_traffic_symptoms="rtt")

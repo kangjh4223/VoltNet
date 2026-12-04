@@ -468,6 +468,22 @@ def cmd_backup(args):
         sys.exit("사본의 무결성 검사가 실패했습니다. 다시 시도하세요.")
 
 
+def cmd_knn_build(args):
+    """kNN 판정 모델 파일 만들기 (윈도우 CSV -> config/knn_model.json)."""
+    import os
+    from netdiag.config import ROOT
+    from netdiag.tools.knn_build import build, write
+    out = args.out or os.path.join(ROOT, "config", "knn_model.json")
+    try:
+        model = build(args.csv, note=args.note or "")
+    except (OSError, KeyError, ValueError) as e:
+        sys.exit(f"모델을 만들지 못했습니다: {e}")
+    write(model, out)
+    print(f"모델을 저장했습니다: {out}")
+    print(f"  사례 {len(model['x'])}개 · 단계 {len(model['step_label'])}개 · 라벨별 {model['counts']} · "
+          f"k={model['k']} · 거리 {model['distance']} · 표준화 {model['scale']}")
+
+
 def cmd_ui(args):
     """데스크톱 화면 (PySide6 + pyqtgraph)."""
     import os
@@ -610,12 +626,18 @@ def main(argv=None):
     x.add_argument("--block-gw", action="store_true")
     x.add_argument("--no-settle", action="store_true", help="단계 시작 직후도 평가에 넣기")
     x.add_argument("--step-sec", type=float, default=None, help="모든 단계 시간을 이 초로 (연습용)")
-    x.add_argument("--phase", type=int, choices=(1, 2, 3, 4), default=None,
-                   help="1 = 1차(조정용), 2 = 2차(동결 config-v1), 3 = 3차(동결 config-v2), 4 = 4차(동결 config-v3, Windows API 측정). "
+    x.add_argument("--phase", type=int, choices=(1, 2, 3, 4, 5), default=None,
+                   help="1 = 1차(조정용), 2 = 2차(동결 config-v1), 3 = 3차(동결 config-v2), 4 = 4차(동결 config-v5, 규칙 판정), 5 = 5차(동결 config-v6, kNN 판정). "
                         "동결 태그와 같은지 확인 후 기록, report 가 이 표시로 나눕니다")
     x.set_defaults(func=cmd_experiment)
 
     sub.add_parser("demo", help="가상 데이터로 전체 흐름 확인").set_defaults(func=cmd_demo)
+
+    kb = sub.add_parser("knn-build", help="kNN 판정 모델 파일 만들기 (윈도우 CSV -> config/knn_model.json)")
+    kb.add_argument("--csv", required=True, help="사례 윈도우 CSV (scratch/knn_dataset.py 의 windows.csv 형식, 모든 줄을 씀)")
+    kb.add_argument("--out", default=None, help="저장할 파일 (기본 config/knn_model.json)")
+    kb.add_argument("--note", default=None, help="모델 파일에 남길 메모")
+    kb.set_defaults(func=cmd_knn_build)
 
     bk = sub.add_parser("backup", help="DB 를 날짜가 붙은 사본으로 복사 (측정 중이어도 됨)")
     bk.add_argument("--to", required=True, help="저장할 폴더 (예: USB 나 클라우드 동기화 폴더)")

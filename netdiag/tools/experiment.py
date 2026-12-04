@@ -95,11 +95,13 @@ def load_plan(path):
 # 4차 = config-v4. v3 는 측정값 나란히 비교로만 확인한 중간 버전 (따로 실험 안 함)
 # 2026-11-26 사용자 결정: 4차 세션을 하기 전에 v5(통신사 구간 측정 + '회선 문제'·'DNS 문제' 위치 상세)를 더해서 4차 = config-v5.
 # v4 도 v3 처럼 실험 없이 거친 중간 버전 (v4 의 '내 트래픽 포화' 변경은 v5 실험에서 같이 평가)
-FREEZE_TAGS = {2: "config-v1", 3: "config-v2", 4: "config-v5"}
-CURRENT_PHASE = 4                        # 지금 코드가 해당하는 동결 차수
+# 2026-11-30 사용자 결정: 판정을 규칙 -> kNN 으로 바꾼 것은 config-v6 (v5 = 규칙 판정 + 통신사 구간 측정, 그대로).
+# v6 은 새 측정 없이 오프라인 평가(교차 검증·8:2·학습에 안 쓴 예전 세션)로 보고. 실시간 실험을 하면 5차 = config-v6
+FREEZE_TAGS = {2: "config-v1", 3: "config-v2", 4: "config-v5", 5: "config-v6"}
+CURRENT_PHASE = 5                        # 지금 코드가 해당하는 동결 차수 (kNN 판정 = v6)
 FREEZE_TAG = FREEZE_TAGS[CURRENT_PHASE]
 FROZEN_PATHS = ("netdiag/analysis", "config/thresholds.json", "netdiag/probes", "netdiag/baseline",
-                "netdiag/tools/replay.py")
+                "netdiag/tools/replay.py", "config/knn_model.json", "netdiag/knn_model.py")   # v6: kNN 모델·읽기
 
 
 def phase_note(phase, tag=None, commit=None):

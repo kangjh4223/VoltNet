@@ -19,7 +19,17 @@ def load_config(path=None):
         cfg = json.load(f)
     base = cfg.pop("_base", None)
     if base:
-        cfg = _merge(load_config(os.path.join(os.path.dirname(os.path.abspath(path)), base)), cfg)
+        cfg = _merge(_load_raw(os.path.join(os.path.dirname(os.path.abspath(path)), base)), cfg)
+    from netdiag import knn_model                # kNN 판정이면 모델 파일을 붙임 (config/ 기준 상대 경로)
+    return knn_model.attach(cfg, os.path.join(ROOT, "config"))
+
+
+def _load_raw(path):
+    with open(path, encoding="utf-8") as f:
+        cfg = json.load(f)
+    base = cfg.pop("_base", None)
+    if base:
+        cfg = _merge(_load_raw(os.path.join(os.path.dirname(os.path.abspath(path)), base)), cfg)
     return cfg
 
 
@@ -31,7 +41,12 @@ def _merge(base, over):
 
 
 def clone(cfg):
-    return copy.deepcopy(cfg)
+    """설정 사본. kNN 모델(크고 읽기만 함)은 복사하지 않고 같이 씀."""
+    model = cfg.get("_knn_model")
+    out = copy.deepcopy({k: v for k, v in cfg.items() if k != "_knn_model"})
+    if model is not None:
+        out["_knn_model"] = model
+    return out
 
 
 def time_slot(ts):

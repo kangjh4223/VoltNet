@@ -1,14 +1,24 @@
 # VoltNet: 기준 비교 네트워크 진단 (컴퓨터공학부 캡스톤디자인)
 
 ## 한 줄 요약
-노트북 한 대로 장소별 **평소 네트워크 상태(기준)**를 10분 측정해 저장해 두고, 사용자가 불편할 때 **진단**을 켜면 최근 60초를 기준과 비교해 **어느 구간이 문제인지 규칙으로 판정**하고, 판정을 **정해진 쉬운 문구로 설명**한다 (LLM 은 쓰지 않음, 설계 결정 1).
+노트북 한 대로 장소별 **평소 네트워크 상태(기준)**를 10분 측정해 저장해 두고, 사용자가 불편할 때 **진단**을 켜면 최근 60초를 기준과 비교해 **어느 구간이 문제인지 kNN 으로 판정**하고, 판정을 **정해진 쉬운 문구로 설명**한다 (LLM 은 쓰지 않음, 설계 결정 1).
 
 - 대상: 네트워크 지식이 없는 일반 사용자, **Windows 노트북**, Wi-Fi
 - 언어: Python 3.10+, 표준 라이브러리 위주 (psutil 선택), DB는 SQLite
 - 마감: 약 3주. **범위를 늘리지 말 것.** 완성도와 실험 결과가 우선.
 
 ## 확정된 설계 결정 (임의로 바꾸지 말 것. 바꾸려면 먼저 사용자에게 물어보기)
-1. **판정은 규칙 기반, LLM은 설명만.** LLM 출력으로 판정을 바꾸지 않는다. LLM이 실패하면 `explain/fallback.py` 기본 문구.
+1. **판정은 ~~규칙 기반~~ kNN (2026-11-30 사용자 결정), LLM은 설명만.** LLM 출력으로 판정을 바꾸지 않는다. LLM이 실패하면 `explain/fallback.py` 기본 문구.
+   - **kNN 판정**: `thresholds.json` `classifier: knn` (칸이 없거나 `rules` 면 아래 규칙 판정, 환경변수 `NETDIAG_CLASSIFIER=rules|knn` 이 우선).
+     모델 = `config/knn_model.json` (`python -m netdiag knn-build --csv …`, 사례 1,500개 = 대표 8:2 나누기에 쓰인 윈도우, 라벨마다 250,
+     우리 집 + 팀원 본가·자취방). 지표 F16w(판정 10 + 설명용 6, 같은 구간 무게 나눔), 기준점 대비 변환 → 표준화 → 무게 넣은 코사인 거리
+     → 단계 단위 이웃 k=7 거리 가중 투표 (`analysis/knn.py`, scratch 교차 검증과 1,500/1,500 같은 예측 확인).
+     '공유기 연결 끊김'은 kNN 전에 규칙으로, '복합·불확실'은 kNN 에서 안 나옴. 근거 = 1등 표 비율(`knn.confidence`).
+     규칙 판정·지표 상태(`status.evaluate`)는 계속 계산해서 화면 카드·설명에 쓰고, 원판정 상세 `detail.knn` 에 표 비율과 규칙 판정을 남긴다.
+     세션 `config_json` 에는 모델 본체 대신 `knn.model_sha256`. report 재생은 classifier 칸이 없는 예전 세션을 규칙으로.
+     평가(오프라인, 새 측정 없음): 기준점 묶음 교차 검증 89.4%(2,015개)·90.1%(1,500개), 이중 교차 검증 85.5%, 대표 8:2 시험 84.0%
+     (200개 나누기 중앙값), 학습에 안 쓴 1~3차 세션 94.8%. 혼잡 ↔ 회선 혼동이 남는 한계. 자세한 것은 `scratch/knn_*.md`
+     · **config-v6** (2026-11-30 사용자 결정, 아래 동결 규칙). v5 는 규칙 판정 그대로
    - **LLM API 는 쓰지 않는다** (2026-11-18, 사용자 결정). 사용자에게 보이는 설명은 전부 `explain/fallback.py` 기본 문구.
      코드(`explain/llm.py`)는 지우지 않고 '구현했지만 쓰지 않는 선택 기능'으로 남긴다. **코드에서 기본 꺼짐** (2026-11-20):
      API 키가 있어도 환경변수 `NETDIAG_USE_LLM=1` 을 따로 켜야만 부른다 (`llm.ENABLE_ENV`). 계기: 개발 PC 의 Windows 사용자
@@ -122,7 +132,7 @@
   규칙·기준값·정답 정의를 바꾸지 않는다 (바꾸면 그 결과는 다시 조정용 데이터가 되고, 새 실험이 필요하다).
 - 통제하지 않은 실제 사건(예: 정상 단계 중 휴대폰 회선 지연)이 생긴 구간도 라벨을 고치거나 빼지 않는다. 그대로 두고 기록에 남긴다.
 
-## 동결 규칙 (config-v1 2026-11-14 → v2 11-17 → v3 11-19 (측정 Windows API) → v4 11-20 (내 트래픽 포화 조건) → **config-v5 2026-11-26 (통신사 구간)**, 지금은 v5)
+## 동결 규칙 (config-v1 2026-11-14 → v2 11-17 → v3 11-19 (측정 Windows API) → v4 11-20 (내 트래픽 포화 조건) → config-v5 2026-11-26 (통신사 구간) → **config-v6 2026-11-30 (kNN 판정)**, 지금 코드는 v6)
 - **고쳐도 되는 것**: `ui/`, 콘솔 출력, 안내 문구(`explain/fallback.py`, LLM 프롬프트), 판정과 무관한 버그,
   실험·보고 도구의 기록 기능(`experiment --phase`, `tools/report.py`. 판정·정답 계산 방식은 그대로)
 - **고치면 안 되는 것**: `analysis/`, `config/thresholds.json`, `probes/` 측정 방식, `baseline/` 계산
@@ -174,12 +184,23 @@
     (그 전엔 `experiment --phase 4` 가 '태그 없음' 경고)
   - **4차 전에 기준점을 새로 잴 것**: 예전 기준점에는 통신사 지표가 없음
   - 위치 상세를 정답 목록(plan accept)에 넣을지는 4차 전에 정해야 함 (결과를 보고 정하면 순환)
-- 차수 ↔ 태그: `tools/experiment.py` 의 `FREEZE_TAGS = {2: config-v1, 3: config-v2, 4: config-v5}`, `CURRENT_PHASE = 4`.
+- **config-v6** (2026-11-30 사용자 결정, 예정): 판정을 규칙 → **kNN** (설계 결정 1). `analysis/knn.py`·`analyzer.py`(kNN 연결),
+  `thresholds.json` (`classifier: knn`, `knn`), 모델 `config/knn_model.json`·`netdiag/knn_model.py`. 측정·기준점 계산은 v5 그대로
+  - **v5 = 규칙 판정** (통신사 구간 측정 + 판정 담당 팀원의 규칙 작업) 그대로. v6 은 v5 위에 kNN 판정을 얹은 다음 버전
+  - **순서**: ~~태그 `config-v5` 를 먼저~~ → **2026-12-04 kNN 을 main 에 먼저 머지** (사용자 결정). `config-v5` 태그는 나중에 kNN 이 들어가기 전
+    커밋에 달 것 (kNN 전 마지막 main = `18470bc`. 규칙은 v4 그대로 + 통신사 구간 측정). 판정 담당 팀원의 v5 규칙 작업(`594fbaf`)은 main 에 안 들어갔고
+    GitHub 브랜치 `feature/v5-rules` 도 지워짐 → 어느 커밋을 v5 로 할지는 팀원과 정할 것. `config-v6` 태그도 아직 없음
+  - **평가 (새 측정 없음, 사용자 결정)**: 오프라인 — 기준점 묶음 교차 검증(설정 고르기, 89.4%·1,500개 90.1%), 이중 교차 검증 85.5%,
+    대표 8:2 시험 84.0% (200개 나누기 중앙값, `scratch/knn_split_median.md`), 학습에 안 쓴 1~3차 세션 94.8%.
+    실시간 실험을 하면 5차 (`experiment --phase 5`, 태그 config-v6). 4차(v5)와 결과를 섞지 않음
+  - 정직하게 적을 것: 설정(코사인 k=7)은 같은 데이터 교차 검증으로 골랐음, 8:2 나누기 규칙은 혼잡 결과를 본 뒤 정했음(대표 = 중앙값으로 보완),
+    팀원 본가는 날짜로 나눠 같은 장소가 학습·시험에 걸침, 혼잡 ↔ 회선 혼동은 측정 한계
+- 차수 ↔ 태그: `tools/experiment.py` 의 `FREEZE_TAGS = {2: config-v1, 3: config-v2, 4: config-v5, 5: config-v6}`, `CURRENT_PHASE = 5`.
   세션 메모 'N차(태그) @ 커밋' → report 가 1차/2차/3차로 나눔. report 의 재생은 동결 실험 세션이면 그 세션이 실제로 쓴
   설정(`sessions.config_json`)으로 해서, v2 로 바꿔도 2차(v1) 재생 결과가 안 바뀐다 (바꾼 뒤 report 숫자 같음 확인).
   `reports/sensitivity.md` 는 v1 기준으로 만든 스냅샷(v2 의 근거)이라 다시 만들지 않았다.
-- 확인: `git diff config-v5 -- netdiag/analysis config/thresholds.json netdiag/probes netdiag/baseline netdiag/tools/replay.py`
-  가 비어 있어야 한다. `experiment --phase 4` 는 시작할 때 이걸 확인해서 다르면 경고하고 세션 메모에 남긴다.
+- 확인: `git diff config-v6 -- netdiag/analysis config/thresholds.json netdiag/probes netdiag/baseline netdiag/tools/replay.py config/knn_model.json netdiag/knn_model.py`
+  가 비어 있어야 한다 (v5 는 config-v5 와 비교). `experiment --phase N` 은 시작할 때 그 차수 태그와 비교해서 다르면 경고하고 세션 메모에 남긴다.
   (`--phase 2`·`--phase 3` 은 config-v1·v2 와 비교하므로 지금 코드로는 경고가 뜬다(probes/ 가 바뀜). 새 실험은 --phase 4)
 - **혼잡은 실측 근거 없이 동결했다.** 집에서는 다른 기기(휴대폰) 트래픽으로도 공유기 RTT 가 14→19ms 수준만 올라서
   'Wi-Fi 혼잡·간섭' 판정이 한 번도 나오지 않았다. 혼잡 규칙과 지터(trim10)의 실제 혼잡 민감도는 시뮬레이션·테스트로만 확인 (보고서 한계).
@@ -223,6 +244,9 @@ netdiag/
     hysteresis.py
     analyzer.py        Analyzer.step(window, now) -> WindowResult, ping 차단 감지
     reproduction.py    실험 단계의 상황 재현 여부 (측정값만, 판정 안 봄)
+    knn.py             kNN 판정 (2026-11-30): 기준점 대비 변환·표준화·코사인 거리·단계 단위 투표. 모델은 cfg["_knn_model"]
+  knn_model.py         kNN 모델 파일 읽기 (config/knn_model.json → cfg, 세션 설정에는 해시만). 없으면 규칙 판정으로
+  tools/knn_build.py   knn-build: 윈도우 CSV → config/knn_model.json
   baseline/service.py  compute_baseline (윈도우 분포, 트래픽 큰 윈도우 제외, 안정성 검사)
   explain/
     llm.py             build_payload(개인정보 없음), Explainer (Anthropic API, urllib)
@@ -294,6 +318,7 @@ python -m netdiag ui --sim                 # 시뮬레이션 (진단 화면 위�
 python -m netdiag --config config/demo_fast.json ui --sim --baseline-sec 60 --capture docs/screenshots  # 흐름 확인 + 캡처 (임시 DB)
                                           # demo_fast.json 은 thresholds.json 을 "_base" 로 이어받고 시간 값만 줄임 (실험용 아님)
 python -m netdiag backup --to E:/netdiag_backup   # DB 사본 (측정 중이어도 됨). USB·클라우드 폴더로 자주
+python -m netdiag knn-build --csv scratch/knn_data/model_windows.csv   # kNN 판정 모델 다시 만들기 (config/knn_model.json)
 python -m netdiag wifi-scan / wifi-probe / wifi-switch / wifi-bench / wifi-setup / wifi-dual   # (실험 기능) 콘솔 명령.
                                                    # 옵션과 설명은 docs/experimental.md '명령'
 
@@ -700,7 +725,7 @@ LLM: 쓰지 않음 (설계 결정 1, 2026-11-18). 코드에서 기본 꺼짐 (�
     회색이 가장자리까지 닿게 여백을 줄 대신 섹션 안쪽에 둠 (`VerdictBanner.left_box` #verdictsec). '판정 중' 원 안은 회색 → 흰색. 안내는 흰 카드 그대로.
     (11-30) 넓은 창 판정 : 구간 상태 너비 5:5 → **4.5 : 5.5** (사용자 결정, `verdict_banner.SPLIT` = 9:11)
     (12-04) **main 을 UI 브랜치에 합치고, 같은 날 UI 를 main 에 머지** (사용자 결정, UI 브랜치는 지움): 진단 화면은 UI 브랜치의 새 구성(큰 판정 원·섹션) + main 의 VoltNet 이름·테마별 아이콘·
-    테마 바로 적용·휠 넘기기 스위치·VPN 감시. 판정은 규칙 그대로 (kNN·시연 재생은 knn-v6 브랜치에만). 판정 원 색은 그릴 때 읽음
+    테마 바로 적용·휠 넘기기 스위치·VPN 감시. 그때 판정은 규칙 그대로였고 kNN 은 같은 날 뒤이어 머지 (시연 재생·DNS 지연 도구는 main 에 없음). 판정 원 색은 그릴 때 읽음
     (`verdict_banner.circle_colors`). 판정 기록 칸이 없어서 VPN 감시의 '넘기지 못함' 알림은 화면 알림 + Windows 알림 + `MainWindow.dual_notices`
   - **왼쪽 바** (2026-11-22, 사용자 결정): 머리글(창 전체에 하나, 화면마다 있던 것을 합침) 아래 왼쪽에 76px 바
     `widgets/nav_rail.py`: **홈 / 진단 / 기준점** + 맨 아래 **설정 톱니바퀴**(아직 아이콘만, 누르면 '설정은 준비 중입니다.' 알림.
