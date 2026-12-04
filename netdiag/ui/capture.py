@@ -1,6 +1,6 @@
 """화면 흐름 자동 확인 + 캡처 (python -m netdiag ui --sim --capture docs/screenshots).
 
-첫 실행 → 기준 측정 → 홈 → 진단 대기 → 진단(판정 중 → 정상 → 혼잡 → 내 사용량 많음) → 조치 후 다시 확인 →
+첫 실행 → 기준 측정 → 홈 → 진단 대기 → 진단(판정 중 → 정상 → 혼잡 → 내 사용량 많음) →
 닫기 확인까지 실제 Engine 으로 돌리면서 화면을 PNG 로 저장한다.
 '정상 + 신호 경고'는 시뮬레이션 상황에 없어서, 실제 판정 함수로 만든 결과를 화면에 넣어 그린 미리보기다 (파일 이름에 preview).
 """
@@ -162,13 +162,15 @@ class CaptureFlow(QObject):
         yield "내 트래픽 포화 판정", (lambda: self.verdict() == "내 트래픽 포화"), 150
         yield self.sleep(5)
         self.shot("09_diagnosis_own_traffic", w.diag)
-        old = (w.diag.info or {}).get("session_id")
-        w.diag.explain.btn_recheck.click()           # 조치 후 다시 확인 (새 진단은 정상 상황으로 시작)
-        yield "조치 전후 비교", (lambda: (w.diag.info or {}).get("session_id") != old
-                                and w.diag.explain.compare.text() != ""), 200
+        ctl.set_sim_scenario("normal")               # 미리보기(정상 + 신호 경고)는 정상 상태에서 만듦 (11-27: 조치 후 다시 확인 단계가 하던 일)
+        yield "정상 복귀", (lambda: self.verdict() == NORMAL), 200
         yield self.sleep(3)
-        self.shot("10_diagnosis_after_recheck", w.diag)
         self.preview_weak_signal()
+        # 경고 줄이 생긴 뒤 배치가 끝나기 전에 찍으면 그래프 카드가 눌려 찍힘 (11-27). 기다리면 진짜 판정이 미리보기를 덮어서
+        # 배치 요청만 바로 처리
+        from PySide6.QtCore import QCoreApplication, QEvent
+        for _ in range(3):
+            QCoreApplication.sendPostedEvents(None, QEvent.LayoutRequest)
         self.shot("12_preview_normal_weak_signal", w.diag)
         QTimer.singleShot(0, w.close)
         yield "닫기 확인", (lambda: isinstance(QApplication.activeModalWidget(), QMessageBox)), 10

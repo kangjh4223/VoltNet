@@ -1,45 +1,59 @@
-"""판정 배너: 판정 중 / 정상 / 정상 + 신호 경고 / 문제 + 구간 4칸.
-11-22 (패널 기반 진단 화면): 둥근 카드 대신 창 가로 전체의 색 띠 (아래 경계선만). 맨 아래 줄 오른쪽에 조작
-(비교 기준·진단 시간·진단 중지, 시뮬레이션 상황) — 예전엔 머리글 오른쪽에 있어서 위가 복잡했음. 진단 화면이 controls 에 넣음."""
-from PySide6.QtCore import QPointF, QRectF, Qt, QTimer
-from PySide6.QtGui import QColor, QPainter, QPainterPath, QPen
+"""판정 배너: 판정 원(판정 중 / 정상 / 정상 + 신호 경고 / 문제) + 구간 4칸 카드.
+11-27 (사용자 결정, 진단 화면 목업): 왼쪽 큰 판정 원 + 그 아래 안내 카드, 오른쪽 흰 카드에 구간 그림과 맨 아래 조작 줄.
+예전의 '현재 판정' 글씨·흰 띠·판정 이름 아이콘은 없앰."""
+from PySide6.QtCore import QRectF, Qt, QTimer
+from PySide6.QtGui import QColor, QPainter, QPen
 from PySide6.QtWidgets import QBoxLayout, QFrame, QHBoxLayout, QVBoxLayout, QWidget
 
 from netdiag.ui import theme
-from netdiag.ui.widgets.common import StatusIcon, hline, label
+from netdiag.ui.widgets.common import StatusIcon, hline, label, vline
 from netdiag.ui.widgets.segment_chain import SegmentChain
 
 
-# 판정 이름: 상자 대신 아이콘 + 큰 글씨 (11-22 사용자 결정, 상자가 'AI 가 만든 화면' 같아서).
-# (아이콘, 글자 색): 판정 중 = 도는 파란 원호 + 검정, 정상 = 초록 체크 + 파랑, 문제 = 주황 삼각형 + 주황
-def title_style(kind):
-    """판정 종류 -> (아이콘, 제목 색). 테마를 바꾸면 그때 값을 읽게 함수로 (11-25)."""
-    t = {"warmup": ("spin", theme.TEXT), "normal": ("ok", theme.BLUE), "normal_warn": ("ok", theme.BLUE),
-         "busy": ("ok", theme.BLUE), "problem": ("warn", theme.ORANGE), "uncertain": ("warn", theme.ORANGE)}
-    return t.get(kind, t["warmup"])
+# 판정 원 (11-27 사용자 결정, 진단 화면 목업): (테두리·글자 색, 바탕 위·아래 색). 판정 중 = 회색 원 + 도는 파란 원호,
+# 정상 = 진한 초록, 문제 = 주황. 11-30: 판정 중 원 안은 흰색 (판정 섹션이 회색 바탕이라). 11-22 의 '아이콘 + 큰 글씨'(그 전엔 테두리 상자)를 대신함
+def circle_colors(kind):
+    """판정 종류 -> (테두리·글자, 바탕 위, 바탕 아래). 테마를 바꾸면 그때 값을 읽게 함수로."""
+    ok = (theme.GREEN_STRONG, theme.GREEN_SOFT, theme.GREEN_SOFT)
+    bad = (theme.ORANGE, theme.ORANGE_SOFT, theme.ORANGE_SOFT)
+    return {"normal": ok, "normal_warn": ok, "busy": ok, "problem": bad, "uncertain": bad}.get(
+        kind, (theme.MUTED, theme.CARD, theme.CARD))
 
 
-class VerdictIcon(QWidget):
-    """판정 이름 앞 아이콘 (직접 그림): spin(판정 중, 도는 원호) / ok(초록 동그라미 체크) / warn(주황 삼각형 느낌표)."""
+CIRCLE_D = (224, 180)     # 원 지름 (넓은 창, 좁은 창)
+SECTION_PAD = ((32, 24, 32, 24), (16, 16, 16, 16))   # 위쪽 섹션 안쪽 여백 (넓은 창, 좁은 창)
+SPLIT = (9, 11)           # 넓은 창 판정 : 구간 상태 너비 = 4.5 : 5.5 (11-30 사용자 결정, 예전 5:5)
 
-    def __init__(self, size=34):
+
+class VerdictCircle(QWidget):
+    """판정 이름을 담은 큰 원 (직접 그림). 글자가 길면 두 줄로 나누고 크기를 줄임. text() 로 판정 이름."""
+
+    def __init__(self):
         super().__init__()
-        self.setFixedSize(size, size)
-        self.kind, self.angle = "spin", 0
-        self.timer = QTimer(self)
+        self.kind, self._text, self.angle = "warmup", "판정 중", 0
+        self.timer = QTimer(self)                # 판정 중일 때만 테두리 위 파란 원호가 돎
         self.timer.timeout.connect(self._step)
+        self.set_diameter(CIRCLE_D[0])
 
-    def set_kind(self, kind):
-        self.kind = kind
-        if kind == "spin":
-            if not self.timer.isActive():
+    def set_diameter(self, d):
+        self.d = d
+        self.setFixedSize(d + 4, d + 4)
+        self.update()
+
+    def text(self):
+        return self._text
+
+    def set_state(self, kind, text):
+        self.kind, self._text = kind, text
+        if kind == "warmup":
+            if not self.timer.isActive() and self.isVisible():
                 self.timer.start(40)
         else:
             self.timer.stop()
         self.update()
 
     def _step(self):
-        self.angle = (self.angle + 12) % 360
+        self.angle = (self.angle + 9) % 360
         self.update()
 
     def hideEvent(self, e):                      # 화면에 안 보이면 돌리기 쉼
@@ -47,125 +61,146 @@ class VerdictIcon(QWidget):
         super().hideEvent(e)
 
     def showEvent(self, e):
-        if self.kind == "spin":
+        if self.kind == "warmup":
             self.timer.start(40)
         super().showEvent(e)
 
+    def _lines(self, font_px, inner):
+        """글자를 원 안에 넣을 줄들. 한 줄이 넘치면 가운데에 가까운 띄어쓰기에서 두 줄로."""
+        from PySide6.QtGui import QFont, QFontMetrics
+        f = QFont(self.font())
+        f.setPixelSize(font_px)
+        f.setBold(True)
+        fm = QFontMetrics(f)
+        if fm.horizontalAdvance(self._text) <= inner:
+            return f, [self._text]
+        words = self._text.split(" ")
+        if len(words) > 1:
+            cuts = [(abs(len(" ".join(words[:i])) - len(" ".join(words[i:]))), i) for i in range(1, len(words))]
+            i = min(cuts)[1]
+            two = [" ".join(words[:i]), " ".join(words[i:])]
+            if max(fm.horizontalAdvance(t) for t in two) <= inner:
+                return f, two
+        return None, None
+
     def paintEvent(self, e):
+        from PySide6.QtGui import QFont, QLinearGradient
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing)
-        s = self.width()
-        w = max(2.4, s * 0.1)
-        m = w / 2 + 1
-        rect = QRectF(m, m, s - 2 * m, s - 2 * m)
-        if self.kind == "spin":
+        ring, top, bottom = circle_colors(self.kind)
+        w = max(5.0, self.d * 0.032)             # 테두리 두께 (목업 8px / 232px)
+        r = QRectF(2 + w / 2, 2 + w / 2, self.d - w, self.d - w)
+        g = QLinearGradient(r.topLeft(), r.bottomRight())
+        g.setColorAt(0, QColor(top).lighter(103))
+        g.setColorAt(1, QColor(bottom))
+        p.setPen(QPen(QColor(theme.LINE if self.kind == "warmup" else ring), w))
+        p.setBrush(g)
+        p.drawEllipse(r)
+        if self.kind == "warmup":                # 회색 테두리 위를 도는 파란 원호
             p.setPen(QPen(QColor(theme.BLUE), w, Qt.SolidLine, Qt.RoundCap))
-            p.drawArc(rect, int(-self.angle * 16), int(270 * 16))
-        elif self.kind == "ok":
-            pen = QPen(QColor(theme.GREEN), w, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin)
-            p.setPen(pen)
-            p.drawEllipse(rect)
-            path = QPainterPath(QPointF(s * 0.29, s * 0.52))
-            path.lineTo(QPointF(s * 0.44, s * 0.66))
-            path.lineTo(QPointF(s * 0.72, s * 0.37))
-            p.drawPath(path)
+            p.setBrush(Qt.NoBrush)
+            p.drawArc(r, int(-self.angle * 16), int(70 * 16))
+        inner = self.d * 0.74
+        for px in (round(self.d * 0.21), round(self.d * 0.15), round(self.d * 0.12), round(self.d * 0.1)):
+            f, lines = self._lines(px, inner)
+            if f is not None:
+                break
         else:
-            p.setPen(QPen(QColor(theme.ORANGE), w, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
-            path = QPainterPath(QPointF(s * 0.5, s * 0.1))
-            path.lineTo(QPointF(s * 0.94, s * 0.88))
-            path.lineTo(QPointF(s * 0.06, s * 0.88))
-            path.closeSubpath()
-            p.drawPath(path)
-            p.drawLine(QPointF(s * 0.5, s * 0.38), QPointF(s * 0.5, s * 0.6))
-            p.drawPoint(QPointF(s * 0.5, s * 0.74))
+            f, lines = QFont(self.font()), [self._text]
+            f.setPixelSize(round(self.d * 0.1))
+            f.setBold(True)
+        p.setFont(f)
+        p.setPen(QColor(ring))
+        from PySide6.QtGui import QFontMetrics
+        fm = QFontMetrics(f)
+        lh = fm.height() * 1.05
+        y0 = 2 + self.d / 2 - lh * len(lines) / 2
+        for i, t in enumerate(lines):
+            p.drawText(QRectF(2, y0 + i * lh, self.d, lh), Qt.AlignCenter, t)
         p.end()
 
 
-class VerdictBanner(QFrame):
+class VerdictBanner(QWidget):
+    """진단 화면 위쪽: 왼쪽 섹션 = 판정 원 (+ 진단 화면이 넣는 안내), 세로 구분선, 오른쪽 섹션 = '구간 상태' 구간 그림·이름표 4개,
+    맨 아래 가로선 + 조작 줄(비교 기준·진단 시간·진단 중지, 시뮬레이션 상황).
+    11-27 저녁 (사용자 결정): 카드 대신 섹션 — 흰 바탕에 테두리 없이 구분선으로만 나눔. 좁은 창은 위아래 + 가로 구분선.
+    11-30 (사용자 결정): 판정 섹션(판정 원 + 안내)만 회색 바탕 (BG). 그래서 여백은 줄 대신 섹션마다 안쪽에 둠."""
+
     def __init__(self):
         super().__init__()
-        self.setObjectName("banner")
-        outer = self.outer = QVBoxLayout(self)
-        outer.setContentsMargins(32, 14, 32, 18)
-        outer.setSpacing(6)
-        self.caption = label("현재 판정")
-        outer.addWidget(self.caption)
-        row = self.row = QHBoxLayout()
-        row.setSpacing(20)
-        outer.addLayout(row)
-        col = QVBoxLayout()
-        col.setSpacing(6)
-        self.title = label("판정 중")              # 11-22: 상자 없이 아이콘 + 큰 글씨 (가운데)
-        self.icon = VerdictIcon()
-        self.sub = label("", wrap=True)
+        self.row = QHBoxLayout(self)
+        self.row.setContentsMargins(0, 0, 0, 0)  # 11-30: 판정 섹션 회색이 가장자리까지 닿게 여백은 섹션 안쪽에
+        self.row.setSpacing(0)
+        left = self.left_box = QWidget()
+        left.setObjectName("verdictsec")         # 11-30 (사용자): 판정 섹션만 회색 바탕
+        left.setAttribute(Qt.WA_StyledBackground, True)
+        left.setStyleSheet(f"#verdictsec {{ background: {theme.BG}; }}")
+        self.left = QVBoxLayout(left)
+        self.left.setContentsMargins(*SECTION_PAD[0])
+        self.left.setSpacing(12)
+        self.title = VerdictCircle()
+        self.left.addWidget(self.title, 0, Qt.AlignHCenter)
         self.warn = label("", wrap=True)
-        col.addStretch(1)                        # 11-22: 판정 상자·근거를 조작 줄 위 공간의 가운데에 (가로·세로)
-        trow = QHBoxLayout()
-        trow.setSpacing(14)
-        trow.addStretch(1)
-        trow.addWidget(self.icon, 0, Qt.AlignVCenter)
-        trow.addWidget(self.title, 0, Qt.AlignVCenter)
-        trow.addStretch(1)
-        col.addLayout(trow)
-        col.addSpacing(4)
-        self.sub.setAlignment(Qt.AlignHCenter)
-        self.warn.setAlignment(Qt.AlignHCenter)
-        col.addWidget(self.sub)
         self.warn_row = QWidget()
         wr = QHBoxLayout(self.warn_row)
-        wr.setContentsMargins(0, 4, 0, 0)
+        wr.setContentsMargins(0, 0, 0, 0)
         wr.setSpacing(8)
         wr.addStretch(1)
         wr.addWidget(StatusIcon("warn", 18), 0, Qt.AlignTop)
         wr.addWidget(self.warn)
         wr.addStretch(1)
-        col.addWidget(self.warn_row)
-        col.addStretch(1)
-        # 조작 줄은 왼쪽 아래 (11-22: 왼쪽이 비어 보였음. 아래 끝이 구간 카드 아래 끝과 맞음). 시뮬레이션 상황은 그 위 따로 한 줄
+        self.left.addWidget(self.warn_row)
+        self.row.addWidget(left, SPLIT[0])
+        self.vsep = vline()                      # 왼쪽·오른쪽 섹션 구분선 (좁은 창은 가로선)
+        self.hsep = hline()
+        self.hsep.hide()
+        self.row.addWidget(self.vsep)
+        self.row.addWidget(self.hsep)
+
+        self.card = QFrame()                     # 구간 상태 섹션 (테두리 없음)
+        self.card.setObjectName("section")
+        cl = self.card_lay = QVBoxLayout(self.card)
+        cl.setContentsMargins(*SECTION_PAD[0])
+        cl.setSpacing(10)
+        cl.addWidget(label("구간 상태", "h2"))    # 11-27: 섹션 제목 (안내·측정 지표와 같은 형식). 요약 한 줄은 AI 같아서 뺌 (사용자)
+        cl.addStretch(1)
+        self.chain = SegmentChain()
+        cl.addWidget(self.chain)
+        cl.addStretch(1)
+        cl.addWidget(hline())
         self.sim_controls = QHBoxLayout()
         self.sim_controls.setSpacing(12)
-        col.addSpacing(8)
-        col.addWidget(hline())                   # 판정과 조작 줄을 나누는 구분선 (11-22)
-        col.addSpacing(8)
-        col.addLayout(self.sim_controls)
+        cl.addLayout(self.sim_controls)
         self.controls = QHBoxLayout()
         self.controls.setSpacing(12)
-        col.addLayout(self.controls)
-        row.addLayout(col, 5)
-        self.chain = SegmentChain()
-        card = QFrame()                          # 구간 그림 + 이름표 4개를 흰 카드 하나로 (11-22)
-        card.setObjectName("chaincard")
-        cl = QVBoxLayout(card)
-        cl.setContentsMargins(16, 12, 16, 14)
-        cl.addWidget(self.chain)
-        row.addWidget(card, 6)
+        cl.addLayout(self.controls)
+        self.row.addWidget(self.card, SPLIT[1])
         self.set_banner(None, [])
 
+    def add_left(self, w):
+        """판정 원 아래에 붙임 (진단 화면의 안내 카드)."""
+        self.left.addWidget(w)
+        return w
+
     def set_compact(self, compact):
-        """좁은 창 (11-22 사용자 결정): 판정 | 구간 카드를 위아래로. 조작 줄은 판정 아래 그대로, 구간 카드가 맨 아래."""
+        """좁은 창: 왼쪽(판정·안내)과 오른쪽(구간·조작) 섹션을 위아래로 (세로선 대신 가로선), 원은 조금 작게."""
         self.row.setDirection(QBoxLayout.TopToBottom if compact else QBoxLayout.LeftToRight)
-        self.row.setSpacing(14 if compact else 20)
-        self.outer.setContentsMargins(*((16, 12, 16, 14) if compact else (32, 14, 32, 18)))
+        pad = SECTION_PAD[1 if compact else 0]
+        self.left.setContentsMargins(*pad)
+        self.card_lay.setContentsMargins(*pad)
+        self.vsep.setVisible(not compact)
+        self.hsep.setVisible(compact)
+        self.title.set_diameter(CIRCLE_D[1] if compact else CIRCLE_D[0])
 
     def add_control(self, w, stretch=0, sim=False):
-        """왼쪽 아래 조작 줄에 붙임. stretch=1 이면 남는 너비를 차지 (비교 기준 드롭다운). sim=True 면 그 위 시뮬레이션 줄."""
+        """카드 맨 아래 조작 줄에 붙임. stretch=1 이면 남는 너비를 차지 (비교 기준 드롭다운). sim=True 면 그 위 시뮬레이션 줄."""
         (self.sim_controls if sim else self.controls).addWidget(w, stretch, Qt.AlignVCenter)
         return w
 
     def set_banner(self, banner, segments):
         kind = banner.kind if banner else "warmup"
-        bg, line, _ = theme.BANNER.get(kind, theme.BANNER["warmup"])
-        self.setStyleSheet(f"#banner {{ background: {bg}; border: none; border-bottom: 1px solid {line}; }}")
-        # '현재 판정' 글씨는 판정과 상관없이 늘 같은 색 (11-22: 판정 중일 때의 회색)
-        self.caption.setStyleSheet(f"color: {theme.MUTED}; font-size: 13px; font-weight: 600; background: transparent;")
-        icon, color = title_style(kind)
-        self.icon.set_kind(icon)
-        self.title.setStyleSheet(f"color: {color}; font-size: 32px; font-weight: 800; background: transparent;")
-        self.sub.setStyleSheet(f"color: {theme.MUTED if kind == 'warmup' else theme.TEXT}; font-size: 14px; "
-                               f"background: transparent;")
+        self.title.set_state(kind, banner.title if banner else "판정 중")
         self.warn.setStyleSheet(f"color: {theme.ORANGE}; font-size: 14px; font-weight: 700; background: transparent;")
-        self.title.setText(banner.title if banner else "판정 중")
-        self.sub.setText(banner.sub if banner else "")
         self.warn.setText(banner.warn if banner and banner.warn else "")
         self.warn_row.setVisible(bool(banner and banner.warn))
         self.chain.set_segments(segments)

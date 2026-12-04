@@ -8,8 +8,9 @@ FALLBACK = {
     "신호 약함": "Wi-Fi 신호가 평소보다 크게 약해졌습니다. 공유기와의 거리를 줄이거나 벽 등 장애물을 피하면 개선됩니다.",
     "내 트래픽 포화": "이 노트북의 데이터 사용량이 많아 응답이 느려졌습니다. "
                  "다운로드, 업로드, 클라우드 동기화, 업데이트를 일시 중지하면 개선됩니다.",
-    "Wi-Fi 혼잡·간섭": "신호는 평소와 같지만 공유기까지의 응답이 느려졌습니다. 주변 Wi-Fi 와의 간섭이 원인일 수 있으며, "
-                    "5GHz 로 전환하거나 위치를 옮기면 개선될 수 있습니다.",
+    # 노트북 ping 만으로는 무선 간섭과 공유기 과부하를 구분할 수 없어서 둘 다 말한다 (12-03). 2.4GHz 면 5GHz 전환 안내 (fallback_text)
+    "Wi-Fi 혼잡·간섭": "신호는 평소와 같지만 공유기까지의 응답이 느려졌습니다. 주변 Wi-Fi 간섭이나 공유기에 연결된 기기의 사용량이 "
+                    "원인일 수 있습니다. 다른 기기의 사용을 줄이거나 공유기와 가까운 곳으로 옮기세요.",
     # 노트북에서는 다른 기기가 회선을 채운 것과 통신사 문제를 구분할 수 없어서, 다른 기기부터 확인하게 한다
     "회선(통신사) 문제": "공유기까지는 정상이지만 인터넷 구간의 응답이 나빠졌습니다. 같은 Wi-Fi 를 쓰는 다른 기기(TV, 휴대폰, "
                     "다른 컴퓨터)의 대용량 다운로드나 영상 시청 여부를 먼저 확인하세요. 해당 기기가 없는데도 계속되면 "
@@ -32,9 +33,10 @@ def weak_signal_text(detail):
             f"공유기에 가까이 가면 개선됩니다.")
 
 
-def fallback_text(label, evidence=None, detail=None, isp=None):
+def fallback_text(label, evidence=None, detail=None, isp=None, band=None):
     """기본 문구. evidence: build_payload 의 '근거 지표' 목록 [{항목, 평소, 현재, 단위, 상태}]. detail: 판정 상세.
     isp: 통신사 이름 (lineinfo, 알면). '회선(통신사) 문제' 안내에서 어디에 문의할지 이름으로 알려 준다.
+    band: 지금 Wi-Fi 대역 ('2.4 GHz' 등). 혼잡 안내의 5GHz 전환은 2.4GHz 일 때만 (이미 5GHz 인데 전환하라고 하지 않게).
 
     '복합·불확실'은 상황이 매번 달라서 고정 문구로는 오해를 주므로, 실제로 나빠진 지표를 넣어 만든다.
     '정상'인데 신호만 약하면(detail.weak_signal) 경고 문구를 쓴다.
@@ -52,6 +54,8 @@ def fallback_text(label, evidence=None, detail=None, isp=None):
     if label == "회선(통신사) 문제" and isp:                 # 통신사를 알면 어디에 문의할지 이름으로 (PR #2)
         return FALLBACK[label].replace("통신사 회선 문제일 수 있으므로 통신사에 문의하세요",
                                        f"{isp} 회선 문제일 수 있으므로 {isp} 고객센터에 문의하세요")
+    if label == "Wi-Fi 혼잡·간섭" and str(band or "").startswith("2.4"):
+        return FALLBACK[label].replace("공유기와 가까운 곳으로 옮기세요", "5GHz 로 전환하세요")
     return FALLBACK.get(label, FALLBACK["복합·불확실"])
 
 

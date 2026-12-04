@@ -237,3 +237,17 @@ def test_polish_frozen_module_messages():
         "외부 ping 8.8.8.8 이 처음 15개 연속 실패했지만 TCP 연결은 되어 외부 ping 대상을 1.1.1.1 (으)로 변경했습니다."
     assert polish("신호 측정값이 없어요.") == "신호 측정값이 없습니다."
     assert polish("그대로인 문장") == "그대로인 문장" and polish(None) is None
+
+
+def test_congestion_text_names_both_causes_and_5ghz_only_on_24ghz():
+    """혼잡 안내 (12-03): 무선 간섭·공유기 과부하를 구분할 수 없으니 둘 다, 5GHz 전환은 2.4GHz 를 쓸 때만."""
+    from netdiag.analysis.rules import CONGESTION
+    for band in ("2.4 GHz", "2.4GHz", "5 GHz", "6 GHz", None):
+        t = fallback_text(CONGESTION, band=band)
+        assert "간섭" in t and "연결된 기기" in t and t.count(".") - t.count("2.4") == 3
+        assert ("5GHz 로 전환" in t) == bool(band and band.startswith("2.4"))
+    res = _result(gw_rtt_p90=120)
+    assert res.raw.label == CONGESTION
+    ex = Explainer({"llm": {"provider": "none"}})                        # 세션의 대역이 실제 안내까지 전달되는지
+    assert "5GHz 로 전환" in ex.explain(build_payload(res, band="2.4 GHz"))["text"]
+    assert "가까운 곳" in ex.explain(build_payload(res, band="5 GHz"))["text"]

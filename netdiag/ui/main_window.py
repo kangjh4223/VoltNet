@@ -196,6 +196,7 @@ class MainWindow(QMainWindow):
         self._closing = False
         self.tray = None                 # 알림 영역 아이콘 (attach_tray). 있으면 측정 중 X 는 창만 숨김
         self.quit_requested = False      # 아이콘 메뉴 '완전히 종료'
+        self.dual_notices = []           # 예비 자동 전환·복귀 알림 기록 (11-27, 판정 기록 칸 대신)
         self._baseline_done = False
 
         dur = controller.baseline_duration()
@@ -291,7 +292,6 @@ class MainWindow(QMainWindow):
         self.base_run.goHome.connect(self.show_start)
         self.base_run.retry.connect(self.show_new_baseline)
         self.diag.stopRequested.connect(self._stop_diagnosis)
-        self.diag.recheckRequested.connect(self._recheck)
         self.diag.baselineChangeRequested.connect(self._change_baseline)
         self.diag.simScenario.connect(self.ctl.set_sim_scenario)
         self._adapter_seen = None                    # 마지막으로 본 외장 (다시 꽂힘 감지)
@@ -537,8 +537,7 @@ class MainWindow(QMainWindow):
             self.base_run.on_done(d["ok"], d["message"])
             self._sync_state()
         elif t == "diagnosis_started":
-            self.diag.begin(self.engine.session_info(), self.engine.baseline_overview(), self.ctl.restart_before)
-            self.ctl.restart_before = None
+            self.diag.begin(self.engine.session_info(), self.engine.baseline_overview())
             self._sync_state()
             if getattr(self, "_diag_by_user", False):
                 self._diag_by_user = False
@@ -810,9 +809,7 @@ class MainWindow(QMainWindow):
         elif kind == "switch" and data.get("can_switch"):
             # 넘기려 했는데 못 넘김 (터널이 안 옮겨 감 등): 회선은 나쁜데 그대로라 알림 (12-03 사용자)
             title, text = "VPN: 예비로 넘기지 못했습니다", "지금 Wi-Fi 의 회선이 나쁜데 예비로 옮기지 못했습니다. 잠시 뒤 다시 시도합니다."
-            self.toast.show_text(f"{title}: {text}", "warn")
-            self.diag.timeline.add(title, text)
-            self.notify(title, text, warn=True)
+            self._dual_notice(title, text, warn=True)
         elif kind == "return" and data.get("done"):
             self._dual_notice("VPN: 원래 Wi-Fi 로 복귀", "예비 Wi-Fi 가 응답하지 않아 원래 Wi-Fi 로 되돌렸습니다."
                               if data.get("forced") else "예비에서 원래 Wi-Fi 로 되돌렸습니다.")
@@ -820,9 +817,7 @@ class MainWindow(QMainWindow):
             # 문제로 판단했지만 넘길 곳이 없음 (예비 없음·예비가 응답 안 함): 넘긴 척하지 않고 알리기만
             title = "VPN: 회선이 나쁘지만 넘기지 않았습니다"
             text = f"{data.get('kind_ko') or '문제'}로 보입니다. {data.get('why') or '넘길 예비가 없습니다'}."
-            self.toast.show_text(f"{title} · {text}", "warn")
-            self.diag.timeline.add(title, text)
-            self.notify(title, text, warn=True)
+            self._dual_notice(title, text, warn=True)
 
     def should_notify(self):
         """Windows 알림을 보낼 때인지: 창이 숨었거나 최소화됐거나 다른 창을 보고 있을 때 (11-23)."""
@@ -836,11 +831,12 @@ class MainWindow(QMainWindow):
         self.tray.notify(title, text, QSystemTrayIcon.Warning if warn else QSystemTrayIcon.Information)
         return True
 
-    def _dual_notice(self, title, text):
-        """전환·복귀: 알림 + 판정 기록 한 줄 (창을 안 보고 있으면 Windows 알림)."""
-        self.toast.show_text(f"{title}: {text}")
-        self.diag.timeline.add(title, text)
-        self.notify(title, text)
+    def _dual_notice(self, title, text, warn=False):
+        """예비 연결·VPN 감시의 전환·복귀, 못 넘김(warn): 화면 알림 (창을 안 보고 있으면 Windows 알림).
+        11-27 판정 기록 칸이 없어져 기록 대신 dual_notices 에 남김."""
+        self.toast.show_text(f"{title} · {text}" if warn else f"{title}: {text}", "warn" if warn else "info")
+        self.dual_notices.append((title, text))
+        self.notify(title, text, warn=warn)
 
     def _helper_action(self, action):
         guid = (self.settings_scr.adapter or {}).get("guid")
@@ -1108,15 +1104,10 @@ class MainWindow(QMainWindow):
         if self.stack.currentWidget() is self.diag:
             self.go("diag")
 
-    def _recheck(self, before):
-        self.diag.stopping()
-        self.toast.show_text("같은 기준점으로 새 진단을 시작합니다 (첫 판정까지 약 1분).")
-        self.ctl.restart_diagnosis(self.diag.current_name, before)
-
     def _change_baseline(self, name):
         if self._ask("비교 기준 변경", f"비교 기준을 ‘{name}’(으)로 변경하면 현재 진단을 종료하고 새 진단을 시작합니다. 계속하시겠습니까?"):
             self.diag.stopping()
-            self.ctl.restart_diagnosis(name, None)
+            self.ctl.restart_diagnosis(name)
         else:
             self.diag.revert_combo()
 

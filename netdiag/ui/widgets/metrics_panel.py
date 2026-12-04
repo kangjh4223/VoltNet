@@ -68,8 +68,7 @@ class MetricsPanel(QWidget):
         mhead.setContentsMargins(0, 0, 0, 0)
         mhead.addWidget(label("측정 지표", "h2"))
         mhead.addStretch(1)
-        self.period = label("최근 3분", "muted")
-        mhead.addWidget(self.period, 0, Qt.AlignBottom)
+        # 11-27: 오른쪽 '최근 3분' 글씨는 뺌 (사용자. 그래프 아래 시간 눈금 -3분 … 지금 이 같은 정보)
         # 좁은 창에서만: 꺾쇠 ˅(펼치기) / ˄(접기) (11-22 사용자: 글자 버튼 대신 아래를 향한 꺾쇠). 머리줄 어디를 눌러도 됨
         self.toggle = QToolButton()
         self.toggle.setAutoRaise(True)
@@ -160,7 +159,6 @@ class MetricsPanel(QWidget):
         self.head.clickable = self.compact
         self.head.setCursor(Qt.PointingHandCursor if self.compact else Qt.ArrowCursor)
         self.summary.setVisible(self.compact and not self.expanded)
-        self.period.setVisible(shown)
 
     def render_series(self, series, refs=None, now=None):
         """측정값 선(큰 그래프·작은 그래프·손실 칸 띠). refs: 작은 그래프 점선 {지표: 값}.

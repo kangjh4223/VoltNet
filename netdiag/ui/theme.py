@@ -34,6 +34,7 @@ DISABLED = "#E4E6EA"
 GREEN = "#2E9E4F"
 GREEN_SOFT = "#EEF8EF"
 GREEN_LINE = "#7CC88C"
+GREEN_STRONG = "#16843F"  # 11-27 (사용자 결정, 진단 화면 목업): 판정 원 '정상' 테두리·글자 (초록 예외의 세 번째)
 TABLE_HEAD = "#F6F7F9"    # 표 머리 줄 바탕
 RED = "#D0342C"           # 11-22 (사용자 결정): 지표 숫자 '매우 나쁨'·'매우 많음'만 빨강. 파랑/주황 원칙의 두 번째 예외
 SELECT_SOFT = "#EEF1F7"   # 표에서 비교 기준으로 고른 줄 (옅은 남색. '현재 위치' 줄은 BLUE_SOFT 그대로)
@@ -48,7 +49,7 @@ DARK_PALETTE = {
     "FAINT": "#757A82", "BLUE": "#4FB3E8", "BLUE_SOFT": "#16303F", "BLUE_LINE": "#2C5E7A", "ORANGE": "#FF9B5E",
     "ORANGE_SOFT": "#3A2516", "ORANGE_LINE": "#8A5530", "GREY_SOFT": "#23252A", "BAND": "#283541",
     "ACCENT": "#4A78C2", "ACCENT_HOVER": "#5A88D2", "ON_ACCENT": "#FFFFFF", "DISABLED": "#2C2E33",
-    "GREEN": "#4CC46E", "GREEN_SOFT": "#16301E", "GREEN_LINE": "#2F7A45", "TABLE_HEAD": "#202227",
+    "GREEN": "#4CC46E", "GREEN_SOFT": "#16301E", "GREEN_LINE": "#2F7A45", "GREEN_STRONG": "#4CC46E", "TABLE_HEAD": "#202227",
     "RED": "#FF5A50", "SELECT_SOFT": "#1F2638", "PICK_ROW": "#25365A",
 }
 THEMES = ("light", "dark")
@@ -214,7 +215,9 @@ def stylesheet(font, mono):
     QWidget {{ font-family: {f}; color: {TEXT}; font-size: 13px; }}
     QMainWindow, QScrollArea, QScrollArea > QWidget > QWidget, #page {{ background: {BG}; }}
     #card {{ background: {CARD}; border: 1px solid {BORDER}; border-radius: 10px; }}
-    #chaincard {{ background: {CARD}; border: 1px solid {LINE}; border-radius: 8px; }}   /* 11-22 구간 그림 카드 (테두리 한 단계 진하게) */
+    #chaincard {{ background: {CARD}; border: 1px solid {LINE}; border-radius: 8px; }}
+    #netcard, #metricscard {{ background: {CARD}; border: 1px solid {BORDER}; border-radius: 12px; }}   /* 11-27 진단 화면 카드 (목업) */
+    #section {{ background: transparent; border: none; border-radius: 0; }}   /* 11-27 진단 화면 섹션 (카드 테두리 없이, 구분선으로 나눔) */   /* 11-22 구간 그림 카드 (테두리 한 단계 진하게) */
     #plainpanel {{ background: {CARD}; border: none; border-radius: 0; }}   /* 11-22 진단 화면 패널 (카드 테두리 없음) */
     #appbar {{ background: {CARD}; border: none; border-bottom: 3px solid {ACCENT}; }}   /* 11-21: 남색 줄을 위 → 아래로 */
     #navrail {{ background: {CARD}; border: none; border-right: 1px solid {BORDER}; }}   /* 11-22 왼쪽 바 */

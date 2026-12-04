@@ -305,31 +305,6 @@ def card_refs(baseline, cfg):
             "bg_mbps": cfg["metrics"]["bg_mbps"]["bad"]["value"]}
 
 
-# ---------------------------------------------------------------- 조치 전후 비교
-def snapshot(result):
-    """조치 전후 비교에 쓸 결과 요약."""
-    if result is None or result.verdict == WARMUP:
-        return None
-    ev = result.raw.evidence if result.raw.label == result.verdict else []
-    return {"verdict": result.verdict, "evidence": list(ev), "stats": dict(result.stats)}
-
-
-def before_after(before, after):
-    """'조치 전: Wi-Fi 혼잡·간섭 → 조치 후: 정상 (공유기 RTT 48ms → 13ms)'."""
-    if not before or not after:
-        return None
-    line = f"조치 전: {T.verdict_name(before['verdict'])} → 조치 후: {T.verdict_name(after['verdict'])}"
-    keys = [m for m in before.get("evidence", []) if m != "bg_mbps" and m in T.METRIC_VIEW] or \
-           [m for m in before.get("evidence", []) if m in T.METRIC_VIEW]
-    if keys:
-        m = keys[0]
-        v1, v2 = before["stats"].get(m), after["stats"].get(m)
-        if v1 is not None and v2 is not None:
-            u = T.METRIC_VIEW[m]["unit"]
-            line += f" ({T.METRIC_VIEW[m]['title']} {T.num(v1)}{u} → {T.num(v2)}{u})"
-    return line
-
-
 # ---------------------------------------------------------------- 시작 화면
 def baseline_rows(overview, current_name=None):
     """시작 화면 표의 줄. 즐겨찾기(그 안은 최근 순) → '현재 위치' 기준 → 나머지(최근 순)."""
@@ -515,6 +490,10 @@ class LiveSeries:
     def feed(self, items):
         for x in items:
             if isinstance(x, PingResult):
+                # 그래프는 공유기·외부(8.8.8.8) ping 만. 11-27: config-v5 의 통신사 DNS('isp')·다른 통신사 DNS('peer:…') ping 이
+                # '공유기가 아니면 외부'로 들어가 외부 RTT 선·손실 점에 섞였음 (그 지표는 아직 화면에 안 보여 줌)
+                if x.target not in ("gw", "ext"):
+                    continue
                 self.s["gw_rtt_p90" if x.target == "gw" else "ext_rtt_p90"].add(x.ts, x.rtt_ms)
                 if x.target in self.pings:
                     self.pings[x.target].append(x.rtt_ms is not None)

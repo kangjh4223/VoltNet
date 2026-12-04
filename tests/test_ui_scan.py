@@ -233,7 +233,7 @@ def test_request_measure_passes_verdict_after_stop():
 
 
 def test_dual_toggle_runs_and_reports():
-    """예비 자동 전환 (설정 스위치): 켜면 백그라운드에서 돌고, 전환·복귀를 알림 + 판정 기록, 도는 동안 탐색 측정은 막음, 끄면 멈춤."""
+    """예비 자동 전환 (설정 스위치): 켜면 백그라운드에서 돌고, 전환·복귀를 알림 (11-27 판정 기록 칸 대신 dual_notices), 도는 동안 탐색 측정은 막음, 끄면 멈춤."""
     svc = SimWifiService(delay=0.05, external="Wi-Fi 2")
     svc.dual_script = [("search", {}), ("switch", {"backup_ssid": "SIM_Hotspot"}), ("return", {})]
     app, eng, win = _scan_window(svc)
@@ -242,7 +242,7 @@ def test_dual_toggle_runs_and_reports():
     assert _pump(app, 3, lambda: s.dual.isEnabled())
     s.dual.click()
     assert win.prefs.get("switch/dual") and _pump(app, 3, eng.dual_running)
-    titles = lambda: [e[1] for e in win.diag.timeline.entries]
+    titles = lambda: [t for t, _ in win.dual_notices]
     assert _pump(app, 5, lambda: "예비 Wi-Fi 로 전환" in titles() and "원래 Wi-Fi 로 복귀" in titles())
     assert "지켜보는 중" in s.dual_row.desc.text()
     assert not eng.request_wifi_measure()                            # 외장을 쓰는 중이라 측정 막음
@@ -746,7 +746,7 @@ def test_vpn_watch_toggle_runs_and_reports():
     s.vpn.click()
     assert _pump(app, 3, eng.vpn_running) and s.vpn.isChecked()
     assert _pump(app, 3, lambda: not s.dual.isEnabled() and win.scan.locked)    # 같은 외장을 쓰는 기능은 막음
-    titles = lambda: [e[1] for e in win.diag.timeline.entries]
+    titles = lambda: [e[0] for e in win.dual_notices]
     assert _pump(app, 5, lambda: "VPN: 예비 Wi-Fi 로 넘김" in titles() and "VPN: 원래 Wi-Fi 로 복귀" in titles())
     assert "sim-exit" in s.vpn_row.desc.text()
     assert not eng.request_wifi_measure() and not eng.start_dual()
@@ -919,7 +919,7 @@ def test_vpn_watch_only_and_alert_notices():
     assert notes[1][0] == "VPN: 회선이 나쁘지만 넘기지 않았습니다" and "지금 Wi-Fi 의 회선 문제로 보입니다" in notes[1][1]
     assert notes[2][1] == "예비 Wi-Fi 가 응답하지 않아 원래 Wi-Fi 로 되돌렸습니다."
     assert "예비 없음 (넘기지 않음)" in s.vpn_row.desc.text()
-    assert "VPN: 회선이 나쁘지만 넘기지 않았습니다" in [e[1] for e in win.diag.timeline.entries]
+    assert "VPN: 회선이 나쁘지만 넘기지 않았습니다" in [e[0] for e in win.dual_notices]
     eng.stop_vpn(wait=2)
     win._closing = True
     win.close()
