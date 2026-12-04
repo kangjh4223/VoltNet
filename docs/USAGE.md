@@ -2,12 +2,14 @@
 
 노트북 한 대로 장소별 **평소 네트워크 상태(기준점)** 를 10분 측정해 두고, 인터넷이 느리다고 느낄 때 **진단**을 켜면
 최근 1분을 평소와 비교해 **어느 구간이 문제인지** 알려 주는 Windows 데스크톱 프로그램이에요.
-네트워크를 잘 모르는 사람도 쓸 수 있게, 판정은 정해진 규칙으로 하고 결과는 쉬운 말로 안내해요.
+네트워크를 잘 모르는 사람도 쓸 수 있게, 판정은 과거 사례와 비교하는 **kNN** 으로 하고 결과는 쉬운 말로 안내해요.
 
 ![진단 화면](screenshots/08_diagnosis_congestion.png)
 
 ## 무엇을 알려 주나요
-판정은 5초마다 하고, 같은 판정이 3번 이어져야 확정해요. 위에서부터 처음 맞는 것 하나를 골라요.
+판정은 5초마다 하고, 같은 판정이 3번 이어져야 확정해요. 최근 1분의 지표 16개를 기준점과 비교한 값으로 바꾼 뒤,
+저장된 과거 사례 1,500개 중 가장 비슷한 사례 7개의 투표로 아래에서 하나를 골라요 (비슷할수록 표가 커요).
+'공유기 연결 끊김'만 kNN 전에 먼저 확인해요 (Wi-Fi 연결이 끊겼거나 공유기 ping 이 80% 이상 실패할 때).
 
 | 판정 | 뜻 |
 |---|---|
@@ -18,7 +20,6 @@
 | 인터넷 회선 문제 | 공유기까지는 괜찮은데 그 바깥(회선)이 느리거나 끊겨요. 같은 Wi-Fi 의 다른 기기가 회선을 채운 경우도 여기에 들어가요 |
 | DNS 문제 | 사이트 주소를 찾는 서버만 느리거나 실패해요 |
 | 정상 | 평소 범위 안이에요 (사용량이 많거나 신호만 약하면 따로 알려 줘요) |
-| 복합·불확실 | 위에 딱 맞지 않는 조합이에요. 나빠진 지표를 알려 줘요 |
 
 비교 대상이 '일반적인 값'이 아니라 **그 장소·그 시간대의 평소 값**이라서, 원래 느린 곳을 괜히 문제로 보거나
 원래 빠른 곳에서 나빠진 것을 놓치는 일을 줄여요. 다운로드·업로드 속도 측정은 하지 않아요 (회선을 꽉 채우기 때문).
@@ -42,7 +43,8 @@ python -m netdiag ui
 1. **기준점 측정 (처음 한 번, 10분)**: 평소 쓰는 자리에서 이름(예: `집`, `도서관`, `카페 2층`)을 정하고 측정해요.
    측정하는 동안에는 큰 다운로드나 영상 시청을 잠시 멈춰 주세요. 측정 날짜와 시간대는 자동으로 기록돼요.
 2. **진단**: 인터넷이 느리다고 느낄 때 [진단 시작]. 지금 연결된 Wi-Fi 에 맞는 기준점을 자동으로 고르고(바꿀 수도 있어요),
-   1분 뒤부터 판정과 안내가 나와요. 판정이 문제일 때는 조치 후 [조치 후 다시 확인] 으로 전후를 비교할 수 있어요.
+   1분 뒤부터 판정과 안내가 나와요. 기준점 없이도 진단할 수 있지만 정확도가 낮아요.
+   안내대로 조치한 뒤에는 진단을 켜 둔 채로 기다리면 돼요. 나아지면 약 1분 뒤 판정이 저절로 '정상'으로 바뀌어요.
 3. **기준점 관리**: 시작 화면의 저장된 기준점 표에서 ★ 즐겨찾기, × 목록에서 지우기(기록은 남아요).
    같은 이름으로 다시 측정하면 새 측정으로 바뀌어요.
 
@@ -60,22 +62,22 @@ python -m netdiag backup --to E:/netdiag_backup    # 기록(DB) 사본 만들기
 기록은 `data/netdiag.db`(SQLite)에 저장돼요. 다른 파일을 쓰려면 `--db 경로` 를 명령 앞에 붙여요.
 
 ## 실험과 보고서
-판정 규칙과 기준값은 실험 전에 버전으로 묶어(동결, git 태그 `config-v1` ~ `config-v4`) 두고, 결과를 본 뒤에는 고치지 않아요.
-지금 버전은 **config-v4** 예요.
+지금 판정 버전은 **config-v6 (kNN)** 이에요. 판정에 쓰는 사례는 `config/knn_model.json` 에 있고,
+화면에서 지표를 '나쁨'으로 표시하는 기준값은 `config/thresholds.json` 에 있어요.
 
 ```powershell
-python -m netdiag experiment --plan plans/own_download.json --phase 4 --baseline "집"   # 계획대로 단계 안내 + 정답 기록
+python -m netdiag experiment --plan plans/own_download.json --baseline "집"   # 계획대로 단계 안내 + 정답 기록
 python -m netdiag evaluate --session 3 --settle      # 실시간 판정 정확도
 python -m netdiag replay --session 3 --compare       # 저장된 측정값으로 다시 판정 (개인 기준 vs 고정 기준)
 python -m netdiag report                             # reports/ 에 차수별 정확도 표 (md + csv)
 ```
 실험 계획은 `plans/*.json` (`home_basic`, `home_congestion`, `hotspot`, `own_download`)에 있어요.
-결과 표는 `reports/report.md` 에 있어요.
+지금까지 한 실험의 보고서와 원자료는 [experiments.md](experiments.md) 에 모아 두었어요.
 
 ## Windows 없이 확인하기 (시뮬레이션)
 ```powershell
 python -m netdiag demo              # 가상 데이터로 전체 흐름 + 개인 기준 vs 고정 기준 비교 (몇 초)
-python -m netdiag ui --sim          # 가짜 측정값으로 화면 (진단 화면 위쪽에서 상황 바꾸기)
+python -m netdiag ui --sim          # 가짜 측정값으로 화면 (진단 화면 '구간 상태' 아래 '시뮬레이션'에서 상황 바꾸기)
 python -m pytest -m "not slow"      # 빠른 테스트 (python -m pytest 는 약 1분짜리 통합 테스트 포함)
 ```
 `ui --sim` 도 기록은 실제 `data/netdiag.db` 에 남아요. 연습할 때는 `python -m netdiag --db scratch/practice.db ui --sim` 처럼
@@ -86,14 +88,16 @@ python -m pytest -m "not slow"      # 빠른 테스트 (python -m pytest 는 약
 netdiag/
   probes/     측정 (Windows API: ICMP ping, WLAN, IP Helper / 시뮬레이션)
   pipeline/   1분 윈도우를 5초마다 밀며 묶기 (실시간·기준점·재생이 모두 같은 코드)
-  analysis/   지표 계산과 판정 규칙 (순수 함수)
+  analysis/   지표 계산과 판정 (kNN, 순수 함수)
   baseline/   기준점 통계
   explain/    판정별 안내 문구
   storage/    SQLite 저장
   engine.py   측정·판정·저장을 묶는 창구 (화면과 콘솔이 이것만 써요)
   ui/         데스크톱 화면 (PySide6 + pyqtgraph)
-  tools/      재생, 실험, 보고서, 민감도 분석, 백업
-config/thresholds.json   판정 기준값
+  tools/      재생, 실험, 보고서, 민감도 분석, 백업, kNN 모델 만들기
+  experimental/  Wi-Fi 탐색·갈아타기, 예비 연결, VPN 감시 (설명은 docs/experimental.md)
+config/knn_model.json    kNN 판정에 쓰는 과거 사례
+config/thresholds.json   지표 기준값과 판정 설정
 plans/                   실험 계획
 reports/                 보고서용 표
 docs/screenshots/        화면 캡처
