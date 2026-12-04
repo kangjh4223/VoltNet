@@ -70,10 +70,10 @@ def test_recovery_interrupted_resets():
 
 
 def test_choose_backup_prefers_other_line_then_other_router():
-    pr = ("09:a5:0b:be:8", "2.4")
+    pr = ("00:5e:53:be:8", "2.4")
     res = [{"ssid": "home", "was_connected": True, "postscore": 90, "radio": pr},
-           {"ssid": "home_5G", "postscore": 95, "radio": ("09:a5:0b:be:8", "5"), "line": {"same_as_current": True}},
-           {"ssid": "hotspot_shared", "postscore": 92, "radio": ("1a:fb:03:13:ef:6", "5"), "line": {"same_as_current": True}},
+           {"ssid": "home_5G", "postscore": 95, "radio": ("00:5e:53:be:8", "5"), "line": {"same_as_current": True}},
+           {"ssid": "hotspot_shared", "postscore": 92, "radio": ("1a:00:5e:00:53:6", "5"), "line": {"same_as_current": True}},
            {"ssid": "hotspot_lte", "postscore": 60, "radio": ("2b:fb:03:13:ef:6", "5"), "line": {"same_as_current": False}},
            {"ssid": "same_radio", "postscore": 99, "radio": pr}]
     assert dual.choose_backup(res, pr)["ssid"] == "hotspot_lte"                      # 점수보다 다른 회선 먼저
@@ -87,10 +87,10 @@ def test_choose_backup_prefers_other_line_then_other_router():
 def test_choose_backup_by_score_for_congestion_and_weak_signal():
     """혼잡·신호 약함은 같은 공유기의 다른 대역으로도 풀려서 점수 순 (11-29 집: 핫스팟 72점 대신 5G 87점)."""
     from netdiag.analysis.rules import CONGESTION, ISP, UNCERTAIN, WEAK_SIGNAL
-    pr = ("09:a5:0b:be:8", "2.4")
+    pr = ("00:5e:53:be:8", "2.4")
     res = [{"ssid": "home_2.4G", "was_connected": True, "postscore": 57, "radio": pr},
-           {"ssid": "home_5G", "postscore": 85, "radio": ("09:a5:0b:be:8", "5"), "line": {"same_as_current": True}},
-           {"ssid": "hotspot", "postscore": 72, "radio": ("1a:fb:03:13:ef:6", "5"), "line": {"same_as_current": False}},
+           {"ssid": "home_5G", "postscore": 85, "radio": ("00:5e:53:be:8", "5"), "line": {"same_as_current": True}},
+           {"ssid": "hotspot", "postscore": 72, "radio": ("1a:00:5e:00:53:6", "5"), "line": {"same_as_current": False}},
            {"ssid": "same_radio", "postscore": 99, "radio": pr}]
     assert dual.choose_backup(res, pr, CONGESTION)["ssid"] == "home_5G"
     assert dual.choose_backup(res, pr, WEAK_SIGNAL)["ssid"] == "home_5G"
@@ -102,9 +102,9 @@ def test_choose_backup_by_score_for_congestion_and_weak_signal():
 
 def test_standby_prefers_same_router_other_band():
     """미리 붙여 둘 예비(원인 모름)는 같은 공유기의 다른 대역 먼저, 없으면 점수 순 (11-30 사용자 결정)."""
-    pr = ("09:a5:0b:be:8", "2.4")
-    home5 = {"ssid": "home_5G", "postscore": 80, "radio": ("09:a5:0b:be:8", "5"), "line": {"same_as_current": True}}
-    hot = {"ssid": "hotspot", "postscore": 90, "radio": ("1a:fb:03:13:ef:6", "5"), "line": {"same_as_current": False}}
+    pr = ("00:5e:53:be:8", "2.4")
+    home5 = {"ssid": "home_5G", "postscore": 80, "radio": ("00:5e:53:be:8", "5"), "line": {"same_as_current": True}}
+    hot = {"ssid": "hotspot", "postscore": 90, "radio": ("1a:00:5e:00:53:6", "5"), "line": {"same_as_current": False}}
     cafe = {"ssid": "neighbor", "postscore": 70, "radio": ("3c:aa:00:00:00:1", "2.4"), "line": {"same_as_current": None}}
     cur = {"ssid": "home_2.4G", "was_connected": True, "postscore": 60, "radio": pr}
     assert dual.choose_backup([cur, home5, hot, cafe], pr, standby=True)["ssid"] == "home_5G"   # 점수가 낮아도 다른 대역 먼저

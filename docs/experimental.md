@@ -1,7 +1,7 @@
 # 실험 기능: 주변 Wi-Fi 탐색·측정·갈아타기·예비 자동 전환
 
-메인 기능(기준 비교 진단)과 따로 만든 실험 기능의 설계·실기 기록. 2026-11-23 main 에 합치면서 `CLAUDE.md` 에서 옮김
-(`CLAUDE.md` 에는 요약만). 판정과 무관하며 동결 대상(`analysis/`, `probes/`, `config/thresholds.json`, `baseline/`)은 읽기만 한다.
+메인 기능(기준 비교 진단)과 따로 만든 실험 기능의 설계·실기 기록. 2026-11-23 main 에 합치면서 `CLAUDE.md`(지금 [`dev-notes.md`](dev-notes.md))에서 옮김
+(`dev-notes.md` 에는 요약만). 판정과 무관하며 동결 대상(`analysis/`, `probes/`, `config/thresholds.json`, `baseline/`)은 읽기만 한다.
 
 - 코드: `netdiag/experimental/` (설정 `config/wifi_switch.json`), 화면 `netdiag/ui/screens/scan.py`·`settings.py`,
   `netdiag/ui/scanview.py`, `netdiag/ui/prefs.py`, Engine 의 `wifi=` 창구 (`request_wifi_*`, `start_dual`/`stop_dual`)
@@ -275,7 +275,7 @@ python -m netdiag wifi-vpn-report                  # (실험) 원본 모아 repo
     출시 목표는 내장만. 내장만 썼을 때의 끊김은 내장 IP 에 묶은(source bind) 연결 확인으로 따로 잰다
   - 하고 싶음
     - [x] **끊김 없이 갈아타기** (2026-11-19 만듦, `cli._seamless_switch`, `tests/test_experimental_seamless.py`).
-      **집 실기 성공** (2.4G → SK_WiFiGIGABE84, 0.2초 간격 새 연결 1188번 중 실패 0). 실기에서 버그 2개 수정
+      **집 실기 성공** (2.4G → SK_WiFiGIGA0000, 0.2초 간격 새 연결 1188번 중 실패 0). 실기에서 버그 2개 수정
       (관리자 도우미가 만든 결과 파일을 일반 권한으로 못 읽음 → 파일 이름으로 받음, 시간 제한이 UAC 대기까지 셈).
       **같은 공유기 안 갈아타기의 내장만 끊김: 0.8초** (로그의 '완료 6.4초'는 netsh·PowerShell 확인 대기 포함).
       외장이 어디든 연결돼 있으면 Windows 가 알아서 넘겨서 우선순위를 안 바꿔도 끊김 0 → 우선순위 넘기기의 효과는
@@ -344,7 +344,7 @@ python -m netdiag wifi-vpn-report                  # (실험) 원본 모아 repo
       - **조용할 때 bench, 핫스팟 포함** (11/22 오후, `bench-20261122-171655`, 429 풀린 뒤): 집 88.9~90.7·5G 90.3~90.4·
         2.4G 83.9~85.8·핫스팟 70.6~73.0. 같은 네트워크 흔들림 0.1~2.4점, 3+2초 오차 평균 0.8 최대 4.0, 1등 3/3
       - **min_gain 근거 (지금 점수 방식으로 bench 7개 전부 다시 계산)**:
-        - 사실상 같은 곳(집 SK_WiFiGIGABE84 vs _5G = 같은 공유기·같은 5G)의 3+2초 점수 차이 15쌍: 조용할 때 0.2~5.1,
+        - 사실상 같은 곳(집 SK_WiFiGIGA0000 vs _5G = 같은 공유기·같은 5G)의 3+2초 점수 차이 15쌍: 조용할 때 0.2~5.1,
           회선이 막혔을 때 0.2~15.7 (11.6·15.7 두 번이 10 넘음) → 측정만으로 생기는 가짜 차이
         - 진짜로 나은 후보(막힌 집 → 다른 회선 핫스팟)의 차이: bench 16.6·20.4·25.8, 11/21 실제 갈아타기 지금 연결 대비 16.0·24.6
         - 겹치는 구간 12~16. **10점**이면 가짜 차이 15번 중 13번을 막고 진짜 갈아타기는 다 통과, 12점이면 14번 막고 다 통과.
@@ -406,7 +406,7 @@ python -m netdiag wifi-vpn-report                  # (실험) 원본 모아 repo
         네트워크'가 보이면 그때 '여러 번 같으면 검사 생략'을 근거 있게 다시 생각
       - 갈아탈 1등은 저장값과 상관없이 연결해서 다시 재고 회선도 다시 확인 (저장값이 틀려도 잘못 갈아타지 않게)
       - 테스트는 `tests/conftest.py` 가 기억·못 되돌린 설정 파일을 임시 폴더로 돌림 (사용자 파일 안 건드림)
-      - 실기 (11/21 밤): 측정하면 기억에 'SK_WiFiGIGABE84_2.4G · SK브로드밴드 · 해시 · 95.3점'이 남음 (IP 없음).
+      - 실기 (11/21 밤): 측정하면 기억에 'SK_WiFiGIGA0000_2.4G · SK브로드밴드 · 해시 · 95.3점'이 남음 (IP 없음).
         순서 바꾸기 실기 (11/21 밤, `wifi-switch --probe-iface "Wi-Fi 2" --cause 회선 --dry-run` 두 번, 휴대폰 데이터 핫스팟):
         같은 공유기(집 Wi-Fi·5G)는 '(빼요) 같은 공유기', 1번째에 핫스팟이 'LG유플러스 · 다른 회선'으로 기억되고 2번째에
         '(참고) 뜨거운자리: 지난번엔 지금과 다른 회선이었어요 (LG유플러스, 1분 전)' → 앞에 잼. 판단은 두 번 다 '그대로'
@@ -447,7 +447,7 @@ python -m netdiag wifi-vpn-report                  # (실험) 원본 모아 repo
       - 테스트: `tests/conftest.py` 가 모든 테스트에서 '설치 안 됨'으로 시작 (이 PC 에 실제로 설치돼 있어도 테스트가 작업을 실행해
         메트릭을 바꾸지 않게). 생성되는 PowerShell 5개(작업·설치·제거·UAC 도우미·복구)는 PowerShell 파서로 구문 확인(실행 X)
       - **실기 (11/22 저녁, 집, 사용자가 UAC 승인)**: 설치 → `--status` 등록됨 → `C:\ProgramData\netdiag` 소유자 Administrators,
-        Users (RX) 만, 일반 권한으로 파일 만들기·도우미 고치기 거부 확인 → 작업 `\netdiag\metric-helper` (sonl, Interactive, Highest,
+        Users (RX) 만, 일반 권한으로 파일 만들기·도우미 고치기 거부 확인 → 작업 `\netdiag\metric-helper` (로그인한 사용자, Interactive, Highest,
         `-WindowStyle Hidden`) → `wifi-dual --dry-run --minutes 2` 가 **UAC 없이** "등록된 관리자 작업이라 UAC 없음", 끝난 뒤 메트릭 원래대로.
         설치는 그대로 둠 (지우기 `wifi-setup --remove`). 실기에서 찾아 고친 버그 3개:
         ① 설치 실패 이유가 안 보임: 작업 폴더를 `tempfile.mkdtemp` 로 만들었는데 Python 3.13+ Windows 의 mkdtemp 는 '소유자만' 권한이라
@@ -639,7 +639,7 @@ python -m netdiag wifi-vpn-report                  # (실험) 원본 모아 repo
           표시(끝의 `_5G`·`5GHz`·`_2.4G`… 또는 가운데 `_2G_`/`_5G_`, KT 'KT_GiGA_5G_Wave2')를 뺀 이름이 같으면 같은 공유기로 봄
           (`creds.band_base`/`siblings`, BSSID 가 비슷한 쪽 먼저). 빠른 측정 전에 저장된 쪽 프로필을 `WlanGetProfile` 로 읽어
           **암호화된 키를 그대로** 새 이름 프로필로 (`retarget_profile_xml`, Enterprise 는 안 함) → 측정에서 확인·삭제는 위와 같음,
-          이번에 재지 않은 것도 지움. 켜 두면 목록에 "'012345' 비밀번호로 시도". 실기: 암호화된 키로 만든 새 프로필을 Windows 가
+          이번에 재지 않은 것도 지움. 켜 두면 목록에 "'MyHome' 비밀번호로 시도". 실기: 암호화된 키로 만든 새 프로필을 Windows 가
           받아들이는 것까지 확인 (11-23). **실제로 다른 대역에 붙는지는 아직** (같은 공유기 5G·2.4G 가 있는 곳에서)
         - **저장된 Wi-Fi 와 같은 비밀번호** (11-23, 사용자: 대역 표시만 다른 것 말고도 비밀번호가 같은 곳이 있음): 메뉴의 저장된 Wi-Fi
           목록(비밀번호 하나로 붙는 프로필만, 스캔 결과 `saved_psk`. 읽는 데 약 1.7초, 실기 15개 중 9개)에서 고름. `WifiService.copy_password`:
@@ -747,14 +747,14 @@ python -m netdiag wifi-vpn-report                  # (실험) 원본 모아 repo
     (같은 날 보완, 사용자) 원이 흔들려 보였음: ↻ 의 원 중심은 아이콘 세로 54% 인데 그림 한가운데(50%)를 축으로 비트맵을 돌렸음 →
     선을 원 중심 기준으로 돌려 다시 그림 (`common._refresh_glyph`, `REFRESH_CENTER`). 멈출 때는 바로 서지 않고 원래 모양(0°)까지
     마저 돌며 감속해 정확히 그 자리에서 멈춤 (`scan.spin_next`: 남은 각도의 18%씩, 최소 1.5도)
-  - [x] **최근 스캔 합치기** (2026-11-25, 카페 실기): 탐색 목록에 `CAFE FRIHET_5G`(5GHz DFS 채널 128, -31dBm)가 안 보였음 →
+  - [x] **최근 스캔 합치기** (2026-11-25, 카페 실기): 탐색 목록에 `CAFE_5G`(5GHz DFS 채널 128, -31dBm)가 안 보였음 →
     연속 스캔 4번 중 1번만 잡힘 (DFS 채널은 공유기 비콘을 들을 때까지 기다려야 하고, 연결된 채로 다른 채널을 잠깐씩만 둘러봄).
     Windows Wi-Fi 창은 여러 번 본 결과를 모아서 늘 보임 → `scan.merge_recent`: 이번 스캔에 없어도 최근 `scan_keep_sec`(90초) 안에 본
     공유기(BSS)·네트워크 목록 줄은 다시 넣음 (`stale_sec` 표시, 다시 넣은 네트워크는 '지금 연결' 아님). 캐시는 프로세스 안
     (`cli._SCAN_CACHE`, 어댑터마다) → 화면 탐색 새로고침·probe·switch 에 효과, 콘솔 `wifi-scan` 한 번 실행에는 효과 없음.
     처음 구현은 SSID 마다 줄 하나만 기억해서 Windows 목록의 '저장된 프로필 줄 + 프로필 없는 줄' 중 뒤엣것이 덮어써 저장된 5G 가
     '비밀번호 없음'으로 보였음 → SSID 마다 그 스캔의 줄을 모두 기억. 고친 뒤 카페 4번 스캔: 놓친 스캔(3·4번째)에도 5G 가 저장된 프로필로 후보.
-    같이 발견: 이 공유기는 두 대역 BSSID 의 가운데 바이트도 다름(`58:86:94:0c:35:ec` / `5a:86:94:4c:35:ec`) → `router_key` 가 다른
+    같이 발견: 이 공유기는 두 대역 BSSID 의 가운데 바이트도 다름(`58:00:5e:0c:53:ec` / `5a:00:5e:4c:53:ec`) → `router_key` 가 다른
     공유기로 봄. 비밀번호 복사(`creds.siblings`)는 이름으로도 짝을 찾아 괜찮지만 갈아타기의 '같은 공유기 빼기'는 이런 공유기에서 틀릴 수 있음 (안 고침)
   - [x] **사전 점수의 BSS Load 공정하게** (2026-11-24): BSS Load(접속 기기 수·채널 사용률, IE 11)는 공유기가 알려 줄 때만 옴
     (기업·학교 AP 는 보내고 가정용·핫스팟은 안 보내는 경우가 많음). 예전엔 없으면 0%·0대로 계산해서 알려 준 공유기만 최대 45점

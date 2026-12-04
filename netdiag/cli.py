@@ -363,7 +363,7 @@ def cmd_experiment(args):
             print(f"{args.phase}차 실험 ({tag}, 커밋 {commit}): {msg}")
         else:
             print("=" * 70 + f"\n  ⚠ {msg}\n  {args.phase}차 실험은 동결된 버전({tag})으로만 해야 합니다 "
-                  "(CLAUDE.md 동결 규칙).\n" + "=" * 70)
+                  "(docs/dev-notes.md 동결 규칙).\n" + "=" * 70)
             try:
                 ans = input(f"그래도 {args.phase}차로 기록하며 진행하시겠습니까? (y/N) ")
             except EOFError:

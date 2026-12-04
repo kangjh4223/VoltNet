@@ -18,7 +18,7 @@ ADAPTER_RECHECK_SEC = 3.0     # 어댑터 알림 뒤 한 번 더 확인 (장치 
 NET_POLL_SEC = 30            # 알림이 될 때 주기 확인 (같은 Wi-Fi 의 신호 세기 표시)
 NET_POLL_FALLBACK_SEC = 5    # 알림을 못 쓸 때 (Windows 아님·WLAN 서비스 없음)
 NET_SETTLE_SEC = 12          # 알림 뒤 이만큼은 NET_SETTLE_STEP 마다 다시 읽음: 알림이 새 연결의 주소·경로가 잡히기 전에 와서
-NET_SETTLE_STEP = 2          #   첫 조회가 'Wi-Fi 없음'으로 나왔음 (11-22 실제 전환 012345_5G -> 012345)
+NET_SETTLE_STEP = 2          #   첫 조회가 'Wi-Fi 없음'으로 나왔음 (11-22 실제 전환 MyHome_5G -> MyHome)
 
 class AppController(QObject):
     event = Signal(object)              # Engine Event (type, data)

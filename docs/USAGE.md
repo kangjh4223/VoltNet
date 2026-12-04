@@ -106,4 +106,4 @@ docs/screenshots/        화면 캡처
 안내 문구는 정해진 문장만 써요. LLM 설명 기능은 코드에 남아 있지만 기본으로 꺼져 있어요
 (환경변수 `NETDIAG_USE_LLM=1` 과 API 키가 모두 있을 때만 켜져요).
 
-설계 결정, 실험 기록, 개발 규칙은 `CLAUDE.md` 에 있어요.
+설계 결정, 실험 기록, 개발 규칙은 [`dev-notes.md`](dev-notes.md) 에 있어요.

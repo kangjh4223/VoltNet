@@ -49,9 +49,9 @@ def test_memo_line_only_reorders_never_drops():
     from netdiag.experimental.scan import router_key
     d = netmemo.load("없는 파일")
     cur = "LIDHOME"
-    targets = [_row("home", "04:09:a5:0b:be:87", True), _row("hotspot", "1a:fb:03:13:ef:6a"),
+    targets = [_row("home", "04:00:5e:53:be:87", True), _row("hotspot", "1a:00:5e:00:53:6a"),
                _row("new", "33:22:33:44:55:66"), _row("cafe", "22:22:33:44:55:66")]
-    netmemo.remember_line(d, "hotspot", router_key("1a:fb:03:13:ef:6a"), cur, "SK브로드밴드", NOW - 3 * 86400)
+    netmemo.remember_line(d, "hotspot", router_key("1a:00:5e:00:53:6a"), cur, "SK브로드밴드", NOW - 3 * 86400)
     netmemo.remember_line(d, "cafe", router_key("22:22:33:44:55:66"), "LIDOTHER", "KT", NOW - 3600)
     order, hints = xcli.memo_line_order(targets, d, "Wi-Fi", cur_lid=cur, now=NOW)
     assert [r["ssid"] for r in order] == ["home", "cafe", "new", "hotspot"]    # 모두 남고 순서만
@@ -79,7 +79,7 @@ def test_run_probes_skips_known_unconnectable_and_remembers(monkeypatch):
     netmemo.remember_unconnectable(d, "Smart-CAU", router_key("44:22:33:44:55:66"), "MediaTek USB", "WPA3-Enterprise 미지원")
     netmemo.save(d)
     state = {"Wi-Fi 2": {"interface": "Wi-Fi 2", "connected": True, "ssid": None, "description": "MediaTek USB",
-                         "bssid": "1a:fb:03:13:ef:6a", "band": "5GHz"}}
+                         "bssid": "1a:00:5e:00:53:6a", "band": "5GHz"}}
     tried = []
 
     def connect(a, prof, ssid, t, trace=None):
@@ -101,15 +101,15 @@ def test_run_probes_skips_known_unconnectable_and_remembers(monkeypatch):
     monkeypatch.setattr(xcli, "_line_of", lambda ip, ref, cache, salt=None: {"isp": "LG유플러스", "same_as_current": False,
                                                                              "line_id": "LIDHOT"})
     targets = [{"ssid": s, "profile": s, "open": False, "prescore": 50, "connected": False, "best": {"bssid": b}}
-               for s, b in (("Smart-CAU", "44:22:33:44:55:66"), ("hotspot", "1a:fb:03:13:ef:6a"))]
+               for s, b in (("Smart-CAU", "44:22:33:44:55:66"), ("hotspot", "1a:00:5e:00:53:6a"))]
     from netdiag.experimental.scan import load_switch_config
     res = xcli._run_probes("Wi-Fi", targets, load_switch_config(), _Args(), time.perf_counter(), [])
     assert tried == ["hotspot"]                                              # 못 붙는다고 기억한 곳은 시도 안 함
     assert res[0]["from_memo"] and res[0]["connect_ok"] is False
     saved = netmemo.load()
-    k = netmemo.known_line(saved, "hotspot", router_key("1a:fb:03:13:ef:6a"))
+    k = netmemo.known_line(saved, "hotspot", router_key("1a:00:5e:00:53:6a"))
     assert k[0] == "LIDHOT" and k[1] == "LG유플러스"                         # 측정한 회선은 기억
-    assert saved["networks"][netmemo.key("hotspot", router_key("1a:fb:03:13:ef:6a"))]["last_score"] is not None
+    assert saved["networks"][netmemo.key("hotspot", router_key("1a:00:5e:00:53:6a"))]["last_score"] is not None
     assert json.dumps(saved).count("172.20") == 0                            # IP 는 안 남김
 
 
@@ -118,14 +118,14 @@ def test_remember_scan_rows_keeps_only_switchable_networks():
     from netdiag.experimental.scan import router_key
     d = netmemo.load("없는 파일")
     rows = [{"ssid": "home", "profile": "home", "connected": True, "open": False, "auth": "rsna_psk",
-             "best": {"bssid": "04:09:a5:0b:be:87"},
-             "bssids": [{"bssid": "04:09:a5:0b:be:87", "band": "5"}, {"bssid": "42:09:a5:0b:be:86", "band": "2.4"}]},
+             "best": {"bssid": "04:00:5e:53:be:87"},
+             "bssids": [{"bssid": "04:00:5e:53:be:87", "band": "5"}, {"bssid": "42:00:5e:53:be:86", "band": "2.4"}]},
             {"ssid": "free", "profile": None, "connected": False, "open": True, "auth": "open",
              "best": {"bssid": "22:22:33:44:55:66"}, "bssids": [{"bssid": "22:22:33:44:55:66", "band": "2.4"}]},
             {"ssid": "neighbor", "profile": None, "connected": False, "open": False, "auth": "rsna_psk",
              "best": {"bssid": "33:22:33:44:55:66"}, "bssids": [{"bssid": "33:22:33:44:55:66", "band": "5"}]}]
     assert netmemo.remember_scan_rows(d, rows, NOW) == 2                     # 이웃 공유기(프로필 없음)는 안 남김
-    home = d["networks"][netmemo.key("home", router_key("04:09:a5:0b:be:87"))]
+    home = d["networks"][netmemo.key("home", router_key("04:00:5e:53:be:87"))]
     assert home["seen"] == {"at": NOW, "bands": ["2.4", "5"], "auth": "rsna_psk", "profile": True, "open": False}
     assert d["networks"][netmemo.key("free", router_key("22:22:33:44:55:66"))]["seen"]["open"] is True
 

@@ -270,5 +270,5 @@ VPN 은 **열린 연결이 살아남는가**(6절)와 **감시가 언제 넘기�
 ## 원본
 
 - 갈아타기·예비의 끊김·점수·시간: [external-adapter-20261201.md](external-adapter-20261201.md) 2·3·5절, [switch-policy-20261129.md](switch-policy-20261129.md)
-- 열린 연결: [vpn-roam/summary.md](vpn-roam/summary.md) (클라우드 서버 5회가 든 표는 시험용 브랜치 `q09009-exp-vpn-oracle-test` 의 같은 파일), 외장 보고서 6절
-- VPN 감시: 외장 보고서 7~10절, 시험용 브랜치 `q09009-exp-vpn-oracle-test` 의 `reports/vpn-watch-exp/`·`reports/vpn-watch-live/`
+- 열린 연결: [vpn-roam/summary.md](vpn-roam/summary.md) (클라우드 서버 5회가 든 표는 비공개로 보관한 시험용 브랜치 `q09009-exp-vpn-oracle-test`(공개 저장소에는 없음) 의 같은 파일), 외장 보고서 6절
+- VPN 감시: 외장 보고서 7~10절, 비공개로 보관한 시험용 브랜치 `q09009-exp-vpn-oracle-test`(공개 저장소에는 없음) 의 `reports/vpn-watch-exp/`·`reports/vpn-watch-live/`

@@ -11,7 +11,7 @@
 VPN 출구 서버도 바꿔 적는다: **집 서버**(집 리눅스, 집 회선으로 나감), **클라우드 서버**(오라클 무료 VM, 일본 오사카, 다른 회선).
 
 - 어댑터: 내장 = Realtek 8852CE (PCIe), 외장 = MediaTek USB
-- 코드: `q09009-test` @ 46036d2 의 `probe_live`·`bench` (측정·채점), 예비 연결 규칙은 main @ 2e3dfef 의 `experimental/dual.py`
+- 코드: `q09009-test` @ 46036d2 (비공개로 보관한 브랜치, 공개 저장소에는 없음) 의 `probe_live`·`bench` (측정·채점), 예비 연결 규칙은 main @ 2e3dfef 의 `experimental/dual.py`
 
 ## 1. 같은 Wi-Fi 에서 내장 vs 외장 점수
 같은 Wi-Fi 에 두 어댑터를 붙이고 bench 와 같은 긴 측정(평소 30초 + 다운로드 10초, 출발 주소를 어댑터에 묶음)을 **번갈아**
@@ -330,7 +330,7 @@ Windows 의 WLAN 이벤트 로그(`Microsoft-Windows-WLAN-AutoConfig/Operational
 
 - 코드: `experimental/vpn.py`·`vpn_cli.py`·`vpn_report.py` (실험 기능, 브랜치 `q09009-exp-vpn-roaming` → 12-03 main 에 합침, 판정·측정 코드는 그대로).
   원본 `reports/experimental/vpn-roam-*.json`(네트워크 이름 있음, 깃 X), 표 `wifi-vpn-report` → `reports/vpn-roam/`
-  (클라우드 서버 5회가 든 표는 시험용 브랜치 `q09009-exp-vpn-oracle-test` 의 같은 폴더)
+  (클라우드 서버 5회가 든 표는 비공개로 보관한 시험용 브랜치 `q09009-exp-vpn-oracle-test`(공개 저장소에는 없음) 의 같은 폴더)
 - 비교한 것: VPN 없음 / **Tailscale exit node = 집 서버** (사용자 서버, BYOS) / **Tailscale exit node = 클라우드 서버** (12-02 밤 추가) /
   **Cloudflare WARP** (무료, 서버 없음 = 운영사가 서버를 대 주는 관리형의 예)
 
@@ -653,7 +653,7 @@ VPN 을 켜면 서버까지의 지연이 모든 연결에 더해진다. 그래�
 - 한 집, 한 노트북, 한 핫스팟, 이틀. 다른 장소(카페·학교)는 없다
 
 ### 원본
-- 시험용 브랜치 `q09009-exp-vpn-oracle-test` (main 에 합치지 않음: 출구 서버 지연 제한을 200ms 로 푼 브랜치)
+- 비공개로 보관한 시험용 브랜치 `q09009-exp-vpn-oracle-test`(공개 저장소에는 없음) (main 에 합치지 않음: 출구 서버 지연 제한을 200ms 로 푼 브랜치)
   - `reports/vpn-watch-exp/`: 7절의 실행 기록 5개, `summary.md`·`steps.csv`(`wifi-vpn-exp-report` 가 만듦), `notes.md`(실행별 사실, 손으로 씀)
   - `reports/vpn-watch-live/`: 8·9절의 시험 요약(`move-trials`·`move-diag`·`server-view`·`path-break`·`back-cut`·`nudge-fw`·`watch-e2e`·`watch-e2e2`·`watch-e2e3-summary.md`)과
     기록, 실험 전에 적은 `plan.md`, 다른 AI 에게 물은 `questions-for-other-ai.md`. 공인 주소는 집 / 핫스팟 표시로만 저장했다.
@@ -722,7 +722,7 @@ VPN 을 켜면 서버까지의 지연이 모든 연결에 더해진다. 그래�
 - 실기 중 Tailscale SSH 가 주기적 추가 로그인 확인을 요구해 집 서버 조작이 막힌 적이 있다 (그 시도는 손실이 안 걸려 평소 상태로만 씀). 발표 시연에서 집 서버를 조작한다면 미리 확인 필요
 
 ### 원본
-- 시험용 브랜치 `q09009-exp-vpn-oracle-test` 의 `reports/vpn-watch-live/`
+- 비공개로 보관한 시험용 브랜치 `q09009-exp-vpn-oracle-test`(공개 저장소에는 없음) 의 `reports/vpn-watch-live/`
   - a: `unplug-summary.md` (+ '다시' 절), `unplug-20261203-183207.json`, `vpn-watch-20261203-183732.json`·`vpn-watch-20261203-211402.json`
   - c: `server-down-summary.md`, `server-down-20261203-{184106,190101,190715}.json`, `vpn-watch-20261203-{184600,190448,191238}.json`
   - b: `both-bad-summary.md`, `both-bad-20261203-193257.json`·`both-bad-20261203-203150.json`(무효: `both-bad-void-20261203-201037.json`), `vpn-watch-20261203-{195340,204917}.json`

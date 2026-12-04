@@ -91,15 +91,15 @@ def _row(ssid, bss, connected=False):
 
 
 def test_router_key_same_box():
-    assert router_key("04:09:a5:0b:be:87") == router_key("42:09:A5:0B:BE:85")
-    assert router_key("04:09:a5:0b:be:87") != router_key("04:09:a5:0b:bf:87")
+    assert router_key("04:00:5e:53:be:87") == router_key("42:00:5E:53:BE:85")
+    assert router_key("04:00:5e:53:be:87") != router_key("04:00:5e:53:bf:87")
 
 
 def test_group_targets_one_per_router_band():
-    rows = [_row("r24", [("42:09:a5:0b:be:86", "2.4")], connected=True),
-            _row("r5", [("42:09:a5:0b:be:87", "5")]),
-            _row("dual", [("04:09:a5:0b:be:86", "2.4"), ("04:09:a5:0b:be:87", "5")]),
-            _row("r5b", [("04:09:a5:0b:be:88", "5")]),
+    rows = [_row("r24", [("42:00:5e:53:be:86", "2.4")], connected=True),
+            _row("r5", [("42:00:5e:53:be:87", "5")]),
+            _row("dual", [("04:00:5e:53:be:86", "2.4"), ("04:00:5e:53:be:87", "5")]),
+            _row("r5b", [("04:00:5e:53:be:88", "5")]),
             _row("other", [("aa:bb:cc:dd:ee:01", "5")])]
     targets, skipped = group_targets(rows)
     assert [r["ssid"] for r in targets] == ["r24", "r5", "other"]
@@ -107,15 +107,15 @@ def test_group_targets_one_per_router_band():
 
 
 def test_group_targets_dual_kept_when_band_uncovered():
-    rows = [_row("r24", [("42:09:a5:0b:be:86", "2.4")]),
-            _row("dual", [("04:09:a5:0b:be:86", "2.4"), ("04:09:a5:0b:be:87", "5")])]
+    rows = [_row("r24", [("42:00:5e:53:be:86", "2.4")]),
+            _row("dual", [("04:00:5e:53:be:86", "2.4"), ("04:00:5e:53:be:87", "5")])]
     assert [r["ssid"] for r in group_targets(rows)[0]] == ["r24", "dual"]
 
 
 def test_group_targets_connected_dual_uses_current_band():
-    rows = [_row("dual", [("04:09:a5:0b:be:86", "2.4"), ("04:09:a5:0b:be:87", "5")], connected=True),
-            _row("r5", [("42:09:a5:0b:be:87", "5")]),
-            _row("r24", [("42:09:a5:0b:be:86", "2.4")])]
+    rows = [_row("dual", [("04:00:5e:53:be:86", "2.4"), ("04:00:5e:53:be:87", "5")], connected=True),
+            _row("r5", [("42:00:5e:53:be:87", "5")]),
+            _row("r24", [("42:00:5e:53:be:86", "2.4")])]
     targets, skipped = group_targets(rows, current_band="5")
     assert [r["ssid"] for r in targets] == ["dual", "r24"]
     assert [(r["ssid"], reps) for r, reps in skipped] == [("r5", ["dual"])]
@@ -148,10 +148,10 @@ def test_bss_load_used_when_all_candidates_have_it():
 
 # ---------- 최근 스캔 합치기 (2026-11-25, 카페 5G 가 스캔 4번 중 1번만 잡힘) ----------
 def _cafe_scan(with_5g):
-    bl = [bss("CAFE", "58:86:94:0c:35:ec", -34, band="2.4", ch=2)]
+    bl = [bss("CAFE", "58:00:5e:0c:53:ec", -34, band="2.4", ch=2)]
     nets = [net("CAFE", connected=True)]
     if with_5g:
-        bl.append(bss("CAFE_5G", "5a:86:94:4c:35:ec", -31, ch=128))
+        bl.append(bss("CAFE_5G", "5a:00:5e:4c:53:ec", -31, ch=128))
         nets.append(net("CAFE_5G", profile=False))
     return bl, nets
 
@@ -183,7 +183,7 @@ def test_merge_recent_drops_old_and_never_keeps_stale_connected():
 def test_merge_recent_keeps_every_row_of_a_network():
     # Windows 목록은 같은 SSID 가 '저장된 프로필 줄' + '프로필 없는 줄' 두 줄. 둘 다 남아야 저장된 Wi-Fi 로 보임
     cache = {}
-    bl = [bss("CAFE", "58:86:94:0c:35:ec", -34, band="2.4", ch=2), bss("CAFE_5G", "5a:86:94:4c:35:ec", -31, ch=128)]
+    bl = [bss("CAFE", "58:00:5e:0c:53:ec", -34, band="2.4", ch=2), bss("CAFE_5G", "5a:00:5e:4c:53:ec", -31, ch=128)]
     nets = [net("CAFE", connected=True), net("CAFE_5G"), net("CAFE_5G", profile=False)]
     merge_recent(cache, bl, nets, now=100.0, keep_sec=90)
     bl, nets = merge_recent(cache, *_cafe_scan(False), now=110.0, keep_sec=90)
