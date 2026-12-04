@@ -154,6 +154,7 @@ Wi-Fi 를 갈아타면 IP 가 바뀌어서 이미 열린 연결(다운로드·�
 ## Stacks
 ### Program
 <img src="https://img.shields.io/badge/Python-3776AB?style=for-the-badge&logo=python&logoColor=white"> <img src="https://img.shields.io/badge/PySide6%20(Qt)-41CD52?style=for-the-badge&logo=qt&logoColor=white"> <img src="https://img.shields.io/badge/SQLite-003B57?style=for-the-badge&logo=sqlite&logoColor=white"> <img src="https://img.shields.io/badge/Windows-0078D4?style=for-the-badge&logo=windows&logoColor=white">
+
 ## 📑 Presentation
 [발표자료 (PDF)](docs/VoltNet_presentation.pdf)
 
