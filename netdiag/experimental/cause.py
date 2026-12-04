@@ -210,9 +210,11 @@ def main_db_path(explicit=None, default=None, common_dir=None):
     켜서 DB 가 거기 있다 (2026-11-22). common_dir: 테스트용 (git 을 안 부름)."""
     if explicit:
         return explicit
-    from netdiag.config import DEFAULT_DB_PATH, ROOT
+    from netdiag.config import DEFAULT_DB_PATH, ROOT, is_frozen
     default = default or DEFAULT_DB_PATH
     if os.path.exists(default):
+        return default
+    if common_dir is None and is_frozen():       # 설치판은 git 작업 폴더가 아님 (기록은 config.user_data_dir())
         return default
     if common_dir is None:
         common_dir = _git_common_dir(ROOT)

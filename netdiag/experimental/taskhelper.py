@@ -1,7 +1,7 @@
 """작업 스케줄러 관리자 도우미 (실험): 설치할 때 UAC 한 번, 그 뒤로는 UAC 없이 외장 어댑터 우선순위(메트릭)를 바꾼다.
 
 왜: 외장으로 잴 때마다 UAC 창이 떴다 (메트릭 변경은 관리자 권한). Windows 서비스는 같은 효과에 비해 과하다
-(pywin32 의존성, LocalSystem 상주, 통신 통로 보안·로그·업데이트 관리). 배포할 때는 인스톨러가 이 등록을 대신 한다.
+(pywin32 의존성, LocalSystem 상주, 통신 통로 보안·로그·업데이트 관리). 설치판(packaging/)도 등록은 이 모듈이 하고, 제거 프로그램은 지우기만 한다 (installed.uninstall_cleanup).
 
 구조
   - 설치(`wifi-setup`, UAC 1번): %ProgramData%\\netdiag\\ 에 helper.ps1 + allowed.json(허용 어댑터 GUID) 을 두고

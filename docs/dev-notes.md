@@ -366,7 +366,20 @@ LLM: 쓰지 않음 (설계 결정 1, 2026-11-18). 코드에서 기본 꺼짐 (�
     이유를 보이고 Engine 도 거절(`_require_no_vpn`), 측정 중에는 감시를 못 켬(`Engine.start_vpn`). 감시 중에는 그 상태 줄
     (공유기·서버까지·인터넷 세 구간)이 진단을 대신함. **콘솔 `experiment`·`baseline`·`diagnose` 는 다른 프로세스라 화면의 VPN 감시를
     모름 → 4차 실험 중에는 VPN 감시도 끌 것**
-  - UAC 줄이기 = 작업 스케줄러 도우미 (개발·시연은 `wifi-setup`, **배포는 인스톨러가 같은 등록**)
+  - UAC 줄이기 = 작업 스케줄러 도우미 (개발·시연은 `wifi-setup`, **배포는 인스톨러가 같은 등록** → 2026-12-05 바꿈, 아래 '설치 파일')
+  - **설치 파일** (2026-12-05, `packaging/`, `netdiag/installed.py`, `tests/test_installed.py`): PyInstaller(폴더 방식, 콘솔 없음) +
+    Inno Setup, `packaging/build.ps1` 한 번으로 `dist/VoltNet-Setup-<버전>.exe`. 자동 빌드·자동 업데이트·코드 서명은 하지 않음
+    - **도우미 등록은 앱에 둠 (사용자 결정, 11-22 결정을 바꿈)**: 허용할 외장 어댑터가 PC 마다 달라 설치 때 정할 수 없고, 설정의
+      '권한 창 없이 사용'을 켤 때 어차피 UAC 가 1번 뜸. 등록 로직(해시 확인·권한)을 두 곳에 두지 않음. 인스톨러는 제거할 때 `VoltNet.exe --uninstall-cleanup`
+      (= `taskhelper.remove`)만 부르고, 관리자 권한으로 제거할 때만 지움 (권한 없이 제거하는 중에 UAC 창을 따로 띄우지 않음)
+    - 설치판은 기록을 `%LOCALAPPDATA%\netdiag` 에 둠 (`config.default_db_path`·`experimental_save_dir`): 설치 폴더(Program Files)에는
+      못 씀. 화면의 실험 기능이 작업 폴더 기준 `reports/experimental` 에 쓰던 것도 같이 옮김. 소스 실행은 예전 그대로
+    - 콘솔 없는 실행 파일은 `sys.stdout`·`stderr`·`stdin` 이 None → 출력은 `voltnet.log`(마지막 실행분), 입력은 빈 것 (`installed.setup_stdio`).
+      입력을 `os.devnull` 로 열면 Windows 에서 `isatty()` 가 True 라 '물어볼 수 있음'으로 보여서 빈 문자열 스트림을 씀
+    - 확인 (12-05, 이 PC, Python 3.14.7 · PyInstaller 6.22.3 · PySide6 6.12.0 · Inno Setup 6.7.3): 빌드, 실행 파일로 `list`·화면 띄우기·
+      시뮬레이션 기준점 측정 화면, 설치 파일을 `/CURRENTUSER` 로 임시 폴더에 설치 → 실행 → 제거 (폴더·바로 가기·제거 항목 없어짐).
+      **안 해 본 것**: 관리자 설치(Program Files), 관리자 권한 제거 때의 도우미 지우기 (이 PC 의 실제 도우미가 지워지므로),
+      Python 이 없는 다른 PC 에서의 설치
   - 남은 것: 화면에서 예비 자동 전환의 실제 전환·복귀 실기, 외장 뽑기 실기, 측정 진행 문구 다시 정하기
 - [x] **기준 목록에서 지우기** (2026-11-18): 시작 화면 표 오른쪽 × → 확인 → **숨기기**(`baselines.hidden=1`, `Engine.hide_baseline`).
       진짜로 지우지 않는 이유: 기준 행을 지우면 그 기준과 비교한 진단 세션의 `baseline_id` 가 NULL 이 되어(SET NULL) 개인 기준

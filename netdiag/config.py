@@ -4,10 +4,37 @@ import datetime as dt
 import json
 import os
 import re
+import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DEFAULT_CONFIG_PATH = os.path.join(ROOT, "config", "thresholds.json")
-DEFAULT_DB_PATH = os.path.join(ROOT, "data", "netdiag.db")
+
+
+def is_frozen():
+    """설치판(PyInstaller 로 묶은 실행 파일, packaging/)으로 도는 중인지."""
+    return bool(getattr(sys, "frozen", False))
+
+
+def user_data_dir():
+    """설치판이 기록을 두는 폴더: %LOCALAPPDATA%\\netdiag (실험 기능의 기억 파일과 같은 곳).
+    설치 폴더(Program Files)에는 쓸 수 없어서 따로 둔다."""
+    return os.path.join(os.environ.get("LOCALAPPDATA") or os.path.expanduser("~"), "netdiag")
+
+
+def default_db_path(frozen=None):
+    """기록(SQLite) 기본 경로. 소스에서 실행하면 저장소의 data/netdiag.db, 설치판이면 user_data_dir() 아래."""
+    frozen = is_frozen() if frozen is None else frozen
+    return os.path.join(user_data_dir() if frozen else os.path.join(ROOT, "data"), "netdiag.db")
+
+
+def experimental_save_dir(frozen=None):
+    """화면에서 돌린 실험 기능이 측정 기록(JSON)을 남기는 폴더. 소스에서 실행하면 예전대로 작업 폴더 기준
+    reports/experimental (깃에 안 올림), 설치판이면 user_data_dir() 아래."""
+    frozen = is_frozen() if frozen is None else frozen
+    return os.path.join(user_data_dir(), "reports") if frozen else "reports/experimental"
+
+
+DEFAULT_DB_PATH = default_db_path()
 
 
 def load_config(path=None):

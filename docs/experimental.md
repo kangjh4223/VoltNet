@@ -423,7 +423,7 @@ python -m netdiag wifi-vpn-report                  # (실험) 원본 모아 repo
           'SK브로드밴드 (해시)'가 남음. 파일에 IP 주소 없음 확인
     - [x] **UAC 창 줄이기 = 작업 스케줄러 관리자 도우미** (2026-11-22, `experimental/taskhelper.py`, `wifi-setup`,
       `tests/test_experimental_taskhelper.py`). **중요 (사용자 결정): 개발·시연은 `wifi-setup` 명령, 배포할 때는 인스톨러가
-      같은 등록을 대신 한다** (Inno Setup 등이 설치 때 관리자로 작업 등록·폴더 권한, 제거 때 해제). 설치는 선택: 안 하면 지금처럼 UAC
+      같은 등록을 대신 한다** (Inno Setup 등이 설치 때 관리자로 작업 등록·폴더 권한, 제거 때 해제. 12-05 바꿈: 아래 '배포(인스톨러)에서 할 일'). 설치는 선택: 안 하면 지금처럼 UAC
       - 고른 이유: (A) 외장 우선순위 영구 고정은 UAC 가 설치 때 1번이지만 끊김 없이 갈아타기(갈아탈 때 외장 우선순위를 잠깐 올림)를
         못 함. (C) Windows 서비스는 효과(UAC 없음)는 같은데 pywin32 의존성·LocalSystem 상주·통신 통로(named pipe) 보안·로그·
         업데이트 관리가 커서 캡스톤엔 과함, 서비스가 유리한 '로그인 없이 계속 일하기'가 우리에겐 필요 없음. (B) 작업 스케줄러는
@@ -462,6 +462,9 @@ python -m netdiag wifi-vpn-report                  # (실험) 원본 모아 repo
           같은 이유로 Claude 앱에서 돌린 실행의 `experimental_pending.json`·`experimental_networks.json` 은 가상 폴더에 따로 있음
       - 배포(인스톨러)에서 할 일: 설치 때 위 setup 스크립트와 같은 일(폴더 생성·권한·해시 확인·작업 등록), 허용 어댑터는 첫 실행에서
         고르거나 '외장 어댑터 등록' 화면, 제거 때 remove 스크립트와 같은 일. 사용자 계정마다 작업이 따로라 여러 사용자면 각자 등록
+      - **2026-12-05 바꿈 (사용자 결정)**: 인스톨러는 등록하지 않는다. 등록은 지금처럼 앱이 하고(설정의 '권한 창 없이 사용', UAC 1번),
+        인스톨러는 관리자 권한으로 제거할 때만 지운다 (`VoltNet.exe --uninstall-cleanup`). 이유·확인한 것은 `dev-notes.md` 의
+        '설치 파일', 만드는 법은 `packaging/README.md`
     - [x] **이중 연결 + 진단으로 우선순위 바꾸기** (2026-11-22, `experimental/dual.py`, `wifi-dual`, `tests/test_experimental_dual.py`).
       내장·외장을 서로 다른 Wi-Fi 에 붙여 두고 Windows 는 끊길 때만 넘기지만 이 프로그램은 느려진 걸 알아채고 구간을 판정해서
       미리 바꿈 (보고서 소재). 사용자 결정 3가지 (11/22):
