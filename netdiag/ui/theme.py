@@ -8,6 +8,7 @@
 11-21: 노트북(125% 배율)에서 너무 커서 글자·여백·그래프 높이를 약 15% 줄임 (본문 13px, 큰 제목 24px).
 색은 여기 상수로만 정한다 (화면 코드에 색 코드를 직접 쓰지 않는다)."""
 import os
+import re
 
 BG = "#F2F3F5"            # 페이지 배경
 CARD = "#FFFFFF"          # 카드
@@ -37,18 +38,19 @@ GREEN_STRONG = "#16843F"  # 11-27 (사용자 결정, 진단 화면 목업): 판�
 TABLE_HEAD = "#F6F7F9"    # 표 머리 줄 바탕
 RED = "#D0342C"           # 11-22 (사용자 결정): 지표 숫자 '매우 나쁨'·'매우 많음'만 빨강. 파랑/주황 원칙의 두 번째 예외
 SELECT_SOFT = "#EEF1F7"   # 표에서 비교 기준으로 고른 줄 (옅은 남색. '현재 위치' 줄은 BLUE_SOFT 그대로)
+PICK_ROW = "#D9E3F2"      # 탐색 목록에서 고른 줄 (남색 계열, 추천·지금 연결 줄보다 진하게). 11-25: scan.py 에서 옮김
 DARK = ACCENT             # 예전 이름 (밝은 테마에서 '검정 버튼'이던 자리)
 
 # 11-22 밤 (사용자 결정): 설정에서 밝게/어둡게. 색 이름·역할은 같고 값만 다름 (파랑 = 정상, 주황 = 문제, 남색 계열 = 프로그램).
 # 어두운 값은 11-21 의 짙은 회색 테마를 바탕으로 지금 색 이름에 맞춤 (어두운 바탕에서 읽히게 파랑·주황·남색은 밝게).
-# 시작할 때 한 번 정해짐 (QSettings 'ui/theme') -> 바꾸면 다시 시작해야 적용
+# 시작할 때 QSettings 'ui/theme' 로 정해지고, 11-25 부터 설정에서 바꾸면 바로 적용 (apply_mode + retheme.py)
 DARK_PALETTE = {
     "BG": "#111214", "CARD": "#1A1B1F", "BORDER": "#2A2C31", "LINE": "#3A3D44", "TEXT": "#E6E7EA", "MUTED": "#A3A7AE",
     "FAINT": "#757A82", "BLUE": "#4FB3E8", "BLUE_SOFT": "#16303F", "BLUE_LINE": "#2C5E7A", "ORANGE": "#FF9B5E",
     "ORANGE_SOFT": "#3A2516", "ORANGE_LINE": "#8A5530", "GREY_SOFT": "#23252A", "BAND": "#283541",
     "ACCENT": "#4A78C2", "ACCENT_HOVER": "#5A88D2", "ON_ACCENT": "#FFFFFF", "DISABLED": "#2C2E33",
     "GREEN": "#4CC46E", "GREEN_SOFT": "#16301E", "GREEN_LINE": "#2F7A45", "GREEN_STRONG": "#4CC46E", "TABLE_HEAD": "#202227",
-    "RED": "#FF5A50", "SELECT_SOFT": "#1F2638",
+    "RED": "#FF5A50", "SELECT_SOFT": "#1F2638", "PICK_ROW": "#25365A",
 }
 THEMES = ("light", "dark")
 
@@ -68,6 +70,7 @@ def _pref_mode():
         return "light"
 
 
+LIGHT_PALETTE = {k: globals()[k] for k in DARK_PALETTE}   # 위의 밝은 값 (테마를 바로 바꿀 때 되돌아갈 값)
 MODE = _pref_mode()
 if MODE == "dark":
     globals().update(DARK_PALETTE)
@@ -83,33 +86,93 @@ def blend(fg, bg, alpha):
     return "#" + "".join(f"{round(x * alpha + y * (1 - alpha)):02X}" for x, y in zip(f, b))
 
 
-# 배지·구간 색 (tone -> (글자, 배경, 테두리))
-TONES = {
-    "ok": (TEXT, CARD, LINE),            # 11-22: 흰 칸 + 테두리 (구간 카드 안, 사용자 결정: 회색 바탕 대신 테두리로만 구분. 한 단계 진하게)
-    # 11-22 주황 양 줄이기 (사용자 결정): 문제 칸도 흰 칸 + 보통 테두리, 상태 글자만 주황 (예전: 주황 바탕 + 굵은 주황 테두리)
-    "issue": (ORANGE, CARD, LINE),
-    "affected": (TEXT, CARD, LINE),
-    "warn": (ORANGE, CARD, LINE),
-    "check": (ORANGE, CARD, LINE),
-    "unknown": (MUTED, CARD, LINE),
-    "busy": (BLUE, BLUE_SOFT, BLUE_LINE),
-    "pending": (MUTED, CARD, LINE),
-}
-BADGE = {   # 지표 상태 배지 (11-21: 정상·모름은 바탕 없이 흐린 글씨, 나쁨·많음만 색 배지)
-    "ok": (FAINT, None),
-    "bad": (ORANGE, ORANGE_SOFT),
-    "very_bad": (ORANGE, ORANGE_SOFT),
-    "usage": (ORANGE, GREY_SOFT),       # 내 기기 트래픽 '많음': 주황 글씨만 (나쁨처럼 주황 바탕은 아님)
-    "unknown": (FAINT, None),
-}
-BANNER = {  # 배너 종류 -> (배경, 아래 경계선, 제목 색). 11-22: 바탕은 모두 흰색 (사용자 결정), 상태는 제목 색으로만
-    "warmup": (CARD, BORDER, MUTED),
-    "normal": (CARD, BORDER, BLUE),
-    "normal_warn": (CARD, BORDER, BLUE),
-    "problem": (CARD, BORDER, ORANGE),
-    "uncertain": (CARD, BORDER, ORANGE),
-    "busy": (CARD, BORDER, BLUE),
-}
+def _build_maps():
+    """색 상수로 만든 묶음 (테마를 바꾸면 다시 만듦)."""
+    # 배지·구간 색 (tone -> (글자, 배경, 테두리))
+    global TONES, BADGE, BANNER, DARK
+    DARK = ACCENT
+    TONES = {
+        "ok": (TEXT, CARD, LINE),            # 11-22: 흰 칸 + 테두리 (구간 카드 안, 사용자 결정: 회색 바탕 대신 테두리로만 구분. 한 단계 진하게)
+        # 11-22 주황 양 줄이기 (사용자 결정): 문제 칸도 흰 칸 + 보통 테두리, 상태 글자만 주황 (예전: 주황 바탕 + 굵은 주황 테두리)
+        "issue": (ORANGE, CARD, LINE),
+        "affected": (TEXT, CARD, LINE),
+        "warn": (ORANGE, CARD, LINE),
+        "check": (ORANGE, CARD, LINE),
+        "unknown": (MUTED, CARD, LINE),
+        "busy": (BLUE, BLUE_SOFT, BLUE_LINE),
+        "pending": (MUTED, CARD, LINE),
+    }
+    BADGE = {   # 지표 상태 배지 (11-21: 정상·모름은 바탕 없이 흐린 글씨, 나쁨·많음만 색 배지)
+        "ok": (FAINT, None),
+        "bad": (ORANGE, ORANGE_SOFT),
+        "very_bad": (ORANGE, ORANGE_SOFT),
+        "usage": (ORANGE, GREY_SOFT),       # 내 기기 트래픽 '많음': 주황 글씨만 (나쁨처럼 주황 바탕은 아님)
+        "unknown": (FAINT, None),
+    }
+    BANNER = {  # 배너 종류 -> (배경, 아래 경계선, 제목 색). 11-22: 바탕은 모두 흰색 (사용자 결정), 상태는 제목 색으로만
+        "warmup": (CARD, BORDER, MUTED),
+        "normal": (CARD, BORDER, BLUE),
+        "normal_warn": (CARD, BORDER, BLUE),
+        "problem": (CARD, BORDER, ORANGE),
+        "uncertain": (CARD, BORDER, ORANGE),
+        "busy": (CARD, BORDER, BLUE),
+    }
+
+
+_build_maps()
+
+
+# ---- 테마 바로 바꾸기 (11-25) ----
+# 화면 곳곳의 스타일시트·서식 글에는 색 값이 글자로 박혀 있다. 색은 모두 위 상수에서 오므로 (theme.py 머리말 원칙)
+# '예전 테마의 색 값 -> 같은 이름의 새 색 값' 으로 바꿔 쓰면 화면을 다시 만들지 않고 (측정 기록도 그대로) 색만 바뀐다.
+# 상수가 아닌 계산 색(blend)은 여기 적어 두고 같이 바꾼다.
+BLENDS = (("ORANGE", "BG", 0.45),)       # metrics_panel 범례 '문제 판정 구간'
+TEXT_KEYS = ("TEXT", "MUTED", "FAINT", "ON_ACCENT", "BLUE", "ORANGE", "GREEN", "RED", "ACCENT")
+
+
+def palette():
+    """지금 색 이름 -> 값 (+ BLENDS 계산 색)."""
+    pal = {k: globals()[k] for k in DARK_PALETTE}
+    for fg, bg, a in BLENDS:
+        pal[f"blend:{fg}:{bg}:{a}"] = blend(pal[fg], pal[bg], a)
+    return pal
+
+
+def apply_mode(mode):
+    """색 상수를 mode 의 값으로 바꿈. 바뀌었으면 (예전 palette, 새 palette), 아니면 None."""
+    global MODE
+    if mode not in THEMES or mode == MODE:
+        return None
+    old = palette()
+    globals().update(DARK_PALETTE if mode == "dark" else LIGHT_PALETTE)
+    MODE = mode
+    _build_maps()
+    return old, palette()
+
+
+_HEX = re.compile(r"#[0-9A-Fa-f]{6}(?![0-9A-Fa-f])")
+_COLOR_PROP = re.compile(r"(?<![-\w])color\s*[:=]\s*['\"]?\s*$")
+
+
+def recolor(text, old, new):
+    """text 속 예전 색 값을 새 값으로. 같은 값이 둘 이상의 이름에 쓰이면 (밝은 테마의 CARD = ON_ACCENT = 흰색)
+    바로 앞이 'color:' 이면 글자색 이름, 아니면 바탕·선 이름으로 고른다."""
+    if not text or "#" not in text:
+        return text
+    by_val = {}
+    for k, v in old.items():
+        by_val.setdefault(v.upper(), []).append(k)
+
+    def sub(m):
+        keys = by_val.get(m.group(0).upper())
+        if not keys:
+            return m.group(0)
+        if len(keys) > 1:
+            is_text = bool(_COLOR_PROP.search(text[max(0, m.start() - 24):m.start()]))
+            pick = [k for k in keys if (k in TEXT_KEYS) == is_text] or keys
+            keys = pick
+        return new.get(keys[0], m.group(0))
+    return _HEX.sub(sub, text)
 
 
 # 글꼴 목록을 못 읽는 환경(화면 없이 캡처·테스트하는 offscreen 모드)에서 직접 등록할 파일

@@ -607,14 +607,14 @@ def test_verdict_circle_and_no_timeline(app):
     긴 이름은 두 줄. 판정 기록 칸은 없고 '…째 유지'는 판정 변경 시각으로 계산."""
     from netdiag.ui import theme
     from netdiag.ui.viewmodel import Banner
-    from netdiag.ui.widgets.verdict_banner import CIRCLE, VerdictBanner
+    from netdiag.ui.widgets.verdict_banner import VerdictBanner, circle_colors
     b = VerdictBanner()
     b.show()
     for kind, title in (("warmup", "판정 중"), ("normal", "정상"), ("problem", "인터넷 회선 문제")):
         b.set_banner(Banner(kind, title, "근거"), [])
         assert b.title.text() == title and b.title.kind == kind
         assert b.title.timer.isActive() is (kind == "warmup")              # 판정 중일 때만 돎
-    assert CIRCLE["normal"][0] == theme.GREEN_STRONG and CIRCLE["problem"][0] == theme.ORANGE
+    assert circle_colors("normal")[0] == theme.GREEN_STRONG and circle_colors("problem")[0] == theme.ORANGE
     font, lines = b.title._lines(round(b.title.d * 0.21), b.title.d * 0.74)
     assert font is None                                                   # 가장 큰 글씨로는 안 들어감
     font, lines = b.title._lines(round(b.title.d * 0.15), b.title.d * 0.74)
@@ -754,3 +754,89 @@ def test_window_notify_only_when_not_looking(app, tmp_path):
     assert not win.notify("c", "d") and notes == ["a"]
     tray.remove()
     win.close()
+
+
+def test_theme_switch_applies_immediately_and_back(app):
+    """설정에서 테마를 바꾸면 다시 시작하지 않고 바로 적용 (11-25). 화면은 그대로 (판정 기록 유지), 색만 바뀜."""
+    from netdiag.ui import theme
+    from netdiag.ui.widgets.verdict_banner import circle_colors
+    eng, ctl, win = _window(app)
+    base = {"gw_rtt_p90": {"median": 3, "p10": 2, "p90": 6}, "ext_rtt_p90": {"median": 33, "p10": 30, "p90": 48}}
+    stats = {"gw_rtt_p90": 25, "gw_loss_pct": 0, "gw_jitter": 1, "ext_rtt_p90": 120, "ext_loss_pct": 0,
+             "rssi_med": -55, "dns_med": 16, "dns_fail_pct": 0, "tcp_med": 38, "bg_mbps": 17, "gw_sent": 60}
+    status = evaluate(stats, base, CFG)
+    raw = diagnose(stats, status, CFG)
+    res = WindowResult(time.time(), stats, status, raw, raw.label, raw.confidence, True, "정상")
+    info = {"session_id": 1, "start": time.time() - 90, "net": None, "baseline_name": None,
+            "baseline_stats": base, "ext_target": "1.1.1.1", "availability": {"gw": True, "ext": True}}
+    d = win.diag
+    d.begin(info, [])
+    d.on_event(Event("verdict_change", {"event_id": 1, "result": res}))
+    d.on_event(Event("window", {"result": res}))
+    light = dict(theme.LIGHT_PALETTE)
+    dark = dict(theme.DARK_PALETTE)
+    assert theme.MODE == "light"
+    title_before = d.banner.title.text()
+
+    def all_styles():
+        from PySide6.QtWidgets import QApplication, QLabel
+        out = [app.styleSheet()]
+        for w in QApplication.allWidgets():
+            out.append(w.styleSheet())
+            if isinstance(w, QLabel):
+                out.append(w.text())
+        return "\n".join(out).upper()
+
+    try:
+        win.settings_scr._set("ui/theme", "dark")
+        assert theme.MODE == "dark" and theme.CARD == dark["CARD"] and theme.TONES["ok"][1] == dark["CARD"]
+        s = all_styles()
+        assert dark["BG"] in s and dark["CARD"] in s
+        for key in ("BG", "BORDER", "LINE", "MUTED", "BLUE", "ORANGE", "GREY_SOFT"):   # 밝은 값이 남지 않음
+            assert light[key].upper() not in s, key
+        assert d.banner.title.text() == title_before                          # 화면은 그대로
+        assert circle_colors(d.banner.title.kind)[0] == dark["ORANGE"]         # 문제 판정 원은 어두운 주황
+        g = d.graphs["ext_rtt_p90"]
+        assert g.plot.backgroundBrush().color().name().upper() == dark["CARD"]
+        win.settings_scr._set("ui/theme", "light")
+        assert theme.MODE == "light"
+        s = all_styles()
+        for key in ("BG", "CARD", "BORDER", "MUTED", "BLUE", "ORANGE"):
+            assert dark[key].upper() not in s, key
+        assert light["BG"] in s
+        # 밝은 테마의 흰색은 CARD 와 ON_ACCENT 둘 다: 바탕은 CARD, 글자는 ON_ACCENT 로 되돌아감
+        old, new = theme.palette(), dict(dark)
+        assert theme.recolor("background: #FFFFFF; color: #FFFFFF;", old, new) == \
+            f"background: {dark['CARD']}; color: {dark['ON_ACCENT']};"
+    finally:
+        theme.apply_mode("light")
+        win.close()
+
+
+def test_app_icon_follows_theme(app):
+    """앱 아이콘은 테마마다 다른 그림 (12-01): 바탕 없이(투명) 주황 너트·Wi-Fi + 번개. 번개 색이 밝게 = 남색, 어둡게 = 밝은 노랑.
+    테마를 바꾸면 창·왼쪽 위 아이콘도 바뀜."""
+    from netdiag.ui import theme
+    from netdiag.ui.widgets.common import AppIcon, app_icon_pixmap
+
+    def bolt_light(pm):                       # 번개 가운데의 밝기 (그림 아래쪽 가운데)
+        img = pm.toImage()
+        return img.pixelColor(round(img.width() * 0.5), round(img.height() * 0.70)).lightness()
+
+    for mode in ("light", "dark"):
+        img = app_icon_pixmap(64, mode).toImage()
+        assert not img.isNull() and img.pixelColor(1, 1).alpha() == 0          # 모서리는 투명 (바탕색과 겹침)
+    assert bolt_light(app_icon_pixmap(64, "light")) < 90 and bolt_light(app_icon_pixmap(64, "dark")) > 170
+    eng, ctl, win = _window(app)
+    icons = win.findChildren(AppIcon)
+    assert icons
+    try:
+        before = app.windowIcon().pixmap(64).toImage()
+        win.settings_scr._set("ui/theme", "dark")
+        assert app.windowIcon().pixmap(64).toImage() != before
+        assert bolt_light(icons[0].pm) > 170
+        win.settings_scr._set("ui/theme", "light")
+        assert bolt_light(icons[0].pm) < 90
+    finally:
+        theme.apply_mode("light")
+        win.close()

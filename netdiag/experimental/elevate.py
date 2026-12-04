@@ -31,13 +31,18 @@ def _ps_str(s):
     return "'" + str(s).replace("'", "''") + "'"
 
 
+FW_RULE = "netdiag-ts-block"     # 도우미가 넣는 방화벽 규칙 이름 (이 이름만 넣고 지운다)
+TS_PORT = 41641                  # Tailscale 바깥 UDP 포트 (기본값)
+
+
 def _restore_block(wait_sec):
     # wait_sec: 정수 또는 PowerShell 식('$waitSec', 작업 도우미가 요청 파일에서 검증한 값)
     """원래 값으로 되돌리는 PowerShell 부분 (도우미·복구 전용 스크립트 공통). $alias, $guid, $dir, $orig 가 있어야 한다.
     어댑터는 GUID 로 찾는다 (다시 꽂으면 이름이 바뀔 수 있음). 없으면 wait_sec 동안 다시 꽂히기를 기다린다
     (그동안 'wait_adapter' 파일). 되돌린 뒤 실제 값을 다시 읽어 확인하고, 결과는 파일 '이름'으로 남긴다
     (done_ok / done_bad / done_missing. 관리자 도우미가 만든 파일 내용은 일반 권한으로 못 읽을 수 있음)."""
-    return f"""function Find-Alias {{
+    return f"""Get-NetFirewallRule -DisplayName '{FW_RULE}' -ErrorAction SilentlyContinue | Remove-NetFirewallRule
+function Find-Alias {{
   if ($guid) {{
     $n = Get-NetAdapter | Where-Object {{ ([string]$_.InterfaceGuid).Trim('{{}}').ToLower() -eq $guid }} | Select-Object -First 1
     if ($n) {{ return $n.Name }}
@@ -71,14 +76,22 @@ def guard_body():
     """도우미 본문 (UAC 로 띄울 때와 작업 스케줄러로 띄울 때 공통, 순수 함수). 필요한 변수:
     $alias(어댑터 이름) $dir(결과 파일 폴더) $guid $metric(낮출 값) $ppid(부모 PID) $waitSec(빠졌을 때 기다릴 초).
     work_dir 에 state.json / ready / done 파일, 도는 동안 set(바꿀 메트릭, 1~9999 정수만) → set_ok / set_bad.
+    fw('순번,대상', 대상은 none / self / other 만) → fw_ok / fw_bad: Tailscale 바깥 UDP 수신 차단 규칙 (12-03, VPN 감시).
+      self = 이 도우미의 어댑터, other = 나머지 물리 Wi-Fi 어댑터. 규칙은 이름·포트·방향이 고정 (FW_RULE, 들어오는 UDP TS_PORT),
+      새로 넣기 전에 늘 지우고, 시작할 때·끝날 때·복구할 때도 지운다.
+      왜: 출구 서버의 Tailscale 은 지연만으로 노트북 주소를 고르고 두 경로가 다 살아 있으면 지금 경로를 유지한다. 떠나는 어댑터로
+      들어오는 수신을 막으면 서버가 약 2초 안에 남은 쪽으로 옮기고 머문다 (reports/vpn-watch-live/nudge-fw-summary.md)
     끝나면(정지 파일 또는 부모 PID 사라짐) 원래 값으로. 그때 어댑터가 빠져 있으면 $waitSec 동안 다시 꽂히기를 기다린다."""
-    return """$orig = @(Get-NetIPInterface -InterfaceAlias $alias | ForEach-Object {
+    return f"""$fwName = '{FW_RULE}'; $fwPort = {int(TS_PORT)}
+Get-NetFirewallRule -DisplayName $fwName -ErrorAction SilentlyContinue | Remove-NetFirewallRule
+""" + """$orig = @(Get-NetIPInterface -InterfaceAlias $alias | ForEach-Object {
   [pscustomobject]@{ af = [int]$_.AddressFamily; auto = [string]$_.AutomaticMetric; metric = [int]$_.InterfaceMetric } })
 $orig | ConvertTo-Json -Compress | Set-Content -Encoding UTF8 (Join-Path $dir 'state.json')
 Set-NetIPInterface -InterfaceAlias $alias -InterfaceMetric $metric
 $now = @(Get-NetIPInterface -InterfaceAlias $alias | ForEach-Object { [int]$_.InterfaceMetric }) -join ','
 Set-Content -Encoding UTF8 (Join-Path $dir 'ready') $now
 $set = Join-Path $dir 'set'
+$fw = Join-Path $dir 'fw'
 while ((Get-Process -Id $ppid -ErrorAction SilentlyContinue) -and -not (Test-Path (Join-Path $dir 'stop'))) {
   if (Test-Path $set) {
     $p = ([string](Get-Content $set -Raw)).Trim().Split(',')
@@ -92,9 +105,32 @@ while ((Get-Process -Id $ppid -ErrorAction SilentlyContinue) -and -not (Test-Pat
       # 평소 값(내장 + 10 이상)으로 되돌려도 경로 0 + 인터페이스 값이라 외장이 계속 뒤에 있다. 경로는 연결이 바뀌면 새로 생김
       Get-NetRoute -InterfaceAlias $alias -DestinationPrefix '0.0.0.0/0','::/0' -ErrorAction SilentlyContinue |
         Where-Object { $_.RouteMetric -ne 0 } | Set-NetRoute -RouteMetric 0
+      # 경로 변경 알림 일으키기 (12-03): 인터페이스 메트릭만 바꾸면 Tailscale(netmon)은 기본 경로 캐시만 비우고 '큰 변경'
+      # 처리(다시 묶기 + 새 주소 알리기 + 중계 연결 옮기기)를 안 한다. 경로가 바뀌면 그걸 한꺼번에 한다 (v1.104.7 소스,
+      # reports/vpn-watch-live/questions-for-other-ai.md 의 답). 외장 IPv4 기본 경로의 경로 메트릭을 1 로 바꿨다 0 으로 되돌림
+      Get-NetRoute -InterfaceAlias $alias -DestinationPrefix '0.0.0.0/0' -ErrorAction SilentlyContinue | Set-NetRoute -RouteMetric 1
+      Start-Sleep -Milliseconds 300
+      Get-NetRoute -InterfaceAlias $alias -DestinationPrefix '0.0.0.0/0' -ErrorAction SilentlyContinue | Set-NetRoute -RouteMetric 0
       $now = @(Get-NetIPInterface -InterfaceAlias $alias | ForEach-Object { [int]$_.InterfaceMetric })
       $res = if ($now.Count -gt 0 -and -not ($now | Where-Object { $_ -ne $v })) { 'ok' } else { 'bad' }
       New-Item -ItemType File -Force (Join-Path $dir "set_${res}_$seq") | Out-Null } }
+  if (Test-Path $fw) {
+    $p = ([string](Get-Content $fw -Raw)).Trim().Split(',')
+    Remove-Item $fw -Force
+    $seq = 0
+    if ($p.Count -eq 2 -and [int]::TryParse($p[0], [ref]$seq) -and @('none', 'self', 'other') -ccontains $p[1]) {
+      Get-NetFirewallRule -DisplayName $fwName -ErrorAction SilentlyContinue | Remove-NetFirewallRule
+      $targets = @()
+      if ($p[1] -eq 'self') { $targets = @($alias) }
+      elseif ($p[1] -eq 'other') {
+        $targets = @(Get-NetAdapter -Physical | Where-Object { [string]$_.PhysicalMediaType -match '802\\.11' -and $_.Name -ne $alias } |
+          ForEach-Object { $_.Name }) }
+      $made = 0
+      foreach ($t in $targets) {
+        if (New-NetFirewallRule -DisplayName $fwName -Direction Inbound -Protocol UDP -LocalPort $fwPort -InterfaceAlias $t -Action Block) { $made++ } }
+      $left = @(Get-NetFirewallRule -DisplayName $fwName -ErrorAction SilentlyContinue).Count
+      $res = if (($p[1] -eq 'none' -and $left -eq 0) -or ($p[1] -ne 'none' -and $made -gt 0 -and $made -eq $targets.Count)) { 'ok' } else { 'bad' }
+      New-Item -ItemType File -Force (Join-Path $dir "fw_${res}_$seq") | Out-Null } }
   Start-Sleep -Milliseconds 200 }
 """ + _restore_block("$waitSec")
 
@@ -226,6 +262,7 @@ class MetricGuard:
         self.guid, self.description = norm_guid(guid), description
         self.pending_path, self.adapter_wait_sec = pending_path, adapter_wait_sec
         self.active, self.note, self.dir, self.restored, self.via = False, "", None, None, None
+        self.block = None        # 지금 걸린 수신 차단 대상 (set_block)
 
     def __enter__(self):
         cur = current_metrics(self.alias)
@@ -279,6 +316,27 @@ class MetricGuard:
                 return True
             if os.path.exists(bad_path):
                 self.last_set = "다른 값"
+                return False
+            time.sleep(0.2)
+        return False
+
+    def set_block(self, target, timeout=15.0):
+        """Tailscale 바깥 UDP 수신 차단: 'none'(풀기) / 'self'(이 어댑터) / 'other'(나머지 물리 Wi-Fi). 반영되면 True.
+        도우미가 끝날 때(정상·부모 죽음)와 복구할 때 규칙을 지운다."""
+        if not (self.active and self.dir) or target not in ("none", "self", "other"):
+            return False
+        self._fseq = getattr(self, "_fseq", 0) + 1
+        path = os.path.join(self.dir, "fw")
+        with open(path + ".tmp", "w", encoding="ascii") as f:
+            f.write(f"{self._fseq},{target}")
+        os.replace(path + ".tmp", path)
+        ok_path, bad_path = (os.path.join(self.dir, f"fw_{r}_{self._fseq}") for r in ("ok", "bad"))
+        t0 = time.time()
+        while time.time() - t0 < timeout:
+            if os.path.exists(ok_path):
+                self.block = target
+                return True
+            if os.path.exists(bad_path):
                 return False
             time.sleep(0.2)
         return False

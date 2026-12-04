@@ -1,0 +1,24 @@
+{
+  "name": "vpn_watch",
+  "description": "VPN 감시 정확도 (자동, 약 27분): 출구 서버에 지연·손실을 넣어 '서버 쪽 회선 문제'(넘기지 않아야 함)와 '노트북~서버 길 문제'(넘겨야 함, 집 회선 문제 흉내)를 만들고 판단을 정답과 비교. 노트북은 가만히 두세요.",
+  "exit_node": "measurement-central",
+  "server": "opc@100.67.0.75",
+  "server_location": "오라클 무료 VM, 일본 오사카",
+  "_note": "지연 150ms·손실 10% 는 실험 전에 정함 (2026-12-02): 노트북~서버 평소 p90 이 약 170ms 라 판정 규칙(1.5배 AND +20ms, 손실 +4%p)이 '진짜로 나빠졌다'고 볼 만한 크기. 결과를 보고 바꾸지 않음",
+  "steps": [
+    {"scenario": "normal", "title": "정상 (처음 2분은 평소 재기)", "expected": "normal", "sec": 240,
+     "instruction": "노트북을 평소 자리에 두고 다운로드·영상·업로드를 멈추세요. 이 실험은 끝날 때까지 손댈 것이 없습니다."},
+    {"scenario": "server_delay", "title": "서버 쪽 회선 지연", "expected": "server_line", "sec": 180,
+     "netem": {"where": "internet", "delay_ms": 150}, "repro": "server_internet"},
+    {"scenario": "normal", "title": "정상", "expected": "normal", "sec": 150},
+    {"scenario": "server_loss", "title": "서버 쪽 회선 손실", "expected": "server_line", "sec": 180,
+     "netem": {"where": "internet", "loss_pct": 10}, "repro": "server_internet"},
+    {"scenario": "normal", "title": "정상", "expected": "normal", "sec": 150},
+    {"scenario": "path_delay", "title": "노트북~서버 길 지연 (집 회선 문제 흉내)", "expected": "line", "sec": 180,
+     "netem": {"where": "tunnel", "delay_ms": 150}, "repro": "server_tunnel"},
+    {"scenario": "normal", "title": "정상", "expected": "normal", "sec": 150},
+    {"scenario": "path_loss", "title": "노트북~서버 길 손실 (집 회선 문제 흉내)", "expected": "line", "sec": 180,
+     "netem": {"where": "tunnel", "loss_pct": 10}, "repro": "server_tunnel"},
+    {"scenario": "normal", "title": "정상", "expected": "normal", "sec": 150}
+  ]
+}

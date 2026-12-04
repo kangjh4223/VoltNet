@@ -65,6 +65,7 @@ class Engine:
         self.wifi = wifi
         self.wifi_busy = None              # 'scan' | 'measure' | 'switch' (한 번에 하나)
         self._dual_thread, self._dual_stop = None, None   # 예비 자동 전환 (설정 스위치, 외장 어댑터 필요)
+        self._vpn_thread, self._vpn_stop = None, None     # VPN 감시 (설정 'VPN', 12-03. 예비 자동 전환과 동시에 안 돌림)
         self.events = queue.Queue()
         self.state = IDLE
         self._lock = threading.RLock()
@@ -89,6 +90,7 @@ class Engine:
         실험에 쓰인 기준은 교체하지 않는다 (ValueError)."""
         with self._lock:
             self._require_idle()
+            self._require_no_vpn("기준점을 측정")
             name = normalize_name(name)
             if not name:
                 raise ValueError("기준점 이름을 입력하세요.")
@@ -119,6 +121,7 @@ class Engine:
         """baseline_name_ 이 없으면 지금 Wi-Fi(SSID)와 시간대에 맞는 기준을 자동으로 고른다."""
         with self._lock:
             self._require_idle()
+            self._require_no_vpn("진단")
             probes = self.probe_factory()
             net = probes.network_info()
             b = self.storage.get_baseline(baseline_name_) if baseline_name_ else self._auto_baseline(net)
@@ -314,7 +317,7 @@ class Engine:
 
     def request_wifi_cleanup(self):
         """못 되돌린 외장 설정 정리 (앱을 켤 때·외장을 다시 꽂았을 때, 11-23). 결과는 wifi_cleanup 이벤트. 측정 중이면 거기서 함."""
-        if self.wifi is None or self.dual_running():
+        if self.wifi is None or self.dual_running() or self.vpn_running():
             return False
         return self._wifi_job("cleanup", lambda p: self.wifi.cleanup(p), "wifi_cleanup")
 
@@ -331,7 +334,7 @@ class Engine:
     def start_dual(self):
         """켜기. 진단 판정은 같은 DB 에서 읽고(진단이 없으면 직접 측정 + 일반 기준값), 문제가 확정되면 외장으로 나은 곳을 찾아
         새 연결을 넘기고 회복되면 되돌린다. 이벤트: dual_state(running, error) / dual_event(kind, data) / dual_progress(text)."""
-        if self.wifi is None or self.dual_running():
+        if self.wifi is None or self.dual_running() or self.vpn_running():
             return False
         stop = threading.Event()
         self._dual_stop = stop
@@ -362,6 +365,104 @@ class Engine:
             t.join(wait)
         return not (t is not None and t.is_alive())
 
+    # ---- VPN 감시 (설정 'VPN', 12-03): 출구 서버를 켜고 wifi-vpn-watch 를 끌 때까지. 외장이 있으면 예비로 넘기고 되돌림
+    def vpn_running(self):
+        return self._vpn_thread is not None and self._vpn_thread.is_alive()
+
+    def request_vpn_options(self):
+        """출구 서버 목록을 vpn_options 이벤트로 (설정 화면, 백그라운드: tailscale status 가 잠깐 걸림)."""
+        if self.wifi is None or not hasattr(self.wifi, "vpn_options"):
+            return False
+
+        def run():
+            try:
+                self._emit("vpn_options", data=self.wifi.vpn_options(), error=None)
+            except Exception as e:
+                self._emit("vpn_options", data=None, error=str(e) or repr(e))
+
+        threading.Thread(target=run, daemon=True, name="vpn-options").start()
+        return True
+
+    def start_vpn(self, server):
+        """켜기. 이벤트: vpn_state(running, error, server) / vpn_event(kind, data) / vpn_progress(text).
+        예비 자동 전환·탐색 작업과 같은 외장 어댑터를 쓰므로 그것들이 도는 중이면 False.
+        기준점 측정·진단 중(시작하는 중 포함)에도 False (12-03 사용자 결정): 출구 서버를 켜면 터널 밖 인터넷 통신이 막혀
+        메인 측정의 외부·통신사 ping 이 모두 손실된다 (틀린 기준점이 저장되고 진단은 '회선 문제'로 오판).
+        반대쪽은 start_baseline·start_diagnosis 가 막는다 (_require_no_vpn). 둘 다 같은 잠금 안에서 확인."""
+        if self.wifi is None or not hasattr(self.wifi, "run_vpn_watch") or self.vpn_running() or self.dual_running() \
+                or self.wifi_busy:
+            return False
+        if not self._lock.acquire(timeout=0.5):      # 측정을 시작하는 중 (화면 스레드를 오래 기다리게 하지 않음)
+            return False
+        try:
+            if self.state != IDLE:
+                return False
+            return self._start_vpn_thread(server)
+        finally:
+            self._lock.release()
+
+    def _start_vpn_thread(self, server):
+        stop = threading.Event()
+        self._vpn_stop = stop
+
+        def run():
+            self._emit("vpn_state", running=True, error=None, server=server)
+            err = None
+            try:
+                self.wifi.run_vpn_watch(server, stop, on_event=lambda k, d: self._emit("vpn_event", kind=k, data=d),
+                                        progress=lambda line: self._emit("vpn_progress", text=line))
+            except Exception as e:
+                err = str(e) or repr(e)
+            finally:
+                # kept: 감시는 멈췄지만 출구 서버를 켜 둠 (서버는 살아 있는데 외장 뽑힘 등, 12-03 사용자 결정)
+                self._emit("vpn_state", running=False, error=err, server=server,
+                           kept=self.wifi.vpn_kept() if hasattr(self.wifi, "vpn_kept") else None)   # 스레드 안: vpn_running() 이 아직 참
+
+        self._vpn_thread = threading.Thread(target=run, daemon=True, name="vpn-watch")
+        self._vpn_thread.start()
+        return True
+
+    def stop_vpn(self, wait=0.0, keep_exit=False):
+        """끄기 (예비에 있으면 집으로 되돌리고, 출구 서버를 끄고 끝남). wait 초까지 기다림 (프로그램 종료 때).
+        keep_exit: 감시만 멈추고 출구 서버는 켜 둠 (외장이 뽑혔을 때, 12-03)."""
+        if self._vpn_stop is not None:
+            if keep_exit and not self._vpn_stop.is_set():
+                self._vpn_stop.keep_exit = True
+            self._vpn_stop.set()
+        t = self._vpn_thread
+        if t is not None and wait:
+            t.join(wait)
+        return not (t is not None and t.is_alive())
+
+    def vpn_kept(self):
+        """감시가 멈춘 뒤 켜 둔 출구 서버 이름 (없으면 None). 감시가 도는 중이면 None."""
+        if self.wifi is None or not hasattr(self.wifi, "vpn_kept") or self.vpn_running():
+            return None
+        return self.wifi.vpn_kept()
+
+    def vpn_off(self, wait=0.0):
+        """켜 둔 출구 서버 끄기 (설정 [VPN 끄기]·앱 종료). 뒤에서 끄고 vpn_state(running=False, kept=…, error=…) 이벤트.
+        wait 초까지 기다림. 켜 둔 것이 없으면 False."""
+        if self.vpn_running() or not self.vpn_kept():
+            return False
+        server = self.vpn_kept()
+
+        def run():
+            err = None
+            try:
+                ok, msg = self.wifi.vpn_off()
+                if not ok:
+                    err = f"출구 서버를 끄지 못했습니다 {msg}".strip()
+            except Exception as e:
+                err = str(e) or repr(e)
+            self._emit("vpn_state", running=False, error=err, server=server, kept=self.vpn_kept(), off=True)
+
+        t = threading.Thread(target=run, daemon=True, name="vpn-off")
+        t.start()
+        if wait:
+            t.join(wait)
+        return True
+
     def experiment_running(self):
         """다른 창(콘솔 experiment)에서 실험 세션이 진행 중인지 (같은 DB, 읽기 전용, 11-23). 화면의 자동 탐색이 실험을 흔들지 않게."""
         if self.wifi is None:
@@ -375,12 +476,13 @@ class Engine:
     def request_wifi_scan(self):
         return self._wifi_job("scan", lambda _p: self.wifi.scan(), "wifi_scan")
 
-    def request_wifi_passwords(self, items, password=None, source=None, username=None):
+    def request_wifi_passwords(self, items, password=None, source=None, username=None, extra=()):
         """고른 Wi-Fi 여러 개에 같은 비밀번호 (11-23). items: [(SSID, 인증 방식)]. password(입력한 것) 또는
         source(저장된 Wi-Fi 이름: 그 암호화된 비밀번호를 옮김) 중 하나. username 을 주면 아이디·비밀번호 Wi-Fi(학교·회사).
         결과는 wifi_password 이벤트
-        {data: {ssids: 저장한 것, failed: [(SSID, 이유)], source}} (비밀번호는 이벤트·DB 에 안 넣음)."""
-        items = list(items)
+        {data: {ssids: 저장한 것, failed: [(SSID, 이유)], source}} (비밀번호는 이벤트·DB 에 안 넣음).
+        extra: 아이디·비밀번호를 같이 넣을 같은 이름의 다른 대역 [(SSID, 인증 방식)] (12-02). 이미 저장된 곳은 건드리지 않음."""
+        items, extra = list(items), list(extra or ())
 
         def work(_p):
             done, failed = [], []
@@ -395,21 +497,35 @@ class Engine:
                     done.append(ssid)
                 except Exception as e:
                     failed.append((ssid, str(e) or repr(e)))
+            for ssid, auth in extra:
+                try:
+                    if (self.wifi.add_login(ssid, auth, username, password, overwrite=False) or {}).get("adapters"):
+                        done.append(ssid)
+                except Exception as e:
+                    failed.append((ssid, str(e) or repr(e)))
             return {"ssids": done, "failed": failed, "source": source, "login": username is not None}
 
         return self._wifi_job("password", work, "wifi_password")
 
-    def request_wifi_measure(self, use_external=True, share_password=False):
-        if self.dual_running():                    # 외장 어댑터를 예비 자동 전환이 쓰는 중
-            self._emit("wifi_measured", data=None, error="예비 연결이 켜져 있어 측정할 수 없습니다. 설정에서 끈 뒤 측정하세요.")
+    def request_wifi_measure(self, use_external=True, share_password=False, verdict=None, skip_if_same_line=False):
+        """verdict: 진단을 멈춘 뒤 재는 자동 탐색이 넘기는 판정 (멈추면 current_verdict 를 못 씀. 12-02: 예전엔 이 판정이 사라져
+        회선 문제인데도 같은 공유기 후보까지 쟀음). skip_if_same_line: service.measure 참고 (자동 탐색만)."""
+        if self.dual_running() or self.vpn_running():   # 외장 어댑터를 예비 자동 전환·VPN 감시가 쓰는 중
+            what = "예비 연결이" if self.dual_running() else "VPN 감시가"
+            self._emit("wifi_measured", data=None, error=f"{what} 켜져 있어 측정할 수 없습니다. 설정에서 끈 뒤 측정하세요.")
             return False
-        act, verdict = self.main_activity(), self.current_verdict if self.state == DIAGNOSIS else None
+        act = self.main_activity()
+        if verdict is None:
+            verdict = self.current_verdict if self.state == DIAGNOSIS else None
         return self._wifi_job("measure", lambda p: self.wifi.measure(verdict, act, use_external, p,
-                                                                     share_password=share_password), "wifi_measured")
+                                                                     share_password=share_password,
+                                                                     skip_if_same_line=skip_if_same_line),
+                              "wifi_measured")
 
     def request_wifi_switch(self, best):
-        if self.dual_running():
-            self._emit("wifi_switched", data=None, error="예비 연결이 켜져 있어 전환할 수 없습니다. 설정에서 끈 뒤 하세요.")
+        if self.dual_running() or self.vpn_running():
+            what = "예비 연결이" if self.dual_running() else "VPN 감시가"
+            self._emit("wifi_switched", data=None, error=f"{what} 켜져 있어 전환할 수 없습니다. 설정에서 끈 뒤 하세요.")
             return False
         act = self.main_activity()
         return self._wifi_job("switch", lambda p: self.wifi.switch(best, act, p), "wifi_switched")
@@ -503,6 +619,17 @@ class Engine:
     def _require_idle(self):
         if self.state != IDLE:
             raise RuntimeError(f"현재 {self.state}입니다. 먼저 중지하세요.")
+
+    def _require_no_vpn(self, what):
+        """VPN 감시가 도는 동안에는 메인 측정을 시작하지 않는다 (12-03 사용자 결정, start_vpn 참고).
+        감시 스레드는 '꺼짐' 이벤트를 보낸 직후 끝나므로, 화면이 그 이벤트를 보고 바로 시작해도 되게 잠깐 기다려 본다."""
+        t = self._vpn_thread
+        if t is not None and t.is_alive():
+            t.join(0.5)
+        if self.vpn_running():
+            raise RuntimeError(f"VPN 감시 중에는 {what}할 수 없습니다. 설정에서 VPN 감시를 끈 뒤 다시 하세요.")
+        if self.vpn_kept():                     # 감시는 멈췄어도 출구 서버가 켜져 있으면 같은 문제 (외부 ping 이 터널을 탐)
+            raise RuntimeError(f"VPN 이 켜져 있어 {what}할 수 없습니다. 설정에서 VPN 을 끈 뒤 다시 하세요.")
 
     def _emit(self, type_, **data):
         self.events.put(Event(type_, data))

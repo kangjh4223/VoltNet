@@ -270,3 +270,56 @@ def test_extend_allowed_keeps_time_for_remaining_candidates():
     assert extend_allowed(100, 0, pc)               # 마지막 후보, 20초 남음
     assert extend_allowed(100, 1, pc)               # 20 - 15 = 5 → 딱 됨
     assert not extend_allowed(101, 1, pc)           # 19 - 15 = 4 < 5
+
+
+def test_copy_profile_enterprise_checked_before_add(monkeypatch):
+    """로그인하는 Wi-Fi(Enterprise)는 측정 어댑터로 복사하기 전에 이유를 돌려준다 (12-02 학교: 먼저 복사하면 외장이
+    WPA3-Enterprise 를 지원하지 않아 '어댑터 미지원'으로 잘못 끝났음. 실제로는 외장으로 한 번 로그인하면 WPA2 로 붙음)."""
+    import os
+    from netdiag.experimental import probe_live as pl
+    from netdiag.experimental.probe import ENTERPRISE_NOTE
+    calls = []
+    ent = ('<?xml version="1.0"?><WLANProfile><name>School</name><SSIDConfig><SSID><name>School</name></SSID>'
+           '</SSIDConfig><MSM><security><authEncryption><authentication>WPA3ENT</authentication>'
+           '<useOneX>true</useOneX></authEncryption></security></MSM></WLANProfile>')
+
+    def fake_run(cmd, *a, **k):
+        calls.append(cmd[2])
+        if cmd[2] == "export":
+            folder = next(x for x in cmd if x.startswith("folder="))[7:]
+            with open(os.path.join(folder, "p.xml"), "w", encoding="utf-8") as f:
+                f.write(ent)
+            return ""
+        return "The security or connectivity setting in profile is not supported"
+    monkeypatch.setattr(pl, "run", fake_run)
+    assert pl.copy_profile("Wi-Fi", "Wi-Fi 2", "School") == (None, ENTERPRISE_NOTE)
+    assert calls == ["export"]                       # add·delete 를 부르지 않음
+
+    calls.clear()                                    # 비밀번호 Wi-Fi 는 그대로 복사, 어댑터 미지원이면 그 이유
+    ent = ent.replace("WPA3ENT", "WPA3SAE").replace("<useOneX>true", "<useOneX>false")
+    name, why = pl.copy_profile("Wi-Fi", "Wi-Fi 2", "School")
+    assert name is None and "WPA3-Personal" in why and calls == ["export", "add"]
+
+
+def test_ip_config_fast_path(monkeypatch):
+    """ip_config 는 IP Helper API + psutil 로 (PowerShell 4.5초 → 수 ms, 12-02). 못 쓰면 PowerShell 로."""
+    import socket
+    import types
+    from netdiag.experimental import probe_live as pl
+    from netdiag.probes import winapi
+    ps = []
+    monkeypatch.setattr(pl, "_ps_ip_config", lambda a: (ps.append(a), ("ps", "ps", "ps"))[1])
+    monkeypatch.setattr(winapi, "adapters", lambda: [{"name": "Wi-Fi 2", "gateways": ["10.0.0.1"], "dns": ["10.0.0.53", "8.8.8.8"]},
+                                                     {"name": "Wi-Fi", "gateways": [], "dns": []}])
+    addr = lambda a: types.SimpleNamespace(family=socket.AF_INET, address=a)
+    fake = types.SimpleNamespace(net_if_addrs=lambda: {"Wi-Fi 2": [addr("169.254.1.2"), addr("10.0.0.7")],
+                                                       "Wi-Fi": [addr("169.254.9.9")]})
+    monkeypatch.setitem(__import__("sys").modules, "psutil", fake)
+    assert pl.ip_config("Wi-Fi 2") == ("10.0.0.7", "10.0.0.1", "10.0.0.53")
+    assert pl.ip_config("Wi-Fi") == (None, None, None)              # 아직 IP·게이트웨이 없음 (connect 가 기다림)
+    assert ps == []
+    assert pl.ip_config("Ethernet") == ("ps", "ps", "ps") and ps == ["Ethernet"]   # 그 이름 어댑터를 못 찾으면 예전 길
+    monkeypatch.setattr(winapi, "default_route", lambda: {"interface": "Wi-Fi 2"})
+    assert pl.default_route() == "Wi-Fi 2"
+    monkeypatch.setattr(winapi, "default_route", lambda: {})
+    assert pl.default_route() == ""                                  # 기본 경로 없음

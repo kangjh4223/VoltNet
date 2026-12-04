@@ -547,7 +547,7 @@ SETTLE_HELP = "정답 구간 시작 직후는 평가에서 빼기 (값 없이 �
 
 def main(argv=None):
     force_utf8_stdio()
-    p = argparse.ArgumentParser(prog="netdiag", description="기준 비교 네트워크 진단")
+    p = argparse.ArgumentParser(prog="netdiag", description="VoltNet: 기준 비교 네트워크 진단")
     p.add_argument("--db", default=DEFAULT_DB_PATH)
     p.add_argument("--config", default=None)
     sub = p.add_subparsers(dest="cmd", required=True)

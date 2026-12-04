@@ -190,6 +190,48 @@ def test_auto_search_then_auto_switch():
     win._closing = True
     win.close()
 
+def test_auto_search_skips_when_all_same_line_internal_only():
+    """12-02: 회선 문제 + 내장만 + 기억상 후보가 모두 같은 회선이면 자동 탐색이 재지 않고 알림 (재면 끊김만 생김).
+    후보를 빼지는 않으므로(11-21 결정) 빠른 측정을 직접 누르면 잰다. 판정은 자동 탐색이 넘김."""
+    import types
+    from netdiag.analysis.rules import CONGESTION, ISP
+    svc = SimWifiService(delay=0.01, external=None)
+    svc.same_line_only = ["SIM_WiFi_5G"]
+    app, eng, win = _scan_window(svc)
+    notes = []
+    win.notify = lambda title, text, **k: notes.append(title) or True
+    win.prefs.set("switch/auto_search", True)
+    win._maybe_auto_search(types.SimpleNamespace(verdict=ISP))
+    assert _pump(app, 5, lambda: notes and eng.wifi_busy is None)
+    assert "갈아탈 곳이 없을 가능성이 높습니다" in notes and svc.current == "SIM_WiFi"
+    win._auto_last = 0                                               # 5분 기다림 없이 다시
+    notes.clear()
+    win._maybe_auto_search(types.SimpleNamespace(verdict=CONGESTION))  # 회선 문제가 아니면 그대로 잼
+    assert _pump(app, 5, lambda: "갈아탈 곳이 없을 가능성이 높습니다" not in notes and notes and eng.wifi_busy is None)
+    assert "갈아탈 곳이 없을 가능성이 높습니다" not in notes
+    win._closing = True
+    win.close()
+
+
+def test_request_measure_passes_verdict_after_stop():
+    """진단을 멈춘 뒤에도 자동 탐색이 넘긴 판정으로 잰다 (예전엔 멈추면 판정이 사라져 원인 규칙이 안 먹었음)."""
+    from netdiag.analysis.rules import ISP
+    seen = {}
+    svc = SimWifiService(delay=0.01, external=None)
+    real = svc.measure
+
+    def spy(verdict=None, *a, **k):
+        seen["verdict"], seen["skip"] = verdict, k.get("skip_if_same_line")
+        return real(verdict, *a, **k)
+    svc.measure = spy
+    app, eng, win = _scan_window(svc)
+    assert eng.request_wifi_measure(verdict=ISP, skip_if_same_line=True)
+    assert _pump(app, 5, lambda: eng.wifi_busy is None)
+    assert seen == {"verdict": ISP, "skip": True}
+    win._closing = True
+    win.close()
+
+
 def test_dual_toggle_runs_and_reports():
     """예비 자동 전환 (설정 스위치): 켜면 백그라운드에서 돌고, 전환·복귀를 알림 (11-27 판정 기록 칸 대신 dual_notices), 도는 동안 탐색 측정은 막음, 끄면 멈춤."""
     svc = SimWifiService(delay=0.05, external="Wi-Fi 2")
@@ -329,6 +371,19 @@ def test_leftover_cleanup_on_start_and_replug():
     win.ctl._mark_adapter_dirty()
     assert _pump(app, 10, lambda: s.pending_left == 0 and svc.pending is None)
     assert "원래대로 돌렸습니다" in win.toast.text() and "인식됨" in s.adapter_row.desc.text()
+    win._closing = True
+    win.close()
+
+
+def test_leftover_exit_node_notice_on_start():
+    """지난번에 프로그램이 강제로 끝나 켜진 채 남은 출구 서버: 앱을 켤 때 끄고 알림 (12-03 최종 점검)."""
+    svc = SimWifiService(delay=0.02, external="Wi-Fi 2")
+    svc.pending = {"vpn": "sim-exit"}
+    app, eng, win = _scan_window(svc)
+    notes = []
+    win.notify = lambda title, text, **k: notes.append(title) or True
+    assert _pump(app, 10, lambda: "켜진 채 남은 출구 서버(sim-exit)를 껐습니다" in win.toast.text())
+    assert notes == ["VPN 출구 서버를 껐습니다"] and svc.pending is None
     win._closing = True
     win.close()
 
@@ -636,5 +691,235 @@ def test_rail_highlight_moves_on_real_mouse_click():
     assert r.sliding() and r.presence(home) == 1.0 and r.presence(base) == 0.0   # 출발 = 홈, 새 칸은 아직 안 칠함
     assert _pump(app, 2, lambda: not r.sliding() and win._fade is None)
     assert r.presence(base) == 1.0 and r.presence(home) == 0.0
+    win._closing = True
+    win.close()
+
+
+def test_login_fills_band_siblings():
+    """아이디·비밀번호를 한 번 넣으면 같은 이름의 다른 대역에도 (12-02). 이미 넣은 곳은 건드리지 않음."""
+    svc = SimWifiService(delay=0.01, external="Wi-Fi 2")
+    school = next(r for r in SimWifiService.ROWS if r["ssid"] == "School")
+    svc.ROWS = SimWifiService.ROWS + [dict(school, ssid="School_5G", best={"rssi_dbm": -58, "band": "5", "channel": 40})]
+    app, eng, win = _scan_window(svc)
+    win.rail.btns["scan"].click()
+    assert _pump(app, 5, lambda: win.scan.scan is not None and eng.wifi_busy is None)
+    asked = []
+    win._ask_login = lambda ssids, extra=(): (asked.append(list(extra)), ("2024123", "pw", True))[1]
+    win.scan.loginRequested.emit([("School", "wpa3_ent")])
+    assert _pump(app, 5, lambda: eng.wifi_busy is None and "School_5G" in getattr(svc, "entered", {}))
+    assert asked == [["School_5G"]] and svc.entered["School_5G"] == ("2024123", "pw")
+    svc.entered["School_5G"] = ("old", "kept")                       # 이미 있는 다른 대역은 그대로
+    win._ask_login = lambda ssids, extra=(): ("2024123", "pw2", True)
+    win.scan.loginRequested.emit([("School", "wpa3_ent")])
+    assert _pump(app, 5, lambda: eng.wifi_busy is None and svc.entered["School"] == ("2024123", "pw2"))
+    assert svc.entered["School_5G"] == ("old", "kept")
+    win._closing = True
+    win.close()
+
+
+def test_login_dialog_sibling_checkbox():
+    from netdiag.ui.app import make_app
+    from netdiag.ui.screens.scan import PasswordDialog
+    make_app()
+    d = PasswordDialog(["School"], login=True, extra=["School_5G"])
+    assert d.also is not None and d.include_extra() and "School_5G" in d.also.text()
+    d.also.setChecked(False)
+    assert not d.include_extra()
+    assert PasswordDialog(["School"], login=True).also is None
+
+
+def test_vpn_watch_toggle_runs_and_reports():
+    """VPN 감시 (설정 'VPN', 12-03): 서버 목록 → 켜면 돌고 상태를 보여 줌, 넘김·복귀를 알림 + 판정 기록,
+    도는 동안 예비 연결·탐색 측정은 막음, 끄면 멈춤. 켜기는 저장하지 않음 (서버만 기억)."""
+    svc = SimWifiService(delay=0.05, external="Wi-Fi 2")
+    svc.vpn_script = [("base", {"gw": 3, "srv": 40, "ext": 45}),
+                      ("poll", {"state": "primary"}),
+                      ("switch", {"done": True, "state": "try_switch"}),
+                      ("poll", {"state": "backup"}),
+                      ("return", {"done": True, "state": "try_return"})]
+    app, eng, win = _scan_window(svc)
+    win.rail.settings.click()
+    s = win.settings_scr
+    assert _pump(app, 3, lambda: s.vpn.isEnabled() and s.selected_vpn_server() == "sim-exit")
+    assert win.prefs.get("vpn/server") == "sim-exit"
+    assert "(꺼짐)" in s.vpn_combo.itemText(1)                       # 꺼진 서버는 보이지만 못 고름
+    s.vpn.click()
+    assert _pump(app, 3, eng.vpn_running) and s.vpn.isChecked()
+    assert _pump(app, 3, lambda: not s.dual.isEnabled() and win.scan.locked)    # 같은 외장을 쓰는 기능은 막음
+    titles = lambda: [e[0] for e in win.dual_notices]
+    assert _pump(app, 5, lambda: "VPN: 예비 Wi-Fi 로 넘김" in titles() and "VPN: 원래 Wi-Fi 로 복귀" in titles())
+    assert "sim-exit" in s.vpn_row.desc.text()
+    assert not eng.request_wifi_measure() and not eng.start_dual()
+    s.vpn.click()                                                    # 끄기
+    assert _pump(app, 3, lambda: not eng.vpn_running() and not s.vpn.isChecked() and s.dual.isEnabled())
+    assert _pump(app, 3, lambda: not win.scan.locked)
+    win._closing = True
+    win.close()
+
+
+def test_vpn_while_dual_runs_asks_then_turns_dual_off():
+    """예비 연결이 켜져 있어도 VPN 감시를 누를 수 있고, 묻고 나서 예비 연결을 끈 뒤 켬 (12-03 사용자: 툴팁에만 이유가 있어
+    왜 안 켜지는지 몰랐음, VPN 감시는 예비 연결 없이 외장을 바로 씀). 취소면 그대로. Engine 은 둘을 동시에 안 돌림."""
+    svc = SimWifiService(delay=0.05, external="Wi-Fi 2")
+    app, eng, win = _scan_window(svc)
+    win.rail.settings.click()
+    s = win.settings_scr
+    assert _pump(app, 3, lambda: s.dual.isEnabled() and s.selected_vpn_server())
+    s.dual.click()
+    assert _pump(app, 3, lambda: eng.dual_running() and s.vpn.isEnabled()
+                 and "VPN 감시를 켜면 예비 연결은 꺼집니다" in s.vpn_row.desc.text())   # 이유를 보이는 글씨로
+    assert not eng.start_vpn("sim-exit")                             # Engine 은 동시에 안 돌림
+    asked = []
+    win._ask = lambda *a, **k: asked.append(a) or False              # 취소
+    s.vpn.click()
+    assert asked and eng.dual_running() and not eng.vpn_running() and not s.vpn.isChecked()
+    win._ask = lambda *a, **k: True                                  # 예비 연결 끄고 켜기
+    s.vpn.click()
+    assert _pump(app, 5, lambda: not eng.dual_running() and eng.vpn_running())
+    assert not win.prefs.get("switch/dual") and not s.dual.isChecked() and s.vpn.isChecked()
+    eng.stop_vpn(wait=2)
+    win._closing = True
+    win.close()
+
+
+def test_vpn_needs_external_and_stops_when_unplugged():
+    """VPN 감시는 외장으로 넘기는 기능이라 외장이 있어야 켤 수 있고, 도중에 뽑으면 멈춤 (12-03 사용자). 다시 꽂아도 자동으로 안 켬."""
+    svc = SimWifiService(delay=0.02, external=None)
+    app, eng, win = _scan_window(svc)
+    ctl, s = win.ctl, win.settings_scr
+    win.rail.settings.click()
+    assert _pump(app, 5, lambda: s.selected_vpn_server() == "sim-exit" and "인식되지 않음" in s.adapter_row.desc.text())
+    assert not s.vpn.isEnabled() and "외장 어댑터가 인식될 때만" in s.vpn_row.desc.text()
+    win._vpn(True)                                                   # 화면을 거치지 않고 눌러도 켜지 않음
+    assert not eng.vpn_running() and "인식되지 않아" in s.vpn_row.desc.text()
+    svc.external = "Wi-Fi 2"                                         # 꽂음
+    ctl._mark_adapter_dirty()
+    assert _pump(app, 10, lambda: s.vpn.isEnabled())
+    s.vpn.click()
+    assert _pump(app, 5, eng.vpn_running)
+    svc.external = None                                              # 도는 중에 뽑음
+    ctl._mark_adapter_dirty()
+    assert _pump(app, 10, lambda: not eng.vpn_running() and "빠져 자동 넘기기를 멈췄습니다" in s.vpn_row.desc.text())
+    assert not s.vpn.isEnabled() and not s.vpn.isChecked()
+    # 서버는 살아 있으니 VPN 은 켜 둠 (12-03 사용자 결정): 'VPN 켜짐 (감시 멈춤)' + [VPN 끄기], 메인 측정은 계속 막음
+    assert "계속 켜져 있습니다" in s.vpn_row.desc.text() and eng.vpn_kept() == "sim-exit" and svc.vpn_on == "sim-exit"
+    assert s.vpn_kept_row.isVisibleTo(s) and "sim-exit" in s.vpn_kept_row.desc.text()
+    import pytest
+    with pytest.raises(RuntimeError, match="VPN 이 켜져 있어"):
+        eng._require_no_vpn("진단")
+    svc.external = "Wi-Fi 2"                                         # 다시 꽂아도 자동으로 켜지 않음
+    ctl._mark_adapter_dirty()
+    assert _pump(app, 10, lambda: s.vpn.isEnabled()) and not eng.vpn_running() and eng.vpn_kept() == "sim-exit"
+    s.vpn_off_btn.click()                                            # [VPN 끄기]
+    assert _pump(app, 5, lambda: eng.vpn_kept() is None and not s.vpn_kept_row.isVisibleTo(s))
+    assert svc.vpn_on is None
+    eng._require_no_vpn("진단")                                       # 이제 막지 않음
+    win._closing = True
+    win.close()
+
+
+def test_vpn_tray_and_windows_notices():
+    """VPN 감시와 알림 영역 (12-03 사용자): 마우스를 올리면 둘째 줄에 VPN 감시 상태, 메뉴 'VPN 감시 끄기'(도는 중만),
+    창을 안 볼 때 넘김·복귀·넘기지 못함·멈춤을 Windows 알림으로."""
+    from netdiag.ui.tray import Tray
+    svc = SimWifiService(delay=0.05, external="Wi-Fi 2")
+    svc.vpn_script = [("poll", {"state": "primary"}),
+                      ("switch", {"done": False, "can_switch": True}),       # 넘기지 못함
+                      ("switch", {"done": True, "can_switch": True}),
+                      ("poll", {"state": "backup"}),
+                      ("return", {"done": True})]
+    app, eng, win = _scan_window(svc)
+    tray = Tray(win, app.windowIcon())
+    win.attach_tray(tray)
+    notes = []
+    tray.notify = lambda title, msg, kind=None: notes.append(title)
+    win.should_notify = lambda: True                                 # 창을 안 보고 있는 것처럼
+    assert not tray.act_vpn.isVisible() and "VPN" not in tray.icon.toolTip()
+    win.rail.settings.click()
+    s = win.settings_scr
+    assert _pump(app, 3, lambda: s.vpn.isEnabled())
+    s.vpn.click()
+    assert _pump(app, 3, lambda: tray.act_vpn.isVisible() and "VPN 감시 · " in tray.icon.toolTip())
+    assert _pump(app, 5, lambda: "VPN: 원래 Wi-Fi 로 복귀" in notes)
+    assert notes[:3] == ["VPN: 예비로 넘기지 못했습니다", "VPN: 예비 Wi-Fi 로 넘김", "VPN: 원래 Wi-Fi 로 복귀"]
+    assert "예비 사용 중" in tray.icon.toolTip() or "지켜보는 중" in tray.icon.toolTip()
+    tray.stop_vpn()                                                  # 메뉴 'VPN 감시 끄기'
+    assert _pump(app, 3, lambda: not eng.vpn_running() and not tray.act_vpn.isVisible()
+                 and "VPN" not in tray.icon.toolTip() and not s.vpn.isChecked())
+    win._closing = True
+    win.close()
+    tray.remove()
+
+
+def test_vpn_stop_error_sends_windows_notice():
+    svc = SimWifiService(delay=0.05, external="Wi-Fi 2")
+    svc.SIM_VPN_SERVERS = [{"name": "sim-exit", "online": True, "os": "linux"}]
+    app, eng, win = _scan_window(svc)
+    notes = []
+    win.notify = lambda title, text, **k: notes.append((title, k.get("warn"))) or True
+    win.rail.settings.click()
+    s = win.settings_scr
+    assert _pump(app, 3, lambda: s.vpn.isEnabled())
+    svc.SIM_VPN_SERVERS = [{"name": "sim-exit", "online": False, "os": "linux"}]   # 켜는 사이 서버가 꺼짐
+    s.vpn.click()
+    assert _pump(app, 3, lambda: ("VPN 감시를 멈췄습니다", True) in notes and "멈춤" in s.vpn_row.desc.text())
+    win._closing = True
+    win.close()
+
+
+def test_vpn_and_main_measurement_block_each_other():
+    """VPN 감시와 기준점 측정·진단은 함께 못 씀 (12-03 사용자 결정): 출구 서버를 켜면 메인 측정의 외부·통신사 ping 이 막혀
+    틀린 기준점이 저장되고 진단이 오판함. 감시 중에는 시작 버튼을 막고 이유를 보이고 Engine 도 거절, 측정 중에는 감시를 못 켬."""
+    from netdiag.engine import DIAGNOSIS, IDLE
+    svc = SimWifiService(delay=0.05, external="Wi-Fi 2")
+    app, eng, win = _scan_window(svc)
+    ctl, s = win.ctl, win.settings_scr
+    win.rail.settings.click()
+    assert _pump(app, 3, lambda: s.vpn.isEnabled())
+    s.vpn.click()
+    assert _pump(app, 3, lambda: eng.vpn_running() and not win.home.diag_btn.isEnabled())
+    assert "VPN 감시 중에는 진단할 수 없습니다" in win.home.lock_lb.text()
+    assert not win.idle.btn.isEnabled() and "VPN 감시 중" in win.idle.lock_lb.text()
+    win.first.name_edit.setText("집")
+    assert not win.first.start_btn.isEnabled() and "VPN 감시 중에는 기준점" in win.first.lock_lb.text()
+    for start in (lambda: eng.start_diagnosis(), lambda: eng.start_baseline("집")):   # 화면을 거치지 않아도 거절
+        with pytest.raises(RuntimeError, match="VPN 감시 중"):
+            start()
+    assert eng.state == IDLE and not eng.storage.list_sessions()
+    s.vpn.click()                                                    # 끄면 풀림
+    assert _pump(app, 3, lambda: not eng.vpn_running() and win.home.diag_btn.isEnabled() and win.idle.btn.isEnabled())
+    assert win.first.start_btn.isEnabled() and not win.home.lock_lb.text()
+    ctl.start_diagnosis(None)                                        # 진단 중에는 감시를 못 켬
+    assert _pump(app, 5, lambda: eng.state == DIAGNOSIS)
+    assert not eng.start_vpn("sim-exit")
+    s.vpn.click()
+    assert not eng.vpn_running() and not s.vpn.isChecked() and "진단 중에는 VPN 감시를 켤 수 없습니다" in s.vpn_row.desc.text()
+    ctl.stop()
+    assert _pump(app, 8, lambda: eng.state == IDLE)
+    win._closing = True
+    win.close()
+
+def test_vpn_watch_only_and_alert_notices():
+    """넘길 수 없는 상태와 넘기지 않은 문제를 알림 (12-03 최종 점검): 시작할 때 '예비로 넘길 수 없습니다' + 상태 줄 '예비 없음',
+    문제로 판단했지만 넘길 곳이 없으면 '넘기지 않았습니다', 예비가 죽어 바로 돌아온 복귀는 이유를 붙임."""
+    svc = SimWifiService(delay=0.05, external="Wi-Fi 2")
+    svc.vpn_start = {"backup": None, "backup_ssid": None, "no_backup": "외장 어댑터(Wi-Fi 2)가 Wi-Fi 에 연결되어 있지 않습니다"}
+    svc.vpn_script = [("poll", {"state": "primary"}),
+                      ("alert", {"kind": "line", "kind_ko": "지금 Wi-Fi 의 회선 문제", "why": svc.vpn_start["no_backup"]}),
+                      ("return", {"done": True, "forced": True})]
+    app, eng, win = _scan_window(svc)
+    notes = []
+    win.notify = lambda title, text, **k: notes.append((title, text, k.get("warn"))) or True
+    win.rail.settings.click()
+    s = win.settings_scr
+    assert _pump(app, 3, lambda: s.vpn.isEnabled())
+    s.vpn.click()
+    assert _pump(app, 5, lambda: len(notes) >= 3)
+    assert notes[0][0] == "VPN 감시: 예비로 넘길 수 없습니다" and "연결되어 있지 않습니다" in notes[0][1] and notes[0][2]
+    assert notes[1][0] == "VPN: 회선이 나쁘지만 넘기지 않았습니다" and "지금 Wi-Fi 의 회선 문제로 보입니다" in notes[1][1]
+    assert notes[2][1] == "예비 Wi-Fi 가 응답하지 않아 원래 Wi-Fi 로 되돌렸습니다."
+    assert "예비 없음 (넘기지 않음)" in s.vpn_row.desc.text()
+    assert "VPN: 회선이 나쁘지만 넘기지 않았습니다" in [e[0] for e in win.dual_notices]
+    eng.stop_vpn(wait=2)
     win._closing = True
     win.close()

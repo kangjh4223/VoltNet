@@ -41,14 +41,21 @@ def _save(items, path=None):
 
 
 def add(ssid, profile, guid, source, path=None):
-    """source: 'password'(입력) / 'sibling:<원래 프로필>'(같은 공유기 다른 대역)."""
-    items = [p for p in load(path) if p["ssid"] != ssid]
-    items.append({"ssid": ssid, "profile": profile, "guid": norm_guid(guid), "source": source})
+    """source: 'password'(입력) / 'sibling:<원래 프로필>'(같은 공유기 다른 대역) / 'login'(아이디·비밀번호).
+    같은 SSID 라도 어댑터(GUID)가 다르면 따로 기록 (아이디·비밀번호는 내장·외장에 같이 만들 수 있음, 12-02)."""
+    g = norm_guid(guid)
+    items = [p for p in load(path) if not (p["ssid"] == ssid and p.get("guid") == g)]
+    items.append({"ssid": ssid, "profile": profile, "guid": g, "source": source})
     return _save(items, path)
 
 
 def get(ssid, path=None):
     return next((p for p in load(path) if p["ssid"] == ssid), None)
+
+
+def entries(ssid, path=None):
+    """그 SSID 로 만든 프로필 기록 전부 (어댑터마다 하나)."""
+    return [p for p in load(path) if p["ssid"] == ssid]
 
 
 def drop(ssid, path=None):

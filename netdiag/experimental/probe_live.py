@@ -428,7 +428,34 @@ def driverless_usb():
 
 
 def ip_config(alias):
-    """(ipv4, gateway, dns_server) — 그 인터페이스 것만 (기본 경로와 무관)."""
+    """(ipv4, gateway, dns_server) — 그 인터페이스 것만 (기본 경로와 무관). IP 를 아직 못 받았으면(또는 169.254) ip=None,
+    게이트웨이가 없으면 gw=None (connect 는 둘 다 잡힐 때까지 기다림).
+    IP Helper API(게이트웨이·DNS) + psutil(IPv4)로 읽는다 (12-02: PowerShell `Get-NetIPConfiguration` 은 한 번에 약 4.5초라
+    연결 한 번(집 중앙값 6.3초)의 대부분이었음 → 수 ms). 못 쓰면(psutil 없음 등) 예전처럼 PowerShell."""
+    fast = _fast_ip_config(alias)
+    return fast if fast is not None else _ps_ip_config(alias)
+
+
+def _fast_ip_config(alias):
+    """ip_config 의 빠른 길. 읽을 수 없으면 None (어댑터 목록을 못 읽음·psutil 없음·그 이름 어댑터 없음)."""
+    try:
+        import socket
+        import psutil
+        from netdiag.probes import winapi
+        a = next((x for x in winapi.adapters() if x.get("name") == alias), None)
+        if a is None:
+            return None
+        ips = [x.address for x in psutil.net_if_addrs().get(alias, []) if x.family == socket.AF_INET]
+    except Exception:
+        return None
+    ip = next((i for i in ips if i and not i.startswith("169.254.")), None)
+    gw = a["gateways"][0] if a.get("gateways") else None
+    dns = a["dns"][0] if a.get("dns") else None
+    return ip, gw, dns
+
+
+def _ps_ip_config(alias):
+    """ip_config 의 예전 길 (PowerShell, 약 4.5초)."""
     script = (f"$c = Get-NetIPConfiguration -InterfaceAlias '{alias}' -ErrorAction SilentlyContinue; "
               "if ($c) { $d = ($c.DNSServer | Where-Object AddressFamily -eq 2).ServerAddresses; "
               "\"$($c.IPv4Address.IPAddress)|$($c.IPv4DefaultGateway.NextHop)|$($d -join ',')\" }")
@@ -491,10 +518,11 @@ def _on_iface(alias, fn):
     raise RuntimeError("Wi-Fi 어댑터를 찾지 못했습니다")
 
 
-def set_profile_xml(alias, xml):
-    """프로필 XML 을 alias 에 등록 (파일 없이, 이 사용자에게만). 반환 (성공, 실패 이유)."""
+def set_profile_xml(alias, xml, all_users=False):
+    """프로필 XML 을 alias 에 등록 (파일 없이, 기본은 이 사용자에게만). 반환 (성공, 실패 이유).
+    all_users=True: 모든 사용자 프로필 (아이디·비밀번호 Wi-Fi, wlanapi.set_profile 참고)."""
     from netdiag.experimental import wlanapi
-    return _on_iface(alias, lambda w, g: wlanapi.set_profile(w, g, xml))
+    return _on_iface(alias, lambda w, g: wlanapi.set_profile(w, g, xml, all_users=all_users))
 
 
 def set_login(alias, name, user_xml):
@@ -512,8 +540,10 @@ def profile_xml(alias, name):
 def copy_profile(src_alias, dst_alias, name):
     """src 인터페이스의 저장된 프로필을 dst 에 임시로 복사 (비밀번호는 암호화된 채로, 수동 연결).
     반환: (프로필 이름 또는 None, 못 쓰는 이유 또는 "").
-    어댑터가 보안 방식을 지원하지 않으면 그 이유, Enterprise(로그인하는 Wi-Fi)면 복사본은 지우고 그 이유
-    (로그인 정보가 안 옮겨져서 연결해도 시간 초과만 난다)."""
+    Enterprise(로그인하는 Wi-Fi)면 **복사하기 전에** 그 이유를 돌려준다 (로그인 정보가 안 옮겨져서 연결해도 시간 초과만 난다).
+    예전엔 먼저 복사해서, 외장이 WPA3-Enterprise 를 지원하지 않으면 '어댑터 미지원'으로 끝났다. 그런데 학교 AP 는 WPA2-Enterprise
+    도 받아 주는 겸용이라 외장으로 한 번 직접 로그인하면 붙는다 (2026-12-02 학교 실기). 그 밖에는 어댑터가 보안 방식을
+    지원하지 않으면 그 이유."""
     import glob
     import shutil
     import tempfile
@@ -526,6 +556,9 @@ def copy_profile(src_alias, dst_alias, name):
             return None, "프로필을 내보내지 못함"
         with open(files[0], encoding="utf-8-sig") as f:
             xml = manual_profile_xml(f.read())
+        why = profile_copy_problem(xml)
+        if why:
+            return None, why
         with open(files[0], "w", encoding="utf-8") as f:
             f.write(xml)
         out = run(["netsh", "wlan", "add", "profile", f"filename={files[0]}", f"interface={dst_alias}", "user=current"])
@@ -534,18 +567,33 @@ def copy_profile(src_alias, dst_alias, name):
     why = add_profile_problem(out, xml)
     if why:
         return None, why
-    why = profile_copy_problem(xml)
-    if why:
-        delete_profile(dst_alias, name)
-        return None, why
     return name, ""
 
 
 def default_route():
-    """지금 기본 경로(0.0.0.0/0)의 인터페이스 이름. Windows 처럼 경로 메트릭 + 인터페이스 메트릭이 가장 작은 것."""
+    """지금 기본 경로(0.0.0.0/0)의 인터페이스 이름. Windows 처럼 경로 메트릭 + 인터페이스 메트릭이 가장 작은 것.
+    IP Helper API(`probes.winapi.default_route`, GetBestInterface: 라우트 + 인터페이스 메트릭)로 읽는다 (12-02: PowerShell
+    `Get-NetRoute` 는 한 번에 약 1.2초라, 경로가 바뀌길 0.5초 간격으로 기다리는 곳에서 느렸음 → 약 5ms). 못 쓰면 PowerShell."""
+    try:
+        from netdiag.probes import winapi
+        return winapi.default_route().get("interface") or ""
+    except Exception:
+        pass
     return run(["powershell", "-NoProfile", "-NonInteractive", "-Command",
                 "(Get-NetRoute -DestinationPrefix 0.0.0.0/0 | Sort-Object { $_.RouteMetric + $_.InterfaceMetric } | "
                 "Select-Object -First 1).InterfaceAlias"]).strip()
+
+
+RESCAN_WAIT_SEC = 4.0   # 연결 요청이 거절됐을 때 다시 스캔하고 기다리는 시간
+
+
+def rescan(alias, wait_sec=RESCAN_WAIT_SEC):
+    """alias 어댑터로 주변 Wi-Fi 를 새로 스캔 (WlanScan). 스캔했으면 True, 어댑터·API 를 못 쓰면 False."""
+    try:
+        _on_iface(alias, lambda w, g: w.scan(g, wait_sec))
+        return True
+    except Exception:
+        return False
 
 
 def disconnect(alias):
@@ -579,6 +627,12 @@ def connect(alias, profile, ssid, timeout=20.0, retries=2, trace=None):
     tries, other, t_req = 0, None, t0
     if not (cur.get("connected") and cur.get("ssid") == ssid):
         ok, out = request()
+        if not ok and rescan(alias):
+            # 이 어댑터의 주변 목록에 그 네트워크가 아직 없으면 Windows 가 요청을 바로 거절함 ('프로필에 지정된 네트워크에
+            # 연결할 수 없습니다'). 계기 (2026-11-29 집, bench 2번): 5G·무밴드 이름에 붙어 있던 내장이 2.4G 를 목록에 안 갖고
+            # 있어서 원래 Wi-Fi 로 못 돌아오고 라운드가 빠짐. 직접 스캔하자 바로 붙음 → 스캔하고 한 번 더 요청
+            log(None, "스캔")
+            ok, out = request()
         if not ok:
             return False, time.perf_counter() - t0, (None, None, None), f"연결 요청 실패: {out.strip()[:80]}"
         t_req = time.perf_counter()

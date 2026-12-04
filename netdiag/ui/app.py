@@ -1,7 +1,6 @@
 """화면 실행 (python -m netdiag ui). QApplication + 글꼴·스타일 + 메인 창."""
 import sys
 
-from PySide6.QtCore import Qt
 from PySide6.QtGui import QFont
 from PySide6.QtWidgets import QApplication
 
@@ -20,11 +19,10 @@ def make_app():
             ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("netdiag.ui")
         except (AttributeError, OSError):
             pass
-    try:                                    # Windows 제목 표시줄·기본 대화상자도 어두운 색으로 (Qt 6.8+)
-        app.styleHints().setColorScheme(Qt.ColorScheme.Dark if theme.MODE == "dark" else Qt.ColorScheme.Light)
-    except AttributeError:
-        pass
+    from netdiag.ui.retheme import color_scheme
+    color_scheme(app)                       # Windows 제목 표시줄·기본 대화상자도 어두운 색으로 (Qt 6.8+)
     font, mono = theme.pick_font(), theme.pick_font(theme.MONO_CANDIDATES)
+    app._netdiag_fonts = (font, mono)       # 테마를 바로 바꿀 때 스타일시트를 같은 글꼴로 다시 만들려고 (retheme.py)
     if font:
         app.setFont(QFont(font, 10))
     app.setStyleSheet(theme.stylesheet(font, mono))

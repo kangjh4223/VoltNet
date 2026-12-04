@@ -8,7 +8,10 @@
 
 3. 아이디·비밀번호 (학교·회사 Enterprise, 11-23): PEAP(MSCHAPv2) 프로필 + 사용자 정보(WlanSetProfileEapXmlUserData).
    서버 인증서 확인은 켠 채 (끄면 가짜 Wi-Fi 가 아이디·비밀번호를 가로챌 수 있음) → 처음 연결 때 Windows 가 인증서를 물을 수 있다.
-   학교 Wi-Fi 는 WPA3-Enterprise 라 외장 어댑터가 지원하지 않아 내장으로만 쓸 수 있다.
+   학교 Wi-Fi 는 WPA3-Enterprise 이고 외장 어댑터(MediaTek USB)는 WPA3-Enterprise 를 지원하지 않지만, 학교 AP 가
+   WPA2-Enterprise 도 받아 주는 겸용이라 Windows 설정에서 외장으로 한 번 로그인하면 WPA2 로 붙는다 (6GHz 는 WPA3 만이라
+   외장은 5GHz 까지. 2026-12-02 실기). 이 입력 기능은 내장·외장 중 프로필이 없는 쪽마다 만들고, WPA3-Enterprise 를
+   지원하지 않는 어댑터에는 WPA2-Enterprise 로 만든다 (`enterprise_auth_tries`).
 """
 import re
 from xml.sax.saxutils import escape
@@ -59,11 +62,62 @@ def login_problem(username, password):
     return None
 
 
-def peap_profile_xml(ssid, auth):
-    """아이디·비밀번호 Wi-Fi(PEAP-MSCHAPv2) 프로필. 아이디·비밀번호는 여기 안 들어가고 따로(eap_user_xml) 넣는다.
-    서버 인증서 확인은 켜 둔다 (신뢰할 루트 인증서는 비워 둠 → 처음 연결 때 Windows 가 사용자에게 물음). 수동 연결."""
+def enterprise_auth_tries(auth):
+    """아이디·비밀번호 Wi-Fi 프로필을 만들 때 시도할 인증 방식 순서. WPA3-Enterprise 면 어댑터가 지원하지 않을 때를 대비해
+    WPA2-Enterprise 도 (학교 AP 는 둘 다 받는 겸용, 외장 MediaTek USB 는 WPA3 기업용 미지원. 12-02)."""
+    if auth in ("wpa3_ent", "wpa3"):
+        return [auth, "rsna"]
+    return [auth if auth in ENT_AUTH else "rsna"]
+
+
+def server_trust(xml):
+    """저장된 아이디·비밀번호 Wi-Fi 프로필에서 서버 인증서 확인 정보: {"roots": [믿는 루트 인증서 지문], "names": 서버 이름}.
+    사용자가 처음 연결 때 받아들인 학교 루트 인증서가 여기 남는다. 없으면 None (12-02)."""
+    if not xml or not re.search(r"<useOneX>\s*true\s*</useOneX>", xml, re.I):
+        return None
+    m = re.search(r"<ServerValidation>(.*?)</ServerValidation>", xml, re.S)
+    if not m:
+        return None
+    roots = [r.strip() for r in re.findall(r"<TrustedRootCA>([^<]*)</TrustedRootCA>", m.group(1)) if r.strip()]
+    n = re.search(r"<ServerNames>([^<]*)</ServerNames>", m.group(1))
+    if not roots:
+        return None
+    return {"roots": roots, "names": (n.group(1).strip() if n else "")}
+
+
+def retarget_enterprise_xml(xml, ssid, auth):
+    """저장된 아이디·비밀번호 Wi-Fi 프로필(내보낸 것, 아이디·비밀번호는 안 들어 있음)을 다른 이름·어댑터용으로: 이름·SSID 를
+    바꾸고 인증·암호화를 auth 로, 수동 연결로. 인증서 확인 설정은 **그대로** (사용자가 이미 받아들인 학교 루트 인증서와 Windows 가
+    기록한 확인 방식. 12-02 학교: 프로그램이 새로 짠 설정은 인증서를 넣어도 뒤에서 연결하면 인증 중에 멈췄음).
+    Enterprise 가 아니면 None."""
+    if not xml or not re.search(r"<useOneX>\s*true\s*</useOneX>", xml, re.I):
+        return None
     a, e = ENT_AUTH.get(auth, ENT_AUTH["rsna"])
     s = escape(ssid)
+    out = re.sub(r"<name>.*?</name>", f"<name>{s}</name>", xml, count=1, flags=re.S)
+    out = re.sub(r"<SSIDConfig>.*?</SSIDConfig>", f"<SSIDConfig><SSID><name>{s}</name></SSID></SSIDConfig>", out,
+                 count=1, flags=re.S)
+    if "<connectionMode>" in out:
+        out = re.sub(r"<connectionMode>\s*\w+\s*</connectionMode>", "<connectionMode>manual</connectionMode>", out)
+    else:
+        out = out.replace("</SSIDConfig>", "</SSIDConfig><connectionMode>manual</connectionMode>", 1)
+    out = re.sub(r"<autoSwitch>.*?</autoSwitch>", "", out, flags=re.S)
+    out = re.sub(r"<authentication>\s*\w+\s*</authentication>", f"<authentication>{a}</authentication>", out, count=1)
+    out = re.sub(r"<encryption>\s*\w+\s*</encryption>", f"<encryption>{e}</encryption>", out, count=1)
+    out = re.sub(r"<transitionMode[^>]*>.*?</transitionMode>", "", out, flags=re.S)
+    return out
+
+
+def peap_profile_xml(ssid, auth, trust=None):
+    """아이디·비밀번호 Wi-Fi(PEAP-MSCHAPv2) 프로필. 아이디·비밀번호는 여기 안 들어가고 따로(eap_user_xml) 넣는다.
+    서버 인증서 확인은 켜 둔다. trust(server_trust 결과)가 없으면 믿을 루트 인증서를 비워 둠 → 처음 연결 때 Windows 가
+    사용자에게 묻는다. 뒤에서 연결하는 빠른 측정은 그 질문에 답할 수 없어 인증 중에 멈추고 시간 초과 (12-02 학교 실기).
+    그래서 같은 Wi-Fi(또는 같은 이름의 다른 대역)의 저장된 프로필에 사용자가 이미 받아들인 루트 인증서가 있으면 그것을 넣는다
+    (확인은 그대로 켬, Windows 가 그 인증서로 직접 확인). 수동 연결."""
+    a, e = ENT_AUTH.get(auth, ENT_AUTH["rsna"])
+    s = escape(ssid)
+    names = escape((trust or {}).get("names") or "")
+    roots = "".join(f"<TrustedRootCA>{escape(r)}</TrustedRootCA>" for r in (trust or {}).get("roots") or [])
     return ('<?xml version="1.0"?>\n'
             '<WLANProfile xmlns="http://www.microsoft.com/networking/WLAN/profile/v1">'
             f'<name>{s}</name><SSIDConfig><SSID><name>{s}</name></SSID></SSIDConfig>'
@@ -80,7 +134,7 @@ def peap_profile_xml(ssid, auth):
             '<Eap xmlns="http://www.microsoft.com/provisioning/BaseEapConnectionPropertiesV1"><Type>25</Type>'
             '<EapType xmlns="http://www.microsoft.com/provisioning/MsPeapConnectionPropertiesV1">'
             '<ServerValidation><DisableUserPromptForServerValidation>false</DisableUserPromptForServerValidation>'
-            '<ServerNames></ServerNames></ServerValidation><FastReconnect>true</FastReconnect>'
+            f'<ServerNames>{names}</ServerNames>{roots}</ServerValidation><FastReconnect>true</FastReconnect>'
             '<InnerEapOptional>false</InnerEapOptional>'
             '<Eap xmlns="http://www.microsoft.com/provisioning/BaseEapConnectionPropertiesV1"><Type>26</Type>'
             '<EapType xmlns="http://www.microsoft.com/provisioning/MsChapV2ConnectionPropertiesV1">'
@@ -174,6 +228,23 @@ def siblings(rows):
     return out
 
 
+def login_siblings(rows, chosen):
+    """아이디·비밀번호 Wi-Fi 중 고른 것(chosen: SSID 들)과 이름이 대역 표시만 다른 것 ('Smart-CAU_2.4G' → 'Smart-CAU',
+    'Smart-CAU_5G'). 같은 학교·회사의 다른 대역이라 같은 아이디·비밀번호일 가능성이 높다 (12-02 사용자 요청).
+    이름이 아예 다른 것(eduroam 등)은 계정 형식이 달라 넣지 않는다. 반환 [(SSID, 인증 방식)] (스캔 순서)."""
+    names = {s for s in chosen if s}
+    bases = {band_base(s) for s in names}
+    out, seen = [], set()
+    for r in rows or []:
+        s = r.get("ssid")
+        if not s or s in names or s in seen or password_kind(r.get("auth")) != "enterprise":
+            continue
+        if band_base(s) in bases:
+            seen.add(s)
+            out.append((s, r.get("auth") or ""))
+    return out
+
+
 def has_shared_key(xml):
     """비밀번호 하나로 붙는(개인용) 프로필인지 (Enterprise·열린 Wi-Fi 는 False)."""
     return bool(xml) and "<sharedKey>" in xml and not re.search(r"<useOneX>\s*true\s*</useOneX>", xml, re.I)
@@ -212,7 +283,7 @@ def short_fail(note):
     if "지원하지 않" in n:
         return f"외장 어댑터 미지원 ({m.group(1)})" if m else "외장 어댑터 미지원"
     if "Enterprise" in n or "로그인하는 Wi-Fi" in n:
-        return "로그인 Wi-Fi · 외장으로 측정 불가"
+        return "로그인 Wi-Fi · 외장으로 한 번 로그인 필요"
     if "비밀번호" in n:
         return n
     return "연결 실패" + (f" ({n})" if n and len(n) <= 30 else "")

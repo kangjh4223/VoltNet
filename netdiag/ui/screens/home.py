@@ -16,9 +16,11 @@ CHOICE_W = MATCH_W
 COMPACT_HIDE = (2, 3)   # 좁은 창에서 빼는 표 칸 (평소 RTT, Wi-Fi)
 COL_MAX_W = 1200  # 홈 내용(진단 시작 + 저장된 기준점 표) 가운데 열 최대 너비 (11-22: 넓은 창에서도 가운데에 모이게)
 DIAG_TEXT = "  진단 시작"    # 아이콘과 글자 사이 띄움
-TONE = {"ok": (theme.GREEN_SOFT, theme.GREEN_LINE, theme.TEXT),        # 일치 안내 (바탕, 테두리, 글자)
-        "warn": (theme.ORANGE_SOFT, theme.ORANGE_LINE, theme.TEXT),
-        "none": (theme.GREY_SOFT, theme.BORDER, theme.MUTED)}
+def tone_colors(tone):
+    """일치 안내 (바탕, 테두리, 글자). 테마를 바꾸면 그때 값을 읽게 함수로 (11-25)."""
+    return {"ok": (theme.GREEN_SOFT, theme.GREEN_LINE, theme.TEXT),        # 일치 안내 (바탕, 테두리, 글자)
+            "warn": (theme.ORANGE_SOFT, theme.ORANGE_LINE, theme.TEXT),
+            "none": (theme.GREY_SOFT, theme.BORDER, theme.MUTED)}[tone]
 
 
 def _centered(w):
@@ -181,7 +183,7 @@ class HomeScreen(QWidget):
         trow.addWidget(self.total)
         self.search = QLineEdit()                # 기준점 이름 검색 (보이는 줄만 거름, 데이터는 그대로)
         self.search.setPlaceholderText("이름 검색")
-        self.search.addAction(line_icon("search", theme.MUTED), QLineEdit.LeadingPosition)
+        self._search_icon = self.search.addAction(line_icon("search", theme.MUTED), QLineEdit.LeadingPosition)
         self.search.setClearButtonEnabled(True)
         self.search.setMinimumWidth(140)
         self.search.setMaximumWidth(320)
@@ -213,7 +215,7 @@ class HomeScreen(QWidget):
         self.arrows = _ArrowKeys(self, self.move_selection)
         self.grid_box.installEventFilter(self.arrows)
         self.search.installEventFilter(self.arrows)  # 검색하다가 바로 ↑/↓ 로 골라도 됨
-        self.busy, self.lock = False, None
+        self.busy, self.lock, self.lock_text = False, None, None
         self.compact = False
         self.set_busy(False)
 
@@ -229,24 +231,30 @@ class HomeScreen(QWidget):
             b.setEnabled(not busy and not locked)
         self._update_btn()
 
-    def set_lock(self, kind):
+    def set_lock(self, kind, text=None):
         """측정 중 (11-22 왼쪽 바): 'diagnosis' = 진단 중 -> 버튼이 진단 화면으로 (메인 창이 처리),
-        'baseline' = 기준점 측정 중 -> 진단 막음 + 이유. None = 풂."""
-        self.lock = kind
+        'baseline' = 기준점 측정 중 -> 진단 막음 + 이유. 'vpn' = VPN 감시 중 -> 진단 막음 + 이유(text, 12-03). None = 풂."""
+        self.lock, self.lock_text = kind, text
         self._update_btn()
 
     def _update_btn(self):
         diagnosing = self.lock == "diagnosis"
-        self.diag_btn.setEnabled(not self.busy and self.lock != "baseline")
+        blocked = self.lock in ("baseline", "vpn")
+        self.diag_btn.setEnabled(not self.busy and not blocked)
         self.diag_btn.setText("준비 중…" if self.busy else "  진단 화면 보기" if diagnosing else DIAG_TEXT)
-        self.lock_lb.setText("기준점 측정 중에는 진단할 수 없습니다." if self.lock == "baseline" else "")
-        self.lock_lb.setVisible(self.lock == "baseline")
+        self.lock_lb.setText("기준점 측정 중에는 진단할 수 없습니다." if self.lock == "baseline"
+                             else (self.lock_text or "") if blocked else "")
+        self.lock_lb.setVisible(blocked)
+
+    def retheme(self, old, new):
+        """테마를 바꿨을 때 (retheme.py): 그림으로 만든 아이콘만 다시. 스타일시트 색은 retheme 이 바꿈."""
+        self._search_icon.setIcon(line_icon("search", theme.MUTED))
 
     def refresh(self, overview, match, info, wifi, recent, line=None):
         """recent(최근 진단)는 받기만 함 (11-22: 표 아래 '최근 진단' 줄 삭제). 머리글 Wi-Fi 줄은 메인 창이."""
         tone, text = VM.match_text(match, info) if info else ("none", "연결된 Wi-Fi 확인 중…")
         self.overview_count = len(overview)
-        bg, border, fg = TONE[tone]
+        bg, border, fg = tone_colors(tone)
         self.match_icon.set_kind({"ok": "ok", "warn": "warn"}.get(tone, "info"),
                                  theme.GREEN if tone == "ok" else None, filled=tone == "ok")
         self.match_sep.setStyleSheet(f"background: {border}; border: none;")

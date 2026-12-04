@@ -60,6 +60,8 @@ def table(scan, measured=None, share=False):
     pick = dec.get("best") if dec.get("switch") else None
     out = []
     cur_bssid = str(((scan or {}).get("current") or {}).get("bssid") or "").lower()
+    ext = (scan or {}).get("external")
+    ext_have = set((scan or {}).get("ext_profiles") or [])
     for r in rows:
         rec = recs.get(r["ssid"])
         b = r.get("best") or {}
@@ -77,8 +79,9 @@ def table(scan, measured=None, share=False):
                     "pick": bool(pick and pick.get("ssid") == r["ssid"]), "rec": rec,
                     "usable": bool(r.get("connected") or r.get("eligible") or r["ssid"] in sib),
                     "enter": not r.get("profile") and not r.get("connected") and password_kind(r.get("auth")) == "psk",
-                    "login": not r.get("profile") and not r.get("connected")
-                    and password_kind(r.get("auth")) == "enterprise",
+                    # 아이디·비밀번호: 내장에 없거나, 외장이 있는데 외장에 없으면 (외장으로 재려면 외장에도 필요, 12-02)
+                    "login": password_kind(r.get("auth")) == "enterprise"
+                    and ((not r.get("profile") and not r.get("connected")) or bool(ext and r["ssid"] not in ext_have)),
                     "auth": r.get("auth"), "_sort": sort})
     out.sort(key=lambda x: (not x["current"], not x["usable"], -x["_sort"]))
     for x in out:

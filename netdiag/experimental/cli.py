@@ -692,6 +692,41 @@ def mark_cause_exclusions(results, mode, cur_router, cur_band):
     return out
 
 
+def current_line_id(memo, alias):
+    """지금 alias(내장)의 회선 해시 (공인 IP 를 물어 솔트 해시). 모르면 None. 네트워크 요청 1번."""
+    from netdiag import lineinfo
+    from netdiag.experimental import netmemo
+    from netdiag.experimental import probe_live as pl
+    if not memo:
+        return None
+    src = pl.ip_config(alias)[0]
+    return netmemo.line_id(memo["salt"], lineinfo.public_ip(src).get("ip") if src else None)
+
+
+def line_memo_split(targets, memo, cur_lid, now=None):
+    """후보(지금 연결 빼고)를 네트워크 기억으로 나눈다 (순수 함수): (같은 회선, 다른 회선, 모름) SSID 목록."""
+    from netdiag.experimental import netmemo
+    same, other, unknown = [], [], []
+    for r in targets:
+        if r.get("connected"):
+            continue
+        k = netmemo.known_line(memo, r["ssid"], _row_router(r), now) if memo and cur_lid else None
+        (unknown if not k else same if k[0] == cur_lid else other).append(r["ssid"])
+    return same, other, unknown
+
+
+def only_same_line(targets, memo, cur_lid, now=None):
+    """기억상 후보가 모두 지금과 같은 회선인지 (순수 함수). 그러면 SSID 목록, 아니면(다른 회선·모르는 후보가 있거나 후보 없음) None.
+    회선 문제 + 내장만일 때 '갈 곳이 없을 가능성이 높아요. 그래도 잴까요?' 를 묻는 데 쓴다 (12-02 사용자 결정).
+    **후보를 빼지는 않는다** (11-21 결정: 회선은 바뀔 수 있음, 아래 memo_line_order). 외장이면 재는 비용이 없어서 안 묻는다."""
+    same, other, unknown = line_memo_split(targets, memo, cur_lid, now)
+    return same if same and not other and not unknown else None
+
+
+SAME_LINE_ASK = ("주변 Wi-Fi 가 모두 지난번에 지금과 같은 회선이었습니다 ({ssids}). 회선 문제라 갈아탈 곳이 없을 가능성이 높고, "
+                 "내장 어댑터로 재면 후보마다 인터넷이 잠깐씩 끊깁니다.")
+
+
 def memo_line_order(targets, memo, alias, cur_lid=None, now=None):
     """회선 문제일 때 재는 순서만 정한다 (**빼지 않음**, 2026-11-21 사용자 결정): 지난번에 지금과 다른 회선이었던 후보 →
     모르는 후보 → 지난번에 같은 회선이었던 후보. 같은 무리 안에서는 원래 순서(사전 점수). 지금 연결은 맨 앞 그대로.
@@ -702,10 +737,7 @@ def memo_line_order(targets, memo, alias, cur_lid=None, now=None):
     if not memo:
         return targets, {}
     if cur_lid is None:
-        from netdiag import lineinfo
-        from netdiag.experimental import probe_live as pl
-        src = pl.ip_config(alias)[0]
-        cur_lid = netmemo.line_id(memo["salt"], lineinfo.public_ip(src).get("ip") if src else None)
+        cur_lid = current_line_id(memo, alias)
     if not cur_lid:
         return targets, {}
     hints, rank = {}, {}
@@ -768,9 +800,25 @@ def cmd_wifi_switch(args):
     for r, why in dropped:
         print(f"  (빼요) {r['ssid']}: {why}")
     if cz["mode"] == cause.OTHER_LINE:
-        targets, hints = memo_line_order(targets, _memo(args), alias)
+        memo = _memo(args)
+        cur_lid = current_line_id(memo, alias)
+        targets, hints = memo_line_order(targets, memo, alias, cur_lid=cur_lid)
         for ssid, h in hints.items():
             print(f"  (참고) {ssid}: {h}")
+        same = None if args.probe_iface else only_same_line(targets, memo, cur_lid)
+        if same and not args.force:
+            print(SAME_LINE_ASK.format(ssids=", ".join(same)))
+            ans = ""
+            if sys.stdin and sys.stdin.isatty():
+                try:
+                    ans = input("그래도 재시겠습니까? [y/N] ").strip().lower()
+                except EOFError:
+                    ans = ""
+            else:
+                print("(확인할 수 없는 실행이라 재지 않습니다. 그래도 재려면 --force)")
+            if ans not in ("y", "yes", "예", "ㅇ"):
+                print("재지 않고 그대로 둡니다.")
+                return
     if not any(not r.get("connected") for r in targets):
         print("판정에 맞는 다른 후보가 없어서 그대로 둬요.")
         return
@@ -1036,7 +1084,8 @@ def cmd_wifi_setup(args):
     print(f"  - {taskhelper.install_dir()} 에 도우미(관리자만 고칠 수 있게)와 허용 어댑터 목록")
     print(f"  - 작업 스케줄러에 '{taskhelper.TASK_NAME}' (지금 사용자, 가장 높은 권한)")
     print(f"  - 허용 어댑터: {args.probe_iface} ({w.get('description')}){' 외 ' + str(len(guids) - 1) + '개' if len(guids) > 1 else ''}")
-    print("  - 도우미가 하는 일은 허용 어댑터의 우선순위(메트릭) 바꾸기·되돌리기뿐이에요. 지우기: wifi-setup --remove")
+    print("  - 도우미가 하는 일은 허용 어댑터의 우선순위(메트릭) 바꾸기·되돌리기와, VPN 감시 중 Tailscale UDP(41641)")
+    print("    수신 차단 규칙 'netdiag-ts-block' 넣고 지우기(끝나면 늘 지움)뿐입니다. 지우기: wifi-setup --remove")
     ok, why = taskhelper.install(guids)
     if not ok:
         sys.exit(f"설치하지 못했어요: {why}")
@@ -1164,7 +1213,7 @@ def cmd_wifi_dual(args):
                 quiet(False)
 
         def refresh():
-            """미리 붙여 두기: 예비를 다시 고름 (원인과 상관없이 다른 공유기·회선 우선, choose_backup). 못 고르면 예전 예비로."""
+            """미리 붙여 두기: 예비를 다시 고름 (원인과 상관없이 같은 공유기의 다른 대역 우선, choose_backup standby). 못 고르면 예전 예비로."""
             prev = bk["rec"]
             drop_backup_ping()
             print(f"\n[{time.strftime('%H:%M:%S')}] 예비를 다시 골라요…")
@@ -1178,7 +1227,7 @@ def cmd_wifi_dual(args):
                 return prev is not None and attach(prev)
             res = probe_quietly(cands)
             log["searches"].append({"t": time.time(), "verdict": None, "refresh": True, "results": res})
-            best = dual.choose_backup(res, primary_radio)
+            best = dual.choose_backup(res, primary_radio, standby=True)
             if best is not None:
                 describe(best, dual.backup_info(best, primary_radio))
                 if attach(best):
@@ -1234,7 +1283,7 @@ def cmd_wifi_dual(args):
             log["searches"].append({"t": time.time(), "verdict": verdict, "results": res})
             fit = [r for r in res if not r.get("excluded")
                    and dual.backup_fits(mode, dual.backup_info(r, primary_radio))]
-            best = dual.choose_backup(fit, primary_radio)
+            best = dual.choose_backup(fit, primary_radio, verdict)
             if best is None:
                 keep_prev()
                 return None, "이 원인에 효과 있는 후보가 없어요"
@@ -1293,7 +1342,7 @@ def cmd_wifi_dual(args):
                 detach()
 
         if standby:
-            best = dual.choose_backup(results, primary_radio)
+            best = dual.choose_backup(results, primary_radio, standby=True)
             if best is None and not ready:
                 print("\n예비로 쓸 후보가 없어요 (지금과 다른 공유기·대역에서 인터넷 되는 곳이 없음).")
                 for p in pingers.values():
@@ -1471,6 +1520,8 @@ def add_parsers(sub):
                    help="느린 원인(진단 판정)에 따라 후보 고르기: auto(기본, 최근 5분 같은 Wi-Fi 진단), none(판정 안 씀), "
                         "회선·dns·끊김(다른 공유기만), 혼잡·신호(같은 대역만 뺌), 내트래픽·정상(갈아타지 않음)")
     s.add_argument("--db", default=None, help="진단 판정을 읽을 메인 기능 DB (기본: 이 폴더 data/netdiag.db, 없으면 git 메인 체크아웃의 것)")
+    s.add_argument("--force", action="store_true",
+                   help="회선 문제 + 내장만인데 기억상 후보가 모두 같은 회선이어도 묻지 않고 잼")
     s.set_defaults(func=cmd_wifi_switch)
 
     s = sub.add_parser("wifi-dual", help="(실험) 이중 연결: 외장을 예비 Wi-Fi 에 붙여 두고 진단이 문제를 확정하면 우선순위 전환")
@@ -1514,3 +1565,10 @@ def add_parsers(sub):
     s.add_argument("-v", "--verbose", action="store_true", help="점수 내역과 BSSID 별 정보")
     s.add_argument("--no-memo", action="store_true", help="본 네트워크를 네트워크 기억에 남기지 않음")
     s.set_defaults(func=cmd_wifi_scan)
+
+    from netdiag.experimental import vpn_cli, vpn_exp, vpn_exp_report, vpn_report
+    vpn_cli.add_parsers(sub)
+    vpn_report.add_parsers(sub)
+    vpn_exp.add_parsers(sub)
+    # 보고서는 판(판정 기준 태그)마다 따로 세는 vpn_exp_report 로 (vpn_exp.py 는 태그 비교 대상이라 안 고침, 12-03)
+    sub.choices["wifi-vpn-exp-report"].set_defaults(func=vpn_exp_report.cmd_report)

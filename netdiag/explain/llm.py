@@ -116,8 +116,9 @@ class Explainer:
                 error = f"{type(e).__name__}: {e}"[:300]
         latency = int((time.perf_counter() - t0) * 1000)
         if not ok:
+            where = payload.get("상황") or {}
             text = fallback_text(payload.get("판정"), payload.get("근거 지표"), payload.get("상세"),
-                                 isp=(payload.get("상황") or {}).get("인터넷 회선"))
+                                 isp=where.get("인터넷 회선"), band=where.get("대역"))
         return {"text": text, "ok": ok, "fallback": not ok, "latency_ms": latency,
                 "model": self.model if ok else None, "prompt_version": PROMPT_VERSION, "error": error}
 

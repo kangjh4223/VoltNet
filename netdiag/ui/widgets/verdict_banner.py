@@ -12,11 +12,14 @@ from netdiag.ui.widgets.segment_chain import SegmentChain
 
 # 판정 원 (11-27 사용자 결정, 진단 화면 목업): (테두리·글자 색, 바탕 위·아래 색). 판정 중 = 회색 원 + 도는 파란 원호,
 # 정상 = 진한 초록, 문제 = 주황. 11-30: 판정 중 원 안은 흰색 (판정 섹션이 회색 바탕이라). 11-22 의 '아이콘 + 큰 글씨'(그 전엔 테두리 상자)를 대신함
-CIRCLE = {"warmup": (theme.MUTED, theme.CARD, theme.CARD), "normal": (theme.GREEN_STRONG, theme.GREEN_SOFT, theme.GREEN_SOFT),
-          "normal_warn": (theme.GREEN_STRONG, theme.GREEN_SOFT, theme.GREEN_SOFT),
-          "busy": (theme.GREEN_STRONG, theme.GREEN_SOFT, theme.GREEN_SOFT),
-          "problem": (theme.ORANGE, theme.ORANGE_SOFT, theme.ORANGE_SOFT),
-          "uncertain": (theme.ORANGE, theme.ORANGE_SOFT, theme.ORANGE_SOFT)}
+def circle_colors(kind):
+    """판정 종류 -> (테두리·글자, 바탕 위, 바탕 아래). 테마를 바꾸면 그때 값을 읽게 함수로."""
+    ok = (theme.GREEN_STRONG, theme.GREEN_SOFT, theme.GREEN_SOFT)
+    bad = (theme.ORANGE, theme.ORANGE_SOFT, theme.ORANGE_SOFT)
+    return {"normal": ok, "normal_warn": ok, "busy": ok, "problem": bad, "uncertain": bad}.get(
+        kind, (theme.MUTED, theme.CARD, theme.CARD))
+
+
 CIRCLE_D = (224, 180)     # 원 지름 (넓은 창, 좁은 창)
 SECTION_PAD = ((32, 24, 32, 24), (16, 16, 16, 16))   # 위쪽 섹션 안쪽 여백 (넓은 창, 좁은 창)
 SPLIT = (9, 11)           # 넓은 창 판정 : 구간 상태 너비 = 4.5 : 5.5 (11-30 사용자 결정, 예전 5:5)
@@ -84,7 +87,7 @@ class VerdictCircle(QWidget):
         from PySide6.QtGui import QFont, QLinearGradient
         p = QPainter(self)
         p.setRenderHint(QPainter.Antialiasing)
-        ring, top, bottom = CIRCLE.get(self.kind, CIRCLE["warmup"])
+        ring, top, bottom = circle_colors(self.kind)
         w = max(5.0, self.d * 0.032)             # 테두리 두께 (목업 8px / 232px)
         r = QRectF(2 + w / 2, 2 + w / 2, self.d - w, self.d - w)
         g = QLinearGradient(r.topLeft(), r.bottomRight())

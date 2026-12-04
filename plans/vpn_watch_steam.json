@@ -1,0 +1,17 @@
+{
+  "name": "vpn_watch_steam",
+  "description": "VPN 감시 정확도 (수동, 약 10분): 데스크톱 스팀 다운로드로 집 회선을 실제로 채움 → '지금 Wi-Fi 의 회선 문제'(넘겨야 함)를 잡는지. 노트북은 다운로드하지 않습니다.",
+  "exit_node": "measurement-central",
+  "server": "opc@100.67.0.75",
+  "server_location": "오라클 무료 VM, 일본 오사카",
+  "_note": "재현 확인 = 집 안 다른 기기(--home-host)에서 1.1.1.1 ping 중앙값이 10ms 이상 늘거나 손실 2% 이상 (실험 전에 정함). 원격 접속이 안 되면 '확인 안 함'",
+  "steps": [
+    {"scenario": "normal", "title": "정상 (처음 2분은 평소 재기)", "expected": "normal", "sec": 240,
+     "instruction": "데스크톱과 노트북 모두 다운로드·영상·업로드를 멈추세요."},
+    {"scenario": "home_line_steam", "title": "집 회선 포화 (데스크톱 스팀 다운로드)", "expected": "line", "sec": 240,
+     "manual": true, "repro": "home_line", "repro_spec": {"delay_ms": 20, "loss_pct": 4, "any": true},
+     "instruction": "데스크톱에서 스팀 게임(수십 GB) 다운로드를 시작한 다음 Enter 를 누르세요. 노트북은 그대로 두세요."},
+    {"scenario": "normal", "title": "정상", "expected": "normal", "sec": 180, "manual": true,
+     "instruction": "스팀 다운로드를 일시 정지한 다음 Enter 를 누르세요."}
+  ]
+}
