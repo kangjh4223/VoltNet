@@ -1,0 +1,569 @@
+{
+ "trials": [
+  {
+   "cond": "normal",
+   "trial": 0,
+   "session": 2,
+   "stored": "정상",
+   "v5_replay": "정상",
+   "v4_replay": "정상",
+   "v5_vs_stored_window_match": 0.667,
+   "v4_windows": {
+    "정상": 36
+   },
+   "excluded": false
+  },
+  {
+   "cond": "normal",
+   "trial": 1,
+   "session": 3,
+   "stored": "정상",
+   "v5_replay": "정상",
+   "v4_replay": "정상",
+   "v5_vs_stored_window_match": 0.667,
+   "v4_windows": {
+    "정상": 36
+   },
+   "excluded": false
+  },
+  {
+   "cond": "normal",
+   "trial": 2,
+   "session": 4,
+   "stored": "정상",
+   "v5_replay": "정상",
+   "v4_replay": "정상",
+   "v5_vs_stored_window_match": 0.667,
+   "v4_windows": {
+    "정상": 36
+   },
+   "excluded": false
+  },
+  {
+   "cond": "normal",
+   "trial": 3,
+   "session": 5,
+   "stored": "정상",
+   "v5_replay": "정상",
+   "v4_replay": "정상",
+   "v5_vs_stored_window_match": 0.667,
+   "v4_windows": {
+    "정상": 36
+   },
+   "excluded": false
+  },
+  {
+   "cond": "normal",
+   "trial": 4,
+   "session": 6,
+   "stored": "정상",
+   "v5_replay": "정상",
+   "v4_replay": "정상",
+   "v5_vs_stored_window_match": 0.667,
+   "v4_windows": {
+    "정상": 36
+   },
+   "excluded": false
+  },
+  {
+   "cond": "congestion",
+   "trial": 0,
+   "session": 7,
+   "stored": "Wi-Fi 혼잡·간섭",
+   "v5_replay": "Wi-Fi 혼잡·간섭",
+   "v4_replay": "Wi-Fi 혼잡·간섭",
+   "v5_vs_stored_window_match": 0.611,
+   "v4_windows": {
+    "Wi-Fi 혼잡·간섭": 34
+   },
+   "excluded": true
+  },
+  {
+   "cond": "congestion",
+   "trial": 1,
+   "session": 8,
+   "stored": "Wi-Fi 혼잡·간섭",
+   "v5_replay": "Wi-Fi 혼잡·간섭",
+   "v4_replay": "Wi-Fi 혼잡·간섭",
+   "v5_vs_stored_window_match": 0.611,
+   "v4_windows": {
+    "Wi-Fi 혼잡·간섭": 34
+   },
+   "excluded": false
+  },
+  {
+   "cond": "congestion",
+   "trial": 2,
+   "session": 9,
+   "stored": "Wi-Fi 혼잡·간섭",
+   "v5_replay": "Wi-Fi 혼잡·간섭",
+   "v4_replay": "Wi-Fi 혼잡·간섭",
+   "v5_vs_stored_window_match": 0.611,
+   "v4_windows": {
+    "Wi-Fi 혼잡·간섭": 34
+   },
+   "excluded": false
+  },
+  {
+   "cond": "congestion",
+   "trial": 3,
+   "session": 10,
+   "stored": "Wi-Fi 혼잡·간섭",
+   "v5_replay": "Wi-Fi 혼잡·간섭",
+   "v4_replay": "Wi-Fi 혼잡·간섭",
+   "v5_vs_stored_window_match": 0.611,
+   "v4_windows": {
+    "Wi-Fi 혼잡·간섭": 34
+   },
+   "excluded": false
+  },
+  {
+   "cond": "congestion",
+   "trial": 4,
+   "session": 11,
+   "stored": "Wi-Fi 혼잡·간섭",
+   "v5_replay": "Wi-Fi 혼잡·간섭",
+   "v4_replay": "Wi-Fi 혼잡·간섭",
+   "v5_vs_stored_window_match": 0.611,
+   "v4_windows": {
+    "Wi-Fi 혼잡·간섭": 34
+   },
+   "excluded": false
+  },
+  {
+   "cond": "congestion",
+   "trial": 5,
+   "session": 12,
+   "stored": "Wi-Fi 혼잡·간섭",
+   "v5_replay": "Wi-Fi 혼잡·간섭",
+   "v4_replay": "Wi-Fi 혼잡·간섭",
+   "v5_vs_stored_window_match": 0.611,
+   "v4_windows": {
+    "Wi-Fi 혼잡·간섭": 34
+   },
+   "excluded": false
+  },
+  {
+   "cond": "congestion",
+   "trial": 6,
+   "session": 13,
+   "stored": "Wi-Fi 혼잡·간섭",
+   "v5_replay": "Wi-Fi 혼잡·간섭",
+   "v4_replay": "Wi-Fi 혼잡·간섭",
+   "v5_vs_stored_window_match": 0.611,
+   "v4_windows": {
+    "Wi-Fi 혼잡·간섭": 34
+   },
+   "excluded": false
+  },
+  {
+   "cond": "congestion",
+   "trial": 7,
+   "session": 14,
+   "stored": "Wi-Fi 혼잡·간섭",
+   "v5_replay": "Wi-Fi 혼잡·간섭",
+   "v4_replay": "Wi-Fi 혼잡·간섭",
+   "v5_vs_stored_window_match": 0.611,
+   "v4_windows": {
+    "Wi-Fi 혼잡·간섭": 34
+   },
+   "excluded": false
+  },
+  {
+   "cond": "congestion",
+   "trial": 8,
+   "session": 15,
+   "stored": "Wi-Fi 혼잡·간섭",
+   "v5_replay": "Wi-Fi 혼잡·간섭",
+   "v4_replay": "Wi-Fi 혼잡·간섭",
+   "v5_vs_stored_window_match": 0.611,
+   "v4_windows": {
+    "Wi-Fi 혼잡·간섭": 34
+   },
+   "excluded": false
+  },
+  {
+   "cond": "congestion",
+   "trial": 9,
+   "session": 16,
+   "stored": "Wi-Fi 혼잡·간섭",
+   "v5_replay": "Wi-Fi 혼잡·간섭",
+   "v4_replay": "Wi-Fi 혼잡·간섭",
+   "v5_vs_stored_window_match": 0.611,
+   "v4_windows": {
+    "Wi-Fi 혼잡·간섭": 32
+   },
+   "excluded": false
+  },
+  {
+   "cond": "congestion",
+   "trial": 10,
+   "session": 17,
+   "stored": "Wi-Fi 혼잡·간섭",
+   "v5_replay": "Wi-Fi 혼잡·간섭",
+   "v4_replay": "Wi-Fi 혼잡·간섭",
+   "v5_vs_stored_window_match": 0.611,
+   "v4_windows": {
+    "Wi-Fi 혼잡·간섭": 25,
+    "정상": 9
+   },
+   "excluded": false
+  },
+  {
+   "cond": "congestion",
+   "trial": 11,
+   "session": 18,
+   "stored": "Wi-Fi 혼잡·간섭",
+   "v5_replay": "Wi-Fi 혼잡·간섭",
+   "v4_replay": "Wi-Fi 혼잡·간섭",
+   "v5_vs_stored_window_match": 0.611,
+   "v4_windows": {
+    "Wi-Fi 혼잡·간섭": 34
+   },
+   "excluded": false
+  },
+  {
+   "cond": "congestion",
+   "trial": 12,
+   "session": 19,
+   "stored": "Wi-Fi 혼잡·간섭",
+   "v5_replay": "Wi-Fi 혼잡·간섭",
+   "v4_replay": "Wi-Fi 혼잡·간섭",
+   "v5_vs_stored_window_match": 0.611,
+   "v4_windows": {
+    "Wi-Fi 혼잡·간섭": 34
+   },
+   "excluded": false
+  },
+  {
+   "cond": "congestion",
+   "trial": 13,
+   "session": 20,
+   "stored": "Wi-Fi 혼잡·간섭",
+   "v5_replay": "Wi-Fi 혼잡·간섭",
+   "v4_replay": "Wi-Fi 혼잡·간섭",
+   "v5_vs_stored_window_match": 0.611,
+   "v4_windows": {
+    "Wi-Fi 혼잡·간섭": 34
+   },
+   "excluded": false
+  },
+  {
+   "cond": "congestion",
+   "trial": 14,
+   "session": 21,
+   "stored": "Wi-Fi 혼잡·간섭",
+   "v5_replay": "Wi-Fi 혼잡·간섭",
+   "v4_replay": "Wi-Fi 혼잡·간섭",
+   "v5_vs_stored_window_match": 0.611,
+   "v4_windows": {
+    "Wi-Fi 혼잡·간섭": 34
+   },
+   "excluded": false
+  },
+  {
+   "cond": "isp_wifi",
+   "trial": 0,
+   "session": 23,
+   "stored": "Wi-Fi 혼잡·간섭",
+   "v5_replay": "Wi-Fi 혼잡·간섭",
+   "v4_replay": "Wi-Fi 혼잡·간섭",
+   "v5_vs_stored_window_match": 0.611,
+   "v4_windows": {
+    "Wi-Fi 혼잡·간섭": 34
+   },
+   "excluded": false
+  },
+  {
+   "cond": "isp_wifi",
+   "trial": 1,
+   "session": 24,
+   "stored": "Wi-Fi 혼잡·간섭",
+   "v5_replay": "Wi-Fi 혼잡·간섭",
+   "v4_replay": "Wi-Fi 혼잡·간섭",
+   "v5_vs_stored_window_match": 0.611,
+   "v4_windows": {
+    "Wi-Fi 혼잡·간섭": 34
+   },
+   "excluded": false
+  },
+  {
+   "cond": "isp_wifi",
+   "trial": 2,
+   "session": 25,
+   "stored": "Wi-Fi 혼잡·간섭",
+   "v5_replay": "Wi-Fi 혼잡·간섭",
+   "v4_replay": "Wi-Fi 혼잡·간섭",
+   "v5_vs_stored_window_match": 0.611,
+   "v4_windows": {
+    "Wi-Fi 혼잡·간섭": 34
+   },
+   "excluded": false
+  },
+  {
+   "cond": "isp_wifi",
+   "trial": 3,
+   "session": 26,
+   "stored": "Wi-Fi 혼잡·간섭",
+   "v5_replay": "Wi-Fi 혼잡·간섭",
+   "v4_replay": "Wi-Fi 혼잡·간섭",
+   "v5_vs_stored_window_match": 0.611,
+   "v4_windows": {
+    "Wi-Fi 혼잡·간섭": 34
+   },
+   "excluded": false
+  },
+  {
+   "cond": "isp_wifi",
+   "trial": 4,
+   "session": 27,
+   "stored": "Wi-Fi 혼잡·간섭",
+   "v5_replay": "Wi-Fi 혼잡·간섭",
+   "v4_replay": "Wi-Fi 혼잡·간섭",
+   "v5_vs_stored_window_match": 0.611,
+   "v4_windows": {
+    "Wi-Fi 혼잡·간섭": 34
+   },
+   "excluded": false
+  },
+  {
+   "cond": "isp_wifi",
+   "trial": 5,
+   "session": 28,
+   "stored": "Wi-Fi 혼잡·간섭",
+   "v5_replay": "Wi-Fi 혼잡·간섭",
+   "v4_replay": "Wi-Fi 혼잡·간섭",
+   "v5_vs_stored_window_match": 0.611,
+   "v4_windows": {
+    "Wi-Fi 혼잡·간섭": 34
+   },
+   "excluded": false
+  },
+  {
+   "cond": "isp_wifi",
+   "trial": 6,
+   "session": 29,
+   "stored": "Wi-Fi 혼잡·간섭",
+   "v5_replay": "Wi-Fi 혼잡·간섭",
+   "v4_replay": "Wi-Fi 혼잡·간섭",
+   "v5_vs_stored_window_match": 0.611,
+   "v4_windows": {
+    "Wi-Fi 혼잡·간섭": 34
+   },
+   "excluded": false
+  },
+  {
+   "cond": "isp_wifi",
+   "trial": 7,
+   "session": 30,
+   "stored": "Wi-Fi 혼잡·간섭",
+   "v5_replay": "Wi-Fi 혼잡·간섭",
+   "v4_replay": "Wi-Fi 혼잡·간섭",
+   "v5_vs_stored_window_match": 0.611,
+   "v4_windows": {
+    "Wi-Fi 혼잡·간섭": 34
+   },
+   "excluded": false
+  },
+  {
+   "cond": "isp_wifi",
+   "trial": 8,
+   "session": 31,
+   "stored": "Wi-Fi 혼잡·간섭",
+   "v5_replay": "Wi-Fi 혼잡·간섭",
+   "v4_replay": "Wi-Fi 혼잡·간섭",
+   "v5_vs_stored_window_match": 0.611,
+   "v4_windows": {
+    "Wi-Fi 혼잡·간섭": 34
+   },
+   "excluded": false
+  },
+  {
+   "cond": "isp_wifi",
+   "trial": 9,
+   "session": 32,
+   "stored": "Wi-Fi 혼잡·간섭",
+   "v5_replay": "Wi-Fi 혼잡·간섭",
+   "v4_replay": "Wi-Fi 혼잡·간섭",
+   "v5_vs_stored_window_match": 0.611,
+   "v4_windows": {
+    "Wi-Fi 혼잡·간섭": 34
+   },
+   "excluded": false
+  },
+  {
+   "cond": "isp_wifi",
+   "trial": 10,
+   "session": 33,
+   "stored": "Wi-Fi 혼잡·간섭",
+   "v5_replay": "Wi-Fi 혼잡·간섭",
+   "v4_replay": "Wi-Fi 혼잡·간섭",
+   "v5_vs_stored_window_match": 0.611,
+   "v4_windows": {
+    "Wi-Fi 혼잡·간섭": 34
+   },
+   "excluded": false
+  },
+  {
+   "cond": "isp_wifi",
+   "trial": 11,
+   "session": 34,
+   "stored": "Wi-Fi 혼잡·간섭",
+   "v5_replay": "Wi-Fi 혼잡·간섭",
+   "v4_replay": "Wi-Fi 혼잡·간섭",
+   "v5_vs_stored_window_match": 0.611,
+   "v4_windows": {
+    "Wi-Fi 혼잡·간섭": 34
+   },
+   "excluded": false
+  },
+  {
+   "cond": "isp_wifi",
+   "trial": 12,
+   "session": 35,
+   "stored": "Wi-Fi 혼잡·간섭",
+   "v5_replay": "Wi-Fi 혼잡·간섭",
+   "v4_replay": "Wi-Fi 혼잡·간섭",
+   "v5_vs_stored_window_match": 0.611,
+   "v4_windows": {
+    "Wi-Fi 혼잡·간섭": 34
+   },
+   "excluded": false
+  },
+  {
+   "cond": "isp_wifi",
+   "trial": 13,
+   "session": 36,
+   "stored": "Wi-Fi 혼잡·간섭",
+   "v5_replay": "Wi-Fi 혼잡·간섭",
+   "v4_replay": "Wi-Fi 혼잡·간섭",
+   "v5_vs_stored_window_match": 0.611,
+   "v4_windows": {
+    "Wi-Fi 혼잡·간섭": 34
+   },
+   "excluded": false
+  },
+  {
+   "cond": "isp_wifi",
+   "trial": 14,
+   "session": 37,
+   "stored": "Wi-Fi 혼잡·간섭",
+   "v5_replay": "Wi-Fi 혼잡·간섭",
+   "v4_replay": "Wi-Fi 혼잡·간섭",
+   "v5_vs_stored_window_match": 0.611,
+   "v4_windows": {
+    "Wi-Fi 혼잡·간섭": 34
+   },
+   "excluded": false
+  },
+  {
+   "cond": "isp_wired",
+   "trial": 0,
+   "session": 38,
+   "stored": "회선(통신사) 문제",
+   "v5_replay": "회선(통신사) 문제",
+   "v4_replay": "회선(통신사) 문제",
+   "v5_vs_stored_window_match": 0.611,
+   "v4_windows": {
+    "정상": 6,
+    "회선(통신사) 문제": 30
+   },
+   "excluded": false
+  },
+  {
+   "cond": "isp_wired",
+   "trial": 1,
+   "session": 39,
+   "stored": "회선(통신사) 문제",
+   "v5_replay": "회선(통신사) 문제",
+   "v4_replay": "회선(통신사) 문제",
+   "v5_vs_stored_window_match": 0.528,
+   "v4_windows": {
+    "정상": 3,
+    "회선(통신사) 문제": 33
+   },
+   "excluded": true
+  },
+  {
+   "cond": "isp_wired",
+   "trial": 2,
+   "session": 40,
+   "stored": "회선(통신사) 문제",
+   "v5_replay": "회선(통신사) 문제",
+   "v4_replay": "회선(통신사) 문제",
+   "v5_vs_stored_window_match": 0.611,
+   "v4_windows": {
+    "회선(통신사) 문제": 34
+   },
+   "excluded": true
+  },
+  {
+   "cond": "isp_wired",
+   "trial": 3,
+   "session": 41,
+   "stored": "회선(통신사) 문제",
+   "v5_replay": "회선(통신사) 문제",
+   "v4_replay": "회선(통신사) 문제",
+   "v5_vs_stored_window_match": 0.611,
+   "v4_windows": {
+    "회선(통신사) 문제": 34
+   },
+   "excluded": true
+  },
+  {
+   "cond": "isp_wired",
+   "trial": 4,
+   "session": 42,
+   "stored": "회선(통신사) 문제",
+   "v5_replay": "회선(통신사) 문제",
+   "v4_replay": "회선(통신사) 문제",
+   "v5_vs_stored_window_match": 0.611,
+   "v4_windows": {
+    "회선(통신사) 문제": 34
+   },
+   "excluded": true
+  }
+ ],
+ "score": {
+  "normal": {
+   "v5": [
+    5,
+    5
+   ],
+   "v4": [
+    5,
+    5
+   ]
+  },
+  "congestion": {
+   "v5": [
+    14,
+    14
+   ],
+   "v4": [
+    14,
+    14
+   ]
+  },
+  "isp_wifi": {
+   "v5": [
+    0,
+    15
+   ],
+   "v4": [
+    0,
+    15
+   ]
+  },
+  "isp_wired": {
+   "v5": [
+    1,
+    1
+   ],
+   "v4": [
+    1,
+    1
+   ]
+  }
+ }
+}

@@ -1,0 +1,13 @@
+<section id="next" style="gap:32px">
+<p class="eyebrow">다음 할 일 · 제안</p>
+<h2>회선이 압도적으로 늘었을 때만 ‘회선’으로 판정한다</h2>
+<div class="rule hit" style="width:1664px;box-sizing:border-box"><p class="t" style="width:360px">새 규칙 (config-v5 안)</p><p class="d" style="color:var(--ink);font-size:26px">혼잡(추천안은 신호 약함 포함) 조건에 걸려도 공유기 손실이 정상이고 <b>공유기 바깥 증가가 Wi-Fi 구간 증가의 k배 이상</b>이면 → <b>회선</b>. 비슷하면 지금처럼 <b>혼잡</b>: 가까운 구간부터 고치고, [조치 후 다시 확인] 때 회선이 드러남.</p></div>
+<div class="steps">
+<div class="stepc"><p class="k">1 · 고치기</p><h3>규칙 수정 + 테스트</h3><p class="txt">rules.py 4번에 예외 하나 추가, 배수 k는 thresholds.json에. 기존 측정값만 써서 새 측정·기준점 재계산 없음.</p></div>
+<div class="stepc"><p class="k">2 · 확인 후 동결</p><h3>예전 세션 재생</h3><p class="txt">본가 2차 세션 등 라벨 있는 세션에서 다른 판정이 안 바뀌는지 확인 → config-v5 태그.</p></div>
+<div class="stepc"><p class="k">3 · 새 실험 (4단계)</p><h3>자취방에서 다시</h3><p class="txt">기준점부터 새로. 정상 5회, 회선 15회, <b>실제 혼잡 15회</b> (처음 하는 실측 혼잡 평가).</p></div>
+</div>
+<p class="small" style="width:1664px">정직하게 적을 것: 새 규칙은 3단계 결과를 보고 만든 것이라, 3단계 0/14는 v4 결과로 그대로 보고하고 v5는 4단계 새 실험으로만 평가함 (같은 데이터로 평가하면 순환 평가). 한계: 자취방 공유기는 2.4 GHz 하나뿐이라 노트북과 휴대폰이 같은 채널을 씀. 통신사 DNS가 가끔 응답하지 않아 정상 1회에서 ‘DNS 문제’ 창 6/21 (다수결은 정상).</p>
+<div class="pageno"><p>다음 할 일</p><p class="n"></p></div>
+<aside>판정 규칙은 동결 대상이라, 고치면 새 버전이 되고 새 실험으로만 평가합니다. 이 집에서는 회선 문제와 실제 혼잡을 둘 다 쉽게 만들 수 있어서, 두 경우를 새 규칙이 제대로 가르는지 한 번에 확인할 수 있습니다.</aside>
+</section>

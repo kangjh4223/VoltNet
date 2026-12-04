@@ -1,0 +1,904 @@
+{
+ "ping_min_ms": 8.75,
+ "signal_max_pct": 70,
+ "accept": {
+  "isp_wired": [
+   "회선(통신사) 문제"
+  ],
+  "isp_wifi": [
+   "회선(통신사) 문제"
+  ],
+  "own_isp": [
+   "내 트래픽 포화",
+   "회선(통신사) 문제"
+  ],
+  "weak_cong": [
+   "Wi-Fi 혼잡·간섭",
+   "신호 약함"
+  ]
+ },
+ "tools": {
+  "ours": {
+   "isp_wired": {
+    "n": 5,
+    "correct": 5,
+    "nocause": 0,
+    "wrong": 0,
+    "ci": [
+     0.565508505247919,
+     1.0000000000000002
+    ],
+    "labels": [
+     [
+      "회선(통신사) 문제",
+      5
+     ]
+    ]
+   },
+   "own_isp": {
+    "n": 5,
+    "correct": 5,
+    "nocause": 0,
+    "wrong": 0,
+    "ci": [
+     0.565508505247919,
+     1.0000000000000002
+    ],
+    "labels": [
+     [
+      "내 트래픽 포화",
+      5
+     ]
+    ]
+   },
+   "isp_wifi": {
+    "n": 12,
+    "correct": 12,
+    "nocause": 0,
+    "wrong": 0,
+    "ci": [
+     0.7574992425007574,
+     0.9999999999999998
+    ],
+    "labels": [
+     [
+      "회선(통신사) 문제",
+      12
+     ]
+    ]
+   },
+   "weak_cong": {
+    "n": 2,
+    "correct": 2,
+    "nocause": 0,
+    "wrong": 0,
+    "ci": [
+     0.3423719528896193,
+     1.0
+    ],
+    "labels": [
+     [
+      "신호 약함",
+      2
+     ]
+    ]
+   }
+  },
+  "ndf": {
+   "isp_wired": {
+    "n": 5,
+    "correct": 0,
+    "nocause": 0,
+    "wrong": 5,
+    "ci": [
+     -3.139202815737979e-17,
+     0.43449149475208104
+    ],
+    "labels": [
+     [
+      "정상",
+      5
+     ]
+    ]
+   },
+   "own_isp": {
+    "n": 5,
+    "correct": 0,
+    "nocause": 0,
+    "wrong": 5,
+    "ci": [
+     -3.139202815737979e-17,
+     0.43449149475208104
+    ],
+    "labels": [
+     [
+      "정상",
+      5
+     ]
+    ]
+   },
+   "isp_wifi": {
+    "n": 12,
+    "correct": 0,
+    "nocause": 0,
+    "wrong": 12,
+    "ci": [
+     0.0,
+     0.2425007574992425
+    ],
+    "labels": [
+     [
+      "정상",
+      12
+     ]
+    ]
+   },
+   "weak_cong": {
+    "n": 2,
+    "correct": 0,
+    "nocause": 0,
+    "wrong": 2,
+    "ci": [
+     0.0,
+     0.6576280471103807
+    ],
+    "labels": [
+     [
+      "정상",
+      2
+     ]
+    ]
+   }
+  },
+  "speedtest": {
+   "isp_wired": {
+    "n": 5,
+    "correct": 0,
+    "nocause": 5,
+    "wrong": 0,
+    "ci": [
+     -3.139202815737979e-17,
+     0.43449149475208104
+    ],
+    "labels": [
+     [
+      "원인 제시 없음",
+      5
+     ]
+    ]
+   },
+   "own_isp": {
+    "n": 5,
+    "correct": 0,
+    "nocause": 5,
+    "wrong": 0,
+    "ci": [
+     -3.139202815737979e-17,
+     0.43449149475208104
+    ],
+    "labels": [
+     [
+      "원인 제시 없음",
+      5
+     ]
+    ]
+   },
+   "isp_wifi": {
+    "n": 12,
+    "correct": 0,
+    "nocause": 12,
+    "wrong": 0,
+    "ci": [
+     0.0,
+     0.2425007574992425
+    ],
+    "labels": [
+     [
+      "원인 제시 없음",
+      12
+     ]
+    ]
+   },
+   "weak_cong": {
+    "n": 2,
+    "correct": 0,
+    "nocause": 2,
+    "wrong": 0,
+    "ci": [
+     0.0,
+     0.6576280471103807
+    ],
+    "labels": [
+     [
+      "원인 제시 없음",
+      2
+     ]
+    ]
+   }
+  },
+  "pathping": {
+   "isp_wired": {
+    "n": 5,
+    "correct": 0,
+    "nocause": 5,
+    "wrong": 0,
+    "ci": [
+     -3.139202815737979e-17,
+     0.43449149475208104
+    ],
+    "labels": [
+     [
+      "원인 제시 없음",
+      5
+     ]
+    ]
+   },
+   "own_isp": {
+    "n": 5,
+    "correct": 0,
+    "nocause": 5,
+    "wrong": 0,
+    "ci": [
+     -3.139202815737979e-17,
+     0.43449149475208104
+    ],
+    "labels": [
+     [
+      "원인 제시 없음",
+      5
+     ]
+    ]
+   },
+   "isp_wifi": {
+    "n": 12,
+    "correct": 0,
+    "nocause": 12,
+    "wrong": 0,
+    "ci": [
+     0.0,
+     0.2425007574992425
+    ],
+    "labels": [
+     [
+      "원인 제시 없음",
+      12
+     ]
+    ]
+   },
+   "weak_cong": {
+    "n": 2,
+    "correct": 0,
+    "nocause": 2,
+    "wrong": 0,
+    "ci": [
+     0.0,
+     0.6576280471103807
+    ],
+    "labels": [
+     [
+      "원인 제시 없음",
+      2
+     ]
+    ]
+   }
+  },
+  "wireshark": {
+   "isp_wired": {
+    "n": 5,
+    "correct": 0,
+    "nocause": 5,
+    "wrong": 0,
+    "ci": [
+     -3.139202815737979e-17,
+     0.43449149475208104
+    ],
+    "labels": [
+     [
+      "원인 제시 없음",
+      5
+     ]
+    ]
+   },
+   "own_isp": {
+    "n": 5,
+    "correct": 0,
+    "nocause": 5,
+    "wrong": 0,
+    "ci": [
+     -3.139202815737979e-17,
+     0.43449149475208104
+    ],
+    "labels": [
+     [
+      "원인 제시 없음",
+      5
+     ]
+    ]
+   },
+   "isp_wifi": {
+    "n": 12,
+    "correct": 0,
+    "nocause": 12,
+    "wrong": 0,
+    "ci": [
+     0.0,
+     0.2425007574992425
+    ],
+    "labels": [
+     [
+      "원인 제시 없음",
+      12
+     ]
+    ]
+   },
+   "weak_cong": {
+    "n": 2,
+    "correct": 0,
+    "nocause": 2,
+    "wrong": 0,
+    "ci": [
+     0.0,
+     0.6576280471103807
+    ],
+    "labels": [
+     [
+      "원인 제시 없음",
+      2
+     ]
+    ]
+   }
+  }
+ },
+ "excluded": {
+  "isp_wifi": [
+   [
+    "재현 실패(Speedtest 지연)",
+    0
+   ],
+   [
+    "재현 실패(Speedtest 숫자 없음)",
+    2
+   ],
+   [
+    "재현 실패(Speedtest 숫자 없음)",
+    10
+   ]
+  ],
+  "weak_cong": [
+   [
+    "통제 실패(다른 SSID)",
+    2
+   ],
+   [
+    "통제 실패(다른 SSID)",
+    3
+   ],
+   [
+    "재현 실패(신호)",
+    4
+   ]
+  ]
+ },
+ "excluded_sessions": [
+  13,
+  15,
+  23,
+  32,
+  33,
+  34
+ ],
+ "trials": [
+  {
+   "cond": "isp_wired",
+   "trial": 0,
+   "session": 2,
+   "ours": "회선(통신사) 문제",
+   "ours_ok": true,
+   "win": [
+    21,
+    21
+   ],
+   "bg": 1.0,
+   "signal_med": 99.0,
+   "st_dl": 7.9,
+   "st_ping": 308.0,
+   "excluded": null,
+   "ndf_raw": []
+  },
+  {
+   "cond": "isp_wired",
+   "trial": 1,
+   "session": 3,
+   "ours": "회선(통신사) 문제",
+   "ours_ok": true,
+   "win": [
+    21,
+    21
+   ],
+   "bg": 2.25,
+   "signal_med": 99,
+   "st_dl": 7.6,
+   "st_ping": 265.9,
+   "excluded": null,
+   "ndf_raw": []
+  },
+  {
+   "cond": "isp_wired",
+   "trial": 2,
+   "session": 4,
+   "ours": "회선(통신사) 문제",
+   "ours_ok": true,
+   "win": [
+    21,
+    21
+   ],
+   "bg": 1.64,
+   "signal_med": 99,
+   "st_dl": 8.8,
+   "st_ping": 251.6,
+   "excluded": null,
+   "ndf_raw": []
+  },
+  {
+   "cond": "isp_wired",
+   "trial": 3,
+   "session": 5,
+   "ours": "회선(통신사) 문제",
+   "ours_ok": true,
+   "win": [
+    21,
+    21
+   ],
+   "bg": 0.9,
+   "signal_med": 99,
+   "st_dl": 7.7,
+   "st_ping": 302.4,
+   "excluded": null,
+   "ndf_raw": []
+  },
+  {
+   "cond": "isp_wired",
+   "trial": 4,
+   "session": 6,
+   "ours": "회선(통신사) 문제",
+   "ours_ok": true,
+   "win": [
+    21,
+    21
+   ],
+   "bg": 1.43,
+   "signal_med": 99.0,
+   "st_dl": 8.8,
+   "st_ping": 282.8,
+   "excluded": null,
+   "ndf_raw": []
+  },
+  {
+   "cond": "own_isp",
+   "trial": 0,
+   "session": 7,
+   "ours": "내 트래픽 포화",
+   "ours_ok": true,
+   "win": [
+    21,
+    21
+   ],
+   "bg": 7.14,
+   "signal_med": 99,
+   "st_dl": 7.4,
+   "st_ping": 302.9,
+   "excluded": null,
+   "ndf_raw": []
+  },
+  {
+   "cond": "own_isp",
+   "trial": 1,
+   "session": 8,
+   "ours": "내 트래픽 포화",
+   "ours_ok": true,
+   "win": [
+    21,
+    21
+   ],
+   "bg": 5.78,
+   "signal_med": 99,
+   "st_dl": 8.2,
+   "st_ping": 289.6,
+   "excluded": null,
+   "ndf_raw": []
+  },
+  {
+   "cond": "own_isp",
+   "trial": 2,
+   "session": 9,
+   "ours": "내 트래픽 포화",
+   "ours_ok": true,
+   "win": [
+    21,
+    21
+   ],
+   "bg": 7.09,
+   "signal_med": 96,
+   "st_dl": 7.6,
+   "st_ping": 302.5,
+   "excluded": null,
+   "ndf_raw": []
+  },
+  {
+   "cond": "own_isp",
+   "trial": 3,
+   "session": 10,
+   "ours": "내 트래픽 포화",
+   "ours_ok": true,
+   "win": [
+    21,
+    21
+   ],
+   "bg": 9.12,
+   "signal_med": 99,
+   "st_dl": 9.2,
+   "st_ping": 260.1,
+   "excluded": null,
+   "ndf_raw": []
+  },
+  {
+   "cond": "own_isp",
+   "trial": 4,
+   "session": 11,
+   "ours": "내 트래픽 포화",
+   "ours_ok": true,
+   "win": [
+    21,
+    21
+   ],
+   "bg": 10.12,
+   "signal_med": 99,
+   "st_dl": 8.3,
+   "st_ping": 300.3,
+   "excluded": null,
+   "ndf_raw": []
+  },
+  {
+   "cond": "isp_wifi",
+   "trial": 0,
+   "session": 13,
+   "ours": "회선(통신사) 문제",
+   "ours_ok": true,
+   "win": [
+    21,
+    21
+   ],
+   "bg": 0.3,
+   "signal_med": 99,
+   "st_dl": 1.7,
+   "st_ping": 7.3,
+   "excluded": "재현 실패(Speedtest 지연)",
+   "ndf_raw": []
+  },
+  {
+   "cond": "isp_wifi",
+   "trial": 1,
+   "session": 14,
+   "ours": "회선(통신사) 문제",
+   "ours_ok": true,
+   "win": [
+    21,
+    21
+   ],
+   "bg": 0.51,
+   "signal_med": 99,
+   "st_dl": 1.6,
+   "st_ping": 73.0,
+   "excluded": null,
+   "ndf_raw": []
+  },
+  {
+   "cond": "isp_wifi",
+   "trial": 2,
+   "session": 15,
+   "ours": "회선(통신사) 문제",
+   "ours_ok": true,
+   "win": [
+    21,
+    21
+   ],
+   "bg": 0.68,
+   "signal_med": 99,
+   "st_dl": null,
+   "st_ping": null,
+   "excluded": "재현 실패(Speedtest 숫자 없음)",
+   "ndf_raw": []
+  },
+  {
+   "cond": "isp_wifi",
+   "trial": 3,
+   "session": 16,
+   "ours": "회선(통신사) 문제",
+   "ours_ok": true,
+   "win": [
+    21,
+    21
+   ],
+   "bg": 0.15,
+   "signal_med": 99,
+   "st_dl": 3.1,
+   "st_ping": 289.1,
+   "excluded": null,
+   "ndf_raw": []
+  },
+  {
+   "cond": "isp_wifi",
+   "trial": 4,
+   "session": 17,
+   "ours": "회선(통신사) 문제",
+   "ours_ok": true,
+   "win": [
+    21,
+    21
+   ],
+   "bg": 0.71,
+   "signal_med": 99,
+   "st_dl": 9.2,
+   "st_ping": 239.2,
+   "excluded": null,
+   "ndf_raw": []
+  },
+  {
+   "cond": "isp_wifi",
+   "trial": 5,
+   "session": 18,
+   "ours": "회선(통신사) 문제",
+   "ours_ok": true,
+   "win": [
+    21,
+    21
+   ],
+   "bg": 0.17,
+   "signal_med": 99.0,
+   "st_dl": 2.0,
+   "st_ping": 308.5,
+   "excluded": null,
+   "ndf_raw": []
+  },
+  {
+   "cond": "isp_wifi",
+   "trial": 6,
+   "session": 19,
+   "ours": "회선(통신사) 문제",
+   "ours_ok": true,
+   "win": [
+    21,
+    21
+   ],
+   "bg": 0.5,
+   "signal_med": 96.0,
+   "st_dl": 1.4,
+   "st_ping": 299.8,
+   "excluded": null,
+   "ndf_raw": []
+  },
+  {
+   "cond": "isp_wifi",
+   "trial": 7,
+   "session": 20,
+   "ours": "회선(통신사) 문제",
+   "ours_ok": true,
+   "win": [
+    21,
+    21
+   ],
+   "bg": 0.6,
+   "signal_med": 99.0,
+   "st_dl": 2.5,
+   "st_ping": 41.2,
+   "excluded": null,
+   "ndf_raw": []
+  },
+  {
+   "cond": "isp_wifi",
+   "trial": 8,
+   "session": 21,
+   "ours": "회선(통신사) 문제",
+   "ours_ok": true,
+   "win": [
+    21,
+    21
+   ],
+   "bg": 0.16,
+   "signal_med": 99.0,
+   "st_dl": 3.5,
+   "st_ping": 303.2,
+   "excluded": null,
+   "ndf_raw": []
+  },
+  {
+   "cond": "isp_wifi",
+   "trial": 9,
+   "session": 22,
+   "ours": "회선(통신사) 문제",
+   "ours_ok": true,
+   "win": [
+    21,
+    21
+   ],
+   "bg": 0.15,
+   "signal_med": 99.0,
+   "st_dl": 1.8,
+   "st_ping": 310.6,
+   "excluded": null,
+   "ndf_raw": []
+  },
+  {
+   "cond": "isp_wifi",
+   "trial": 10,
+   "session": 23,
+   "ours": "회선(통신사) 문제",
+   "ours_ok": true,
+   "win": [
+    21,
+    21
+   ],
+   "bg": 0.26,
+   "signal_med": 92.0,
+   "st_dl": null,
+   "st_ping": null,
+   "excluded": "재현 실패(Speedtest 숫자 없음)",
+   "ndf_raw": []
+  },
+  {
+   "cond": "isp_wifi",
+   "trial": 11,
+   "session": 24,
+   "ours": "회선(통신사) 문제",
+   "ours_ok": true,
+   "win": [
+    21,
+    21
+   ],
+   "bg": 0.57,
+   "signal_med": 99.0,
+   "st_dl": 2.9,
+   "st_ping": 312.5,
+   "excluded": null,
+   "ndf_raw": []
+  },
+  {
+   "cond": "isp_wifi",
+   "trial": 12,
+   "session": 25,
+   "ours": "회선(통신사) 문제",
+   "ours_ok": true,
+   "win": [
+    21,
+    21
+   ],
+   "bg": 0.62,
+   "signal_med": 99.0,
+   "st_dl": 2.0,
+   "st_ping": 320.4,
+   "excluded": null,
+   "ndf_raw": []
+  },
+  {
+   "cond": "isp_wifi",
+   "trial": 13,
+   "session": 26,
+   "ours": "회선(통신사) 문제",
+   "ours_ok": true,
+   "win": [
+    21,
+    21
+   ],
+   "bg": 0.54,
+   "signal_med": 88.0,
+   "st_dl": 2.0,
+   "st_ping": 307.4,
+   "excluded": null,
+   "ndf_raw": []
+  },
+  {
+   "cond": "isp_wifi",
+   "trial": 14,
+   "session": 27,
+   "ours": "회선(통신사) 문제",
+   "ours_ok": true,
+   "win": [
+    21,
+    21
+   ],
+   "bg": 0.61,
+   "signal_med": 88.0,
+   "st_dl": 9.4,
+   "st_ping": 333.9,
+   "excluded": null,
+   "ndf_raw": []
+  },
+  {
+   "cond": "weak_cong",
+   "trial": 0,
+   "session": 30,
+   "ours": "신호 약함",
+   "ours_ok": true,
+   "win": [
+    21,
+    21
+   ],
+   "bg": 0.11,
+   "signal_med": 48.0,
+   "st_dl": null,
+   "st_ping": null,
+   "excluded": null,
+   "ndf_raw": []
+  },
+  {
+   "cond": "weak_cong",
+   "trial": 1,
+   "session": 31,
+   "ours": "신호 약함",
+   "ours_ok": true,
+   "win": [
+    21,
+    21
+   ],
+   "bg": 0.15,
+   "signal_med": 51.5,
+   "st_dl": null,
+   "st_ping": null,
+   "excluded": null,
+   "ndf_raw": []
+  },
+  {
+   "cond": "weak_cong",
+   "trial": 2,
+   "session": 32,
+   "ours": "공유기 연결 끊김",
+   "ours_ok": false,
+   "win": [
+    0,
+    21
+   ],
+   "bg": 0,
+   "signal_med": null,
+   "st_dl": null,
+   "st_ping": null,
+   "excluded": "통제 실패(다른 SSID)",
+   "ndf_raw": [
+    "웹 서버 \"www.google.com\"에 연결할 수 없습니다.\n호스트를 찾을 수 없습니다."
+   ]
+  },
+  {
+   "cond": "weak_cong",
+   "trial": 3,
+   "session": 33,
+   "ours": "Wi-Fi 혼잡·간섭",
+   "ours_ok": true,
+   "win": [
+    5,
+    21
+   ],
+   "bg": 0.25,
+   "signal_med": 78.0,
+   "st_dl": null,
+   "st_ping": null,
+   "excluded": "통제 실패(다른 SSID)",
+   "ndf_raw": []
+  },
+  {
+   "cond": "weak_cong",
+   "trial": 4,
+   "session": 34,
+   "ours": "Wi-Fi 혼잡·간섭",
+   "ours_ok": true,
+   "win": [
+    0,
+    21
+   ],
+   "bg": 0.16,
+   "signal_med": 78.0,
+   "st_dl": 3.1,
+   "st_ping": 142.4,
+   "excluded": "재현 실패(신호)",
+   "ndf_raw": []
+  }
+ ]
+}

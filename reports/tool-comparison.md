@@ -1,7 +1,7 @@
 # 기존 도구와 직접 비교 + 회선 문제·기준점 실험 (2026-11-20 ~ 11-29)
 
-최종 보고서에 넣을 실험 결과 요약이다. 원자료·스크립트·실행 기록은 브랜치 `experiment/knn-ambiguous` 의
-`experiments/tool_comparison/` 에 있다 (`README.md`, `PROTOCOL.md`, `data/`, `screenshots/`).
+최종 보고서에 넣을 실험 결과 요약이다. 원자료·스크립트·실행 기록은
+[`experiments/tool_comparison/`](../experiments/tool_comparison/) 에 있다 (`README.md`, `PROTOCOL.md`, `data/`). Wi-Fi 이름은 '본가'·'자취방' 으로, MAC·사설/통신사 IP 는 (가림)으로 바꿨고, 화면 캡처는 빼고 올렸다.
 
 **주의: 이 실험의 '우리 프로그램'은 규칙 판정 버전이다** (config-v4, 4단계부터 config-v5). 최종 보고서의 kNN 판정(config-v6)으로
 돌린 실험이 아니다. 그래서 이 결과는 kNN 정확도의 근거가 아니라, **기존 도구가 원인 구간을 말하지 못한다는 근거**(보고서 1.2)와
@@ -52,7 +52,7 @@
 | Acrylic | O | X | X | X | O | X | 2/6 |
 | NetSpot | O | X | X | X | O | X | 2/6 |
 
-**혼잡은 화면판으로 봐도 우리 프로그램만 짚었다.** 캡처: `experiments/tool_comparison/screenshots/gui/`, 채점 근거 `gui_supp_scores.md`.
+**혼잡은 화면판으로 봐도 우리 프로그램만 짚었다.** 채점 근거 `experiments/tool_comparison/gui_supp_scores.md`.
 
 ## 3. 회선(통신사) 문제 (자취방, 3~5단계)
 본가는 회선이 빨라서(약 500 Mbps) 휴대 기기로 회선을 못 채웠다. 자취방(iptime 공유기)에서 공유기 WAN 속도를 10 Mbps 로 낮추고
@@ -101,7 +101,7 @@ kNN 사례 1,500개 중 1,021개가 이 실험들(본가·자취방)에서 나�
 채움")과 다르다.
 
 ## 원자료
-브랜치 `experiment/knn-ambiguous`, 폴더 `experiments/tool_comparison/`
+폴더 [`experiments/tool_comparison/`](../experiments/tool_comparison/)
 - `README.md` (1·2절 자세히), `PROTOCOL.md` (단계별 사전 규칙과 실행 기록)
 - `data/results*.jsonl` (시행마다 도구 출력 원문, 공인 IP 가림), `data/exp*.db` (우리 프로그램 5초 판정·측정값)
 - 채점 `scripts/analyze*.py`, 기준점 분석 `analyze_baseline_len.py`·`analyze_baseline_short.py`

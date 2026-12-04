@@ -1,0 +1,1560 @@
+{
+ "prompt_version": "llm-judge-v1",
+ "model": "claude-opus-5-5",
+ "effort": "low",
+ "dry_run": true,
+ "train": "exp.db",
+ "test": "exp4.db",
+ "excluded": [
+  7,
+  39,
+  40,
+  41,
+  42
+ ],
+ "cases": 42,
+ "llm_calls": 105,
+ "usage": null,
+ "score": {
+  "정상": {
+   "rule": [
+    5,
+    5
+   ],
+   "hybrid": [
+    5,
+    5
+   ],
+   "llm": [
+    0,
+    0
+   ]
+  },
+  "Wi-Fi 혼잡·간섭": {
+   "rule": [
+    14,
+    14
+   ],
+   "hybrid": [
+    14,
+    14
+   ],
+   "llm": [
+    0,
+    0
+   ]
+  },
+  "회선(통신사) 문제": {
+   "rule": [
+    1,
+    16
+   ],
+   "hybrid": [
+    1,
+    16
+   ],
+   "llm": [
+    0,
+    0
+   ]
+  }
+ },
+ "sessions": [
+  {
+   "session": 2,
+   "expected": "정상",
+   "accept": null,
+   "windows": 21,
+   "ambiguous_share": 0.0,
+   "ambiguous_reasons": {},
+   "rule": "정상",
+   "hybrid": "정상",
+   "llm": null,
+   "answers": [
+    {
+     "ts": 1795671196150,
+     "rule_raw": "정상",
+     "rule_confirmed": "정상",
+     "ambiguous": [],
+     "llm": null
+    },
+    {
+     "ts": 1795671231385,
+     "rule_raw": "정상",
+     "rule_confirmed": "정상",
+     "ambiguous": [],
+     "llm": null
+    },
+    {
+     "ts": 1795671266631,
+     "rule_raw": "정상",
+     "rule_confirmed": "정상",
+     "ambiguous": [],
+     "llm": null
+    }
+   ],
+   "rule_ok": true,
+   "hybrid_ok": true,
+   "llm_ok": null
+  },
+  {
+   "session": 3,
+   "expected": "정상",
+   "accept": null,
+   "windows": 21,
+   "ambiguous_share": 0.0,
+   "ambiguous_reasons": {},
+   "rule": "정상",
+   "hybrid": "정상",
+   "llm": null,
+   "answers": [
+    {
+     "ts": 1795671476748,
+     "rule_raw": "정상",
+     "rule_confirmed": "정상",
+     "ambiguous": [],
+     "llm": null
+    },
+    {
+     "ts": 1795671512036,
+     "rule_raw": "정상",
+     "rule_confirmed": "정상",
+     "ambiguous": [],
+     "llm": null
+    },
+    {
+     "ts": 1795671547245,
+     "rule_raw": "정상",
+     "rule_confirmed": "정상",
+     "ambiguous": [],
+     "llm": null
+    }
+   ],
+   "rule_ok": true,
+   "hybrid_ok": true,
+   "llm_ok": null
+  },
+  {
+   "session": 4,
+   "expected": "정상",
+   "accept": null,
+   "windows": 21,
+   "ambiguous_share": 0.0,
+   "ambiguous_reasons": {},
+   "rule": "정상",
+   "hybrid": "정상",
+   "llm": null,
+   "answers": [
+    {
+     "ts": 1795671752643,
+     "rule_raw": "정상",
+     "rule_confirmed": "정상",
+     "ambiguous": [],
+     "llm": null
+    },
+    {
+     "ts": 1795671787875,
+     "rule_raw": "정상",
+     "rule_confirmed": "정상",
+     "ambiguous": [],
+     "llm": null
+    },
+    {
+     "ts": 1795671823125,
+     "rule_raw": "정상",
+     "rule_confirmed": "정상",
+     "ambiguous": [],
+     "llm": null
+    }
+   ],
+   "rule_ok": true,
+   "hybrid_ok": true,
+   "llm_ok": null
+  },
+  {
+   "session": 5,
+   "expected": "정상",
+   "accept": null,
+   "windows": 21,
+   "ambiguous_share": 0.0,
+   "ambiguous_reasons": {},
+   "rule": "정상",
+   "hybrid": "정상",
+   "llm": null,
+   "answers": [
+    {
+     "ts": 1795672033672,
+     "rule_raw": "정상",
+     "rule_confirmed": "정상",
+     "ambiguous": [],
+     "llm": null
+    },
+    {
+     "ts": 1795672068939,
+     "rule_raw": "정상",
+     "rule_confirmed": "정상",
+     "ambiguous": [],
+     "llm": null
+    },
+    {
+     "ts": 1795672104205,
+     "rule_raw": "정상",
+     "rule_confirmed": "정상",
+     "ambiguous": [],
+     "llm": null
+    }
+   ],
+   "rule_ok": true,
+   "hybrid_ok": true,
+   "llm_ok": null
+  },
+  {
+   "session": 6,
+   "expected": "정상",
+   "accept": null,
+   "windows": 21,
+   "ambiguous_share": 0.0,
+   "ambiguous_reasons": {},
+   "rule": "정상",
+   "hybrid": "정상",
+   "llm": null,
+   "answers": [
+    {
+     "ts": 1795672311201,
+     "rule_raw": "정상",
+     "rule_confirmed": "정상",
+     "ambiguous": [],
+     "llm": null
+    },
+    {
+     "ts": 1795672346434,
+     "rule_raw": "정상",
+     "rule_confirmed": "정상",
+     "ambiguous": [],
+     "llm": null
+    },
+    {
+     "ts": 1795672381667,
+     "rule_raw": "정상",
+     "rule_confirmed": "정상",
+     "ambiguous": [],
+     "llm": null
+    }
+   ],
+   "rule_ok": true,
+   "hybrid_ok": true,
+   "llm_ok": null
+  },
+  {
+   "session": 8,
+   "expected": "Wi-Fi 혼잡·간섭",
+   "accept": null,
+   "windows": 21,
+   "ambiguous_share": 0.667,
+   "ambiguous_reasons": {
+    "both_segments": 14
+   },
+   "rule": "Wi-Fi 혼잡·간섭",
+   "hybrid": "Wi-Fi 혼잡·간섭",
+   "llm": null,
+   "answers": [
+    {
+     "ts": 1795673410636,
+     "rule_raw": "Wi-Fi 혼잡·간섭",
+     "rule_confirmed": "Wi-Fi 혼잡·간섭",
+     "ambiguous": [
+      "both_segments"
+     ],
+     "llm": null
+    },
+    {
+     "ts": 1795673430770,
+     "rule_raw": "Wi-Fi 혼잡·간섭",
+     "rule_confirmed": "Wi-Fi 혼잡·간섭",
+     "ambiguous": [
+      "both_segments"
+     ],
+     "llm": null
+    },
+    {
+     "ts": 1795673456053,
+     "rule_raw": "Wi-Fi 혼잡·간섭",
+     "rule_confirmed": "Wi-Fi 혼잡·간섭",
+     "ambiguous": [
+      "both_segments"
+     ],
+     "llm": null
+    }
+   ],
+   "rule_ok": true,
+   "hybrid_ok": true,
+   "llm_ok": null
+  },
+  {
+   "session": 9,
+   "expected": "Wi-Fi 혼잡·간섭",
+   "accept": null,
+   "windows": 21,
+   "ambiguous_share": 0.0,
+   "ambiguous_reasons": {},
+   "rule": "Wi-Fi 혼잡·간섭",
+   "hybrid": "Wi-Fi 혼잡·간섭",
+   "llm": null,
+   "answers": [
+    {
+     "ts": 1795673699982,
+     "rule_raw": "Wi-Fi 혼잡·간섭",
+     "rule_confirmed": "Wi-Fi 혼잡·간섭",
+     "ambiguous": [],
+     "llm": null
+    },
+    {
+     "ts": 1795673735249,
+     "rule_raw": "Wi-Fi 혼잡·간섭",
+     "rule_confirmed": "Wi-Fi 혼잡·간섭",
+     "ambiguous": [],
+     "llm": null
+    },
+    {
+     "ts": 1795673770548,
+     "rule_raw": "Wi-Fi 혼잡·간섭",
+     "rule_confirmed": "Wi-Fi 혼잡·간섭",
+     "ambiguous": [],
+     "llm": null
+    }
+   ],
+   "rule_ok": true,
+   "hybrid_ok": true,
+   "llm_ok": null
+  },
+  {
+   "session": 10,
+   "expected": "Wi-Fi 혼잡·간섭",
+   "accept": null,
+   "windows": 21,
+   "ambiguous_share": 0.095,
+   "ambiguous_reasons": {
+    "both_segments": 2
+   },
+   "rule": "Wi-Fi 혼잡·간섭",
+   "hybrid": "Wi-Fi 혼잡·간섭",
+   "llm": null,
+   "answers": [
+    {
+     "ts": 1795673988997,
+     "rule_raw": "Wi-Fi 혼잡·간섭",
+     "rule_confirmed": "Wi-Fi 혼잡·간섭",
+     "ambiguous": [
+      "both_segments"
+     ],
+     "llm": null
+    },
+    {
+     "ts": 1795673994028,
+     "rule_raw": "Wi-Fi 혼잡·간섭",
+     "rule_confirmed": "Wi-Fi 혼잡·간섭",
+     "ambiguous": [
+      "both_segments"
+     ],
+     "llm": null
+    },
+    {
+     "ts": 1795673999061,
+     "rule_raw": "Wi-Fi 혼잡·간섭",
+     "rule_confirmed": "Wi-Fi 혼잡·간섭",
+     "ambiguous": [],
+     "llm": null
+    }
+   ],
+   "rule_ok": true,
+   "hybrid_ok": true,
+   "llm_ok": null
+  },
+  {
+   "session": 11,
+   "expected": "Wi-Fi 혼잡·간섭",
+   "accept": null,
+   "windows": 21,
+   "ambiguous_share": 0.286,
+   "ambiguous_reasons": {
+    "both_segments": 6
+   },
+   "rule": "Wi-Fi 혼잡·간섭",
+   "hybrid": "Wi-Fi 혼잡·간섭",
+   "llm": null,
+   "answers": [
+    {
+     "ts": 1795674278907,
+     "rule_raw": "Wi-Fi 혼잡·간섭",
+     "rule_confirmed": "Wi-Fi 혼잡·간섭",
+     "ambiguous": [
+      "both_segments"
+     ],
+     "llm": null
+    },
+    {
+     "ts": 1795674288957,
+     "rule_raw": "Wi-Fi 혼잡·간섭",
+     "rule_confirmed": "Wi-Fi 혼잡·간섭",
+     "ambiguous": [
+      "both_segments"
+     ],
+     "llm": null
+    },
+    {
+     "ts": 1795674299028,
+     "rule_raw": "Wi-Fi 혼잡·간섭",
+     "rule_confirmed": "Wi-Fi 혼잡·간섭",
+     "ambiguous": [
+      "both_segments"
+     ],
+     "llm": null
+    }
+   ],
+   "rule_ok": true,
+   "hybrid_ok": true,
+   "llm_ok": null
+  },
+  {
+   "session": 12,
+   "expected": "Wi-Fi 혼잡·간섭",
+   "accept": null,
+   "windows": 21,
+   "ambiguous_share": 0.762,
+   "ambiguous_reasons": {
+    "both_segments": 16
+   },
+   "rule": "Wi-Fi 혼잡·간섭",
+   "hybrid": "Wi-Fi 혼잡·간섭",
+   "llm": null,
+   "answers": [
+    {
+     "ts": 1795674567005,
+     "rule_raw": "Wi-Fi 혼잡·간섭",
+     "rule_confirmed": "Wi-Fi 혼잡·간섭",
+     "ambiguous": [
+      "both_segments"
+     ],
+     "llm": null
+    },
+    {
+     "ts": 1795674602304,
+     "rule_raw": "Wi-Fi 혼잡·간섭",
+     "rule_confirmed": "Wi-Fi 혼잡·간섭",
+     "ambiguous": [
+      "both_segments"
+     ],
+     "llm": null
+    },
+    {
+     "ts": 1795674627469,
+     "rule_raw": "Wi-Fi 혼잡·간섭",
+     "rule_confirmed": "Wi-Fi 혼잡·간섭",
+     "ambiguous": [
+      "both_segments"
+     ],
+     "llm": null
+    }
+   ],
+   "rule_ok": true,
+   "hybrid_ok": true,
+   "llm_ok": null
+  },
+  {
+   "session": 13,
+   "expected": "Wi-Fi 혼잡·간섭",
+   "accept": null,
+   "windows": 21,
+   "ambiguous_share": 0.238,
+   "ambiguous_reasons": {
+    "both_segments": 5
+   },
+   "rule": "Wi-Fi 혼잡·간섭",
+   "hybrid": "Wi-Fi 혼잡·간섭",
+   "llm": null,
+   "answers": [
+    {
+     "ts": 1795674849733,
+     "rule_raw": "Wi-Fi 혼잡·간섭",
+     "rule_confirmed": "Wi-Fi 혼잡·간섭",
+     "ambiguous": [
+      "both_segments"
+     ],
+     "llm": null
+    },
+    {
+     "ts": 1795674854768,
+     "rule_raw": "Wi-Fi 혼잡·간섭",
+     "rule_confirmed": "Wi-Fi 혼잡·간섭",
+     "ambiguous": [
+      "both_segments"
+     ],
+     "llm": null
+    },
+    {
+     "ts": 1795674864834,
+     "rule_raw": "Wi-Fi 혼잡·간섭",
+     "rule_confirmed": "Wi-Fi 혼잡·간섭",
+     "ambiguous": [
+      "both_segments"
+     ],
+     "llm": null
+    }
+   ],
+   "rule_ok": true,
+   "hybrid_ok": true,
+   "llm_ok": null
+  },
+  {
+   "session": 14,
+   "expected": "Wi-Fi 혼잡·간섭",
+   "accept": null,
+   "windows": 21,
+   "ambiguous_share": 0.952,
+   "ambiguous_reasons": {
+    "both_segments": 20
+   },
+   "rule": "Wi-Fi 혼잡·간섭",
+   "hybrid": "Wi-Fi 혼잡·간섭",
+   "llm": null,
+   "answers": [
+    {
+     "ts": 1795675147548,
+     "rule_raw": "Wi-Fi 혼잡·간섭",
+     "rule_confirmed": "Wi-Fi 혼잡·간섭",
+     "ambiguous": [
+      "both_segments"
+     ],
+     "llm": null
+    },
+    {
+     "ts": 1795675177778,
+     "rule_raw": "Wi-Fi 혼잡·간섭",
+     "rule_confirmed": "Wi-Fi 혼잡·간섭",
+     "ambiguous": [
+      "both_segments"
+     ],
+     "llm": null
+    },
+    {
+     "ts": 1795675212996,
+     "rule_raw": "Wi-Fi 혼잡·간섭",
+     "rule_confirmed": "Wi-Fi 혼잡·간섭",
+     "ambiguous": [
+      "both_segments"
+     ],
+     "llm": null
+    }
+   ],
+   "rule_ok": true,
+   "hybrid_ok": true,
+   "llm_ok": null
+  },
+  {
+   "session": 15,
+   "expected": "Wi-Fi 혼잡·간섭",
+   "accept": null,
+   "windows": 21,
+   "ambiguous_share": 0.095,
+   "ambiguous_reasons": {
+    "both_segments": 2
+   },
+   "rule": "Wi-Fi 혼잡·간섭",
+   "hybrid": "Wi-Fi 혼잡·간섭",
+   "llm": null,
+   "answers": [
+    {
+     "ts": 1795675440542,
+     "rule_raw": "Wi-Fi 혼잡·간섭",
+     "rule_confirmed": "Wi-Fi 혼잡·간섭",
+     "ambiguous": [
+      "both_segments"
+     ],
+     "llm": null
+    },
+    {
+     "ts": 1795675445576,
+     "rule_raw": "Wi-Fi 혼잡·간섭",
+     "rule_confirmed": "Wi-Fi 혼잡·간섭",
+     "ambiguous": [
+      "both_segments"
+     ],
+     "llm": null
+    },
+    {
+     "ts": 1795675430477,
+     "rule_raw": "Wi-Fi 혼잡·간섭",
+     "rule_confirmed": "Wi-Fi 혼잡·간섭",
+     "ambiguous": [],
+     "llm": null
+    }
+   ],
+   "rule_ok": true,
+   "hybrid_ok": true,
+   "llm_ok": null
+  },
+  {
+   "session": 16,
+   "expected": "Wi-Fi 혼잡·간섭",
+   "accept": null,
+   "windows": 21,
+   "ambiguous_share": 0.143,
+   "ambiguous_reasons": {
+    "both_segments": 3
+   },
+   "rule": "Wi-Fi 혼잡·간섭",
+   "hybrid": "Wi-Fi 혼잡·간섭",
+   "llm": null,
+   "answers": [
+    {
+     "ts": 1795675774696,
+     "rule_raw": "Wi-Fi 혼잡·간섭",
+     "rule_confirmed": "Wi-Fi 혼잡·간섭",
+     "ambiguous": [
+      "both_segments"
+     ],
+     "llm": null
+    },
+    {
+     "ts": 1795675779744,
+     "rule_raw": "Wi-Fi 혼잡·간섭",
+     "rule_confirmed": "Wi-Fi 혼잡·간섭",
+     "ambiguous": [
+      "both_segments"
+     ],
+     "llm": null
+    },
+    {
+     "ts": 1795675815010,
+     "rule_raw": "Wi-Fi 혼잡·간섭",
+     "rule_confirmed": "Wi-Fi 혼잡·간섭",
+     "ambiguous": [
+      "both_segments"
+     ],
+     "llm": null
+    }
+   ],
+   "rule_ok": true,
+   "hybrid_ok": true,
+   "llm_ok": null
+  },
+  {
+   "session": 17,
+   "expected": "Wi-Fi 혼잡·간섭",
+   "accept": null,
+   "windows": 21,
+   "ambiguous_share": 0.19,
+   "ambiguous_reasons": {
+    "both_segments": 3,
+    "low_confidence": 1
+   },
+   "rule": "Wi-Fi 혼잡·간섭",
+   "hybrid": "Wi-Fi 혼잡·간섭",
+   "llm": null,
+   "answers": [
+    {
+     "ts": 1795676018276,
+     "rule_raw": "Wi-Fi 혼잡·간섭",
+     "rule_confirmed": "Wi-Fi 혼잡·간섭",
+     "ambiguous": [
+      "both_segments"
+     ],
+     "llm": null
+    },
+    {
+     "ts": 1795676023323,
+     "rule_raw": "Wi-Fi 혼잡·간섭",
+     "rule_confirmed": "Wi-Fi 혼잡·간섭",
+     "ambiguous": [
+      "both_segments"
+     ],
+     "llm": null
+    },
+    {
+     "ts": 1795676028357,
+     "rule_raw": "Wi-Fi 혼잡·간섭",
+     "rule_confirmed": "Wi-Fi 혼잡·간섭",
+     "ambiguous": [
+      "both_segments"
+     ],
+     "llm": null
+    }
+   ],
+   "rule_ok": true,
+   "hybrid_ok": true,
+   "llm_ok": null
+  },
+  {
+   "session": 18,
+   "expected": "Wi-Fi 혼잡·간섭",
+   "accept": null,
+   "windows": 21,
+   "ambiguous_share": 0.952,
+   "ambiguous_reasons": {
+    "both_segments": 20
+   },
+   "rule": "Wi-Fi 혼잡·간섭",
+   "hybrid": "Wi-Fi 혼잡·간섭",
+   "llm": null,
+   "answers": [
+    {
+     "ts": 1795676305539,
+     "rule_raw": "Wi-Fi 혼잡·간섭",
+     "rule_confirmed": "Wi-Fi 혼잡·간섭",
+     "ambiguous": [
+      "both_segments"
+     ],
+     "llm": null
+    },
+    {
+     "ts": 1795676340805,
+     "rule_raw": "Wi-Fi 혼잡·간섭",
+     "rule_confirmed": "Wi-Fi 혼잡·간섭",
+     "ambiguous": [
+      "both_segments"
+     ],
+     "llm": null
+    },
+    {
+     "ts": 1795676376021,
+     "rule_raw": "Wi-Fi 혼잡·간섭",
+     "rule_confirmed": "Wi-Fi 혼잡·간섭",
+     "ambiguous": [
+      "both_segments"
+     ],
+     "llm": null
+    }
+   ],
+   "rule_ok": true,
+   "hybrid_ok": true,
+   "llm_ok": null
+  },
+  {
+   "session": 19,
+   "expected": "Wi-Fi 혼잡·간섭",
+   "accept": null,
+   "windows": 21,
+   "ambiguous_share": 0.476,
+   "ambiguous_reasons": {
+    "both_segments": 10
+   },
+   "rule": "Wi-Fi 혼잡·간섭",
+   "hybrid": "Wi-Fi 혼잡·간섭",
+   "llm": null,
+   "answers": [
+    {
+     "ts": 1795676648852,
+     "rule_raw": "Wi-Fi 혼잡·간섭",
+     "rule_confirmed": "Wi-Fi 혼잡·간섭",
+     "ambiguous": [
+      "both_segments"
+     ],
+     "llm": null
+    },
+    {
+     "ts": 1795676663984,
+     "rule_raw": "Wi-Fi 혼잡·간섭",
+     "rule_confirmed": "Wi-Fi 혼잡·간섭",
+     "ambiguous": [
+      "both_segments"
+     ],
+     "llm": null
+    },
+    {
+     "ts": 1795676679097,
+     "rule_raw": "Wi-Fi 혼잡·간섭",
+     "rule_confirmed": "Wi-Fi 혼잡·간섭",
+     "ambiguous": [
+      "both_segments"
+     ],
+     "llm": null
+    }
+   ],
+   "rule_ok": true,
+   "hybrid_ok": true,
+   "llm_ok": null
+  },
+  {
+   "session": 20,
+   "expected": "Wi-Fi 혼잡·간섭",
+   "accept": null,
+   "windows": 21,
+   "ambiguous_share": 0.238,
+   "ambiguous_reasons": {
+    "both_segments": 5
+   },
+   "rule": "Wi-Fi 혼잡·간섭",
+   "hybrid": "Wi-Fi 혼잡·간섭",
+   "llm": null,
+   "answers": [
+    {
+     "ts": 1795676958447,
+     "rule_raw": "Wi-Fi 혼잡·간섭",
+     "rule_confirmed": "Wi-Fi 혼잡·간섭",
+     "ambiguous": [
+      "both_segments"
+     ],
+     "llm": null
+    },
+    {
+     "ts": 1795676963497,
+     "rule_raw": "Wi-Fi 혼잡·간섭",
+     "rule_confirmed": "Wi-Fi 혼잡·간섭",
+     "ambiguous": [
+      "both_segments"
+     ],
+     "llm": null
+    },
+    {
+     "ts": 1795676983612,
+     "rule_raw": "Wi-Fi 혼잡·간섭",
+     "rule_confirmed": "Wi-Fi 혼잡·간섭",
+     "ambiguous": [
+      "both_segments"
+     ],
+     "llm": null
+    }
+   ],
+   "rule_ok": true,
+   "hybrid_ok": true,
+   "llm_ok": null
+  },
+  {
+   "session": 21,
+   "expected": "Wi-Fi 혼잡·간섭",
+   "accept": null,
+   "windows": 21,
+   "ambiguous_share": 0.286,
+   "ambiguous_reasons": {
+    "both_segments": 6
+   },
+   "rule": "Wi-Fi 혼잡·간섭",
+   "hybrid": "Wi-Fi 혼잡·간섭",
+   "llm": null,
+   "answers": [
+    {
+     "ts": 1795677247675,
+     "rule_raw": "Wi-Fi 혼잡·간섭",
+     "rule_confirmed": "Wi-Fi 혼잡·간섭",
+     "ambiguous": [
+      "both_segments"
+     ],
+     "llm": null
+    },
+    {
+     "ts": 1795677267793,
+     "rule_raw": "Wi-Fi 혼잡·간섭",
+     "rule_confirmed": "Wi-Fi 혼잡·간섭",
+     "ambiguous": [
+      "both_segments"
+     ],
+     "llm": null
+    },
+    {
+     "ts": 1795677277859,
+     "rule_raw": "Wi-Fi 혼잡·간섭",
+     "rule_confirmed": "Wi-Fi 혼잡·간섭",
+     "ambiguous": [
+      "both_segments"
+     ],
+     "llm": null
+    }
+   ],
+   "rule_ok": true,
+   "hybrid_ok": true,
+   "llm_ok": null
+  },
+  {
+   "session": 23,
+   "expected": "회선(통신사) 문제",
+   "accept": null,
+   "windows": 21,
+   "ambiguous_share": 0.714,
+   "ambiguous_reasons": {
+    "both_segments": 15
+   },
+   "rule": "Wi-Fi 혼잡·간섭",
+   "hybrid": "Wi-Fi 혼잡·간섭",
+   "llm": null,
+   "answers": [
+    {
+     "ts": 1795698271129,
+     "rule_raw": "Wi-Fi 혼잡·간섭",
+     "rule_confirmed": "Wi-Fi 혼잡·간섭",
+     "ambiguous": [
+      "both_segments"
+     ],
+     "llm": null
+    },
+    {
+     "ts": 1795698296294,
+     "rule_raw": "Wi-Fi 혼잡·간섭",
+     "rule_confirmed": "Wi-Fi 혼잡·간섭",
+     "ambiguous": [
+      "both_segments"
+     ],
+     "llm": null
+    },
+    {
+     "ts": 1795698321463,
+     "rule_raw": "Wi-Fi 혼잡·간섭",
+     "rule_confirmed": "Wi-Fi 혼잡·간섭",
+     "ambiguous": [
+      "both_segments"
+     ],
+     "llm": null
+    }
+   ],
+   "rule_ok": false,
+   "hybrid_ok": false,
+   "llm_ok": null
+  },
+  {
+   "session": 24,
+   "expected": "회선(통신사) 문제",
+   "accept": null,
+   "windows": 21,
+   "ambiguous_share": 0.667,
+   "ambiguous_reasons": {
+    "both_segments": 14
+   },
+   "rule": "Wi-Fi 혼잡·간섭",
+   "hybrid": "Wi-Fi 혼잡·간섭",
+   "llm": null,
+   "answers": [
+    {
+     "ts": 1795698575508,
+     "rule_raw": "Wi-Fi 혼잡·간섭",
+     "rule_confirmed": "Wi-Fi 혼잡·간섭",
+     "ambiguous": [
+      "both_segments"
+     ],
+     "llm": null
+    },
+    {
+     "ts": 1795698595660,
+     "rule_raw": "Wi-Fi 혼잡·간섭",
+     "rule_confirmed": "Wi-Fi 혼잡·간섭",
+     "ambiguous": [
+      "both_segments"
+     ],
+     "llm": null
+    },
+    {
+     "ts": 1795698620857,
+     "rule_raw": "Wi-Fi 혼잡·간섭",
+     "rule_confirmed": "Wi-Fi 혼잡·간섭",
+     "ambiguous": [
+      "both_segments"
+     ],
+     "llm": null
+    }
+   ],
+   "rule_ok": false,
+   "hybrid_ok": false,
+   "llm_ok": null
+  },
+  {
+   "session": 25,
+   "expected": "회선(통신사) 문제",
+   "accept": null,
+   "windows": 21,
+   "ambiguous_share": 0.381,
+   "ambiguous_reasons": {
+    "both_segments": 8
+   },
+   "rule": "Wi-Fi 혼잡·간섭",
+   "hybrid": "Wi-Fi 혼잡·간섭",
+   "llm": null,
+   "answers": [
+    {
+     "ts": 1795698893554,
+     "rule_raw": "Wi-Fi 혼잡·간섭",
+     "rule_confirmed": "Wi-Fi 혼잡·간섭",
+     "ambiguous": [
+      "both_segments"
+     ],
+     "llm": null
+    },
+    {
+     "ts": 1795698903620,
+     "rule_raw": "Wi-Fi 혼잡·간섭",
+     "rule_confirmed": "Wi-Fi 혼잡·간섭",
+     "ambiguous": [
+      "both_segments"
+     ],
+     "llm": null
+    },
+    {
+     "ts": 1795698918704,
+     "rule_raw": "Wi-Fi 혼잡·간섭",
+     "rule_confirmed": "Wi-Fi 혼잡·간섭",
+     "ambiguous": [
+      "both_segments"
+     ],
+     "llm": null
+    }
+   ],
+   "rule_ok": false,
+   "hybrid_ok": false,
+   "llm_ok": null
+  },
+  {
+   "session": 26,
+   "expected": "회선(통신사) 문제",
+   "accept": null,
+   "windows": 21,
+   "ambiguous_share": 0.476,
+   "ambiguous_reasons": {
+    "both_segments": 10
+   },
+   "rule": "Wi-Fi 혼잡·간섭",
+   "hybrid": "Wi-Fi 혼잡·간섭",
+   "llm": null,
+   "answers": [
+    {
+     "ts": 1795699163983,
+     "rule_raw": "Wi-Fi 혼잡·간섭",
+     "rule_confirmed": "Wi-Fi 혼잡·간섭",
+     "ambiguous": [
+      "both_segments"
+     ],
+     "llm": null
+    },
+    {
+     "ts": 1795699179100,
+     "rule_raw": "Wi-Fi 혼잡·간섭",
+     "rule_confirmed": "Wi-Fi 혼잡·간섭",
+     "ambiguous": [
+      "both_segments"
+     ],
+     "llm": null
+    },
+    {
+     "ts": 1795699194200,
+     "rule_raw": "Wi-Fi 혼잡·간섭",
+     "rule_confirmed": "Wi-Fi 혼잡·간섭",
+     "ambiguous": [
+      "both_segments"
+     ],
+     "llm": null
+    }
+   ],
+   "rule_ok": false,
+   "hybrid_ok": false,
+   "llm_ok": null
+  },
+  {
+   "session": 27,
+   "expected": "회선(통신사) 문제",
+   "accept": null,
+   "windows": 21,
+   "ambiguous_share": 0.0,
+   "ambiguous_reasons": {},
+   "rule": "Wi-Fi 혼잡·간섭",
+   "hybrid": "Wi-Fi 혼잡·간섭",
+   "llm": null,
+   "answers": [
+    {
+     "ts": 1795699458264,
+     "rule_raw": "Wi-Fi 혼잡·간섭",
+     "rule_confirmed": "Wi-Fi 혼잡·간섭",
+     "ambiguous": [],
+     "llm": null
+    },
+    {
+     "ts": 1795699493511,
+     "rule_raw": "Wi-Fi 혼잡·간섭",
+     "rule_confirmed": "Wi-Fi 혼잡·간섭",
+     "ambiguous": [],
+     "llm": null
+    },
+    {
+     "ts": 1795699528728,
+     "rule_raw": "Wi-Fi 혼잡·간섭",
+     "rule_confirmed": "Wi-Fi 혼잡·간섭",
+     "ambiguous": [],
+     "llm": null
+    }
+   ],
+   "rule_ok": false,
+   "hybrid_ok": false,
+   "llm_ok": null
+  },
+  {
+   "session": 28,
+   "expected": "회선(통신사) 문제",
+   "accept": null,
+   "windows": 21,
+   "ambiguous_share": 0.0,
+   "ambiguous_reasons": {},
+   "rule": "Wi-Fi 혼잡·간섭",
+   "hybrid": "Wi-Fi 혼잡·간섭",
+   "llm": null,
+   "answers": [
+    {
+     "ts": 1795699748292,
+     "rule_raw": "Wi-Fi 혼잡·간섭",
+     "rule_confirmed": "Wi-Fi 혼잡·간섭",
+     "ambiguous": [],
+     "llm": null
+    },
+    {
+     "ts": 1795699783625,
+     "rule_raw": "Wi-Fi 혼잡·간섭",
+     "rule_confirmed": "Wi-Fi 혼잡·간섭",
+     "ambiguous": [],
+     "llm": null
+    },
+    {
+     "ts": 1795699818892,
+     "rule_raw": "Wi-Fi 혼잡·간섭",
+     "rule_confirmed": "Wi-Fi 혼잡·간섭",
+     "ambiguous": [],
+     "llm": null
+    }
+   ],
+   "rule_ok": false,
+   "hybrid_ok": false,
+   "llm_ok": null
+  },
+  {
+   "session": 29,
+   "expected": "회선(통신사) 문제",
+   "accept": null,
+   "windows": 21,
+   "ambiguous_share": 0.048,
+   "ambiguous_reasons": {
+    "both_segments": 1
+   },
+   "rule": "Wi-Fi 혼잡·간섭",
+   "hybrid": "Wi-Fi 혼잡·간섭",
+   "llm": null,
+   "answers": [
+    {
+     "ts": 1795700133720,
+     "rule_raw": "Wi-Fi 혼잡·간섭",
+     "rule_confirmed": "Wi-Fi 혼잡·간섭",
+     "ambiguous": [
+      "both_segments"
+     ],
+     "llm": null
+    },
+    {
+     "ts": 1795700038056,
+     "rule_raw": "Wi-Fi 혼잡·간섭",
+     "rule_confirmed": "Wi-Fi 혼잡·간섭",
+     "ambiguous": [],
+     "llm": null
+    },
+    {
+     "ts": 1795700088404,
+     "rule_raw": "Wi-Fi 혼잡·간섭",
+     "rule_confirmed": "Wi-Fi 혼잡·간섭",
+     "ambiguous": [],
+     "llm": null
+    }
+   ],
+   "rule_ok": false,
+   "hybrid_ok": false,
+   "llm_ok": null
+  },
+  {
+   "session": 30,
+   "expected": "회선(통신사) 문제",
+   "accept": null,
+   "windows": 21,
+   "ambiguous_share": 0.905,
+   "ambiguous_reasons": {
+    "both_segments": 19
+   },
+   "rule": "Wi-Fi 혼잡·간섭",
+   "hybrid": "Wi-Fi 혼잡·간섭",
+   "llm": null,
+   "answers": [
+    {
+     "ts": 1795700332918,
+     "rule_raw": "Wi-Fi 혼잡·간섭",
+     "rule_confirmed": "Wi-Fi 혼잡·간섭",
+     "ambiguous": [
+      "both_segments"
+     ],
+     "llm": null
+    },
+    {
+     "ts": 1795700373185,
+     "rule_raw": "Wi-Fi 혼잡·간섭",
+     "rule_confirmed": "Wi-Fi 혼잡·간섭",
+     "ambiguous": [
+      "both_segments"
+     ],
+     "llm": null
+    },
+    {
+     "ts": 1795700403434,
+     "rule_raw": "Wi-Fi 혼잡·간섭",
+     "rule_confirmed": "Wi-Fi 혼잡·간섭",
+     "ambiguous": [
+      "both_segments"
+     ],
+     "llm": null
+    }
+   ],
+   "rule_ok": false,
+   "hybrid_ok": false,
+   "llm_ok": null
+  },
+  {
+   "session": 31,
+   "expected": "회선(통신사) 문제",
+   "accept": null,
+   "windows": 21,
+   "ambiguous_share": 0.524,
+   "ambiguous_reasons": {
+    "both_segments": 11
+   },
+   "rule": "Wi-Fi 혼잡·간섭",
+   "hybrid": "Wi-Fi 혼잡·간섭",
+   "llm": null,
+   "answers": [
+    {
+     "ts": 1795700626714,
+     "rule_raw": "Wi-Fi 혼잡·간섭",
+     "rule_confirmed": "Wi-Fi 혼잡·간섭",
+     "ambiguous": [
+      "both_segments"
+     ],
+     "llm": null
+    },
+    {
+     "ts": 1795700641862,
+     "rule_raw": "Wi-Fi 혼잡·간섭",
+     "rule_confirmed": "Wi-Fi 혼잡·간섭",
+     "ambiguous": [
+      "both_segments"
+     ],
+     "llm": null
+    },
+    {
+     "ts": 1795700707388,
+     "rule_raw": "Wi-Fi 혼잡·간섭",
+     "rule_confirmed": "Wi-Fi 혼잡·간섭",
+     "ambiguous": [
+      "both_segments"
+     ],
+     "llm": null
+    }
+   ],
+   "rule_ok": false,
+   "hybrid_ok": false,
+   "llm_ok": null
+  },
+  {
+   "session": 32,
+   "expected": "회선(통신사) 문제",
+   "accept": null,
+   "windows": 21,
+   "ambiguous_share": 0.286,
+   "ambiguous_reasons": {
+    "both_segments": 6
+   },
+   "rule": "Wi-Fi 혼잡·간섭",
+   "hybrid": "Wi-Fi 혼잡·간섭",
+   "llm": null,
+   "answers": [
+    {
+     "ts": 1795700921900,
+     "rule_raw": "Wi-Fi 혼잡·간섭",
+     "rule_confirmed": "Wi-Fi 혼잡·간섭",
+     "ambiguous": [
+      "both_segments"
+     ],
+     "llm": null
+    },
+    {
+     "ts": 1795700992434,
+     "rule_raw": "Wi-Fi 혼잡·간섭",
+     "rule_confirmed": "Wi-Fi 혼잡·간섭",
+     "ambiguous": [
+      "both_segments"
+     ],
+     "llm": null
+    },
+    {
+     "ts": 1795701012542,
+     "rule_raw": "Wi-Fi 혼잡·간섭",
+     "rule_confirmed": "Wi-Fi 혼잡·간섭",
+     "ambiguous": [
+      "both_segments"
+     ],
+     "llm": null
+    }
+   ],
+   "rule_ok": false,
+   "hybrid_ok": false,
+   "llm_ok": null
+  },
+  {
+   "session": 33,
+   "expected": "회선(통신사) 문제",
+   "accept": null,
+   "windows": 21,
+   "ambiguous_share": 0.762,
+   "ambiguous_reasons": {
+    "both_segments": 16
+   },
+   "rule": "Wi-Fi 혼잡·간섭",
+   "hybrid": "Wi-Fi 혼잡·간섭",
+   "llm": null,
+   "answers": [
+    {
+     "ts": 1795701206939,
+     "rule_raw": "Wi-Fi 혼잡·간섭",
+     "rule_confirmed": "Wi-Fi 혼잡·간섭",
+     "ambiguous": [
+      "both_segments"
+     ],
+     "llm": null
+    },
+    {
+     "ts": 1795701232120,
+     "rule_raw": "Wi-Fi 혼잡·간섭",
+     "rule_confirmed": "Wi-Fi 혼잡·간섭",
+     "ambiguous": [
+      "both_segments"
+     ],
+     "llm": null
+    },
+    {
+     "ts": 1795701257306,
+     "rule_raw": "Wi-Fi 혼잡·간섭",
+     "rule_confirmed": "Wi-Fi 혼잡·간섭",
+     "ambiguous": [
+      "both_segments"
+     ],
+     "llm": null
+    }
+   ],
+   "rule_ok": false,
+   "hybrid_ok": false,
+   "llm_ok": null
+  },
+  {
+   "session": 34,
+   "expected": "회선(통신사) 문제",
+   "accept": null,
+   "windows": 21,
+   "ambiguous_share": 0.667,
+   "ambiguous_reasons": {
+    "both_segments": 14
+   },
+   "rule": "Wi-Fi 혼잡·간섭",
+   "hybrid": "Wi-Fi 혼잡·간섭",
+   "llm": null,
+   "answers": [
+    {
+     "ts": 1795701499834,
+     "rule_raw": "Wi-Fi 혼잡·간섭",
+     "rule_confirmed": "Wi-Fi 혼잡·간섭",
+     "ambiguous": [
+      "both_segments"
+     ],
+     "llm": null
+    },
+    {
+     "ts": 1795701530086,
+     "rule_raw": "Wi-Fi 혼잡·간섭",
+     "rule_confirmed": "Wi-Fi 혼잡·간섭",
+     "ambiguous": [
+      "both_segments"
+     ],
+     "llm": null
+    },
+    {
+     "ts": 1795701555251,
+     "rule_raw": "Wi-Fi 혼잡·간섭",
+     "rule_confirmed": "Wi-Fi 혼잡·간섭",
+     "ambiguous": [
+      "both_segments"
+     ],
+     "llm": null
+    }
+   ],
+   "rule_ok": false,
+   "hybrid_ok": false,
+   "llm_ok": null
+  },
+  {
+   "session": 35,
+   "expected": "회선(통신사) 문제",
+   "accept": null,
+   "windows": 21,
+   "ambiguous_share": 0.286,
+   "ambiguous_reasons": {
+    "both_segments": 6
+   },
+   "rule": "Wi-Fi 혼잡·간섭",
+   "hybrid": "Wi-Fi 혼잡·간섭",
+   "llm": null,
+   "answers": [
+    {
+     "ts": 1795701864556,
+     "rule_raw": "Wi-Fi 혼잡·간섭",
+     "rule_confirmed": "Wi-Fi 혼잡·간섭",
+     "ambiguous": [
+      "both_segments"
+     ],
+     "llm": null
+    },
+    {
+     "ts": 1795701879656,
+     "rule_raw": "Wi-Fi 혼잡·간섭",
+     "rule_confirmed": "Wi-Fi 혼잡·간섭",
+     "ambiguous": [
+      "both_segments"
+     ],
+     "llm": null
+    },
+    {
+     "ts": 1795701889723,
+     "rule_raw": "Wi-Fi 혼잡·간섭",
+     "rule_confirmed": "Wi-Fi 혼잡·간섭",
+     "ambiguous": [
+      "both_segments"
+     ],
+     "llm": null
+    }
+   ],
+   "rule_ok": false,
+   "hybrid_ok": false,
+   "llm_ok": null
+  },
+  {
+   "session": 36,
+   "expected": "회선(통신사) 문제",
+   "accept": null,
+   "windows": 21,
+   "ambiguous_share": 0.524,
+   "ambiguous_reasons": {
+    "both_segments": 11
+   },
+   "rule": "Wi-Fi 혼잡·간섭",
+   "hybrid": "Wi-Fi 혼잡·간섭",
+   "llm": null,
+   "answers": [
+    {
+     "ts": 1795702135518,
+     "rule_raw": "Wi-Fi 혼잡·간섭",
+     "rule_confirmed": "Wi-Fi 혼잡·간섭",
+     "ambiguous": [
+      "both_segments"
+     ],
+     "llm": null
+    },
+    {
+     "ts": 1795702150634,
+     "rule_raw": "Wi-Fi 혼잡·간섭",
+     "rule_confirmed": "Wi-Fi 혼잡·간섭",
+     "ambiguous": [
+      "both_segments"
+     ],
+     "llm": null
+    },
+    {
+     "ts": 1795702170760,
+     "rule_raw": "Wi-Fi 혼잡·간섭",
+     "rule_confirmed": "Wi-Fi 혼잡·간섭",
+     "ambiguous": [
+      "both_segments"
+     ],
+     "llm": null
+    }
+   ],
+   "rule_ok": false,
+   "hybrid_ok": false,
+   "llm_ok": null
+  },
+  {
+   "session": 37,
+   "expected": "회선(통신사) 문제",
+   "accept": null,
+   "windows": 21,
+   "ambiguous_share": 0.0,
+   "ambiguous_reasons": {},
+   "rule": "Wi-Fi 혼잡·간섭",
+   "hybrid": "Wi-Fi 혼잡·간섭",
+   "llm": null,
+   "answers": [
+    {
+     "ts": 1795702377008,
+     "rule_raw": "Wi-Fi 혼잡·간섭",
+     "rule_confirmed": "Wi-Fi 혼잡·간섭",
+     "ambiguous": [],
+     "llm": null
+    },
+    {
+     "ts": 1795702412258,
+     "rule_raw": "Wi-Fi 혼잡·간섭",
+     "rule_confirmed": "Wi-Fi 혼잡·간섭",
+     "ambiguous": [],
+     "llm": null
+    },
+    {
+     "ts": 1795702447521,
+     "rule_raw": "Wi-Fi 혼잡·간섭",
+     "rule_confirmed": "Wi-Fi 혼잡·간섭",
+     "ambiguous": [],
+     "llm": null
+    }
+   ],
+   "rule_ok": false,
+   "hybrid_ok": false,
+   "llm_ok": null
+  },
+  {
+   "session": 38,
+   "expected": "회선(통신사) 문제",
+   "accept": null,
+   "windows": 21,
+   "ambiguous_share": 1.0,
+   "ambiguous_reasons": {
+    "low_confidence": 21
+   },
+   "rule": "회선(통신사) 문제",
+   "hybrid": "회선(통신사) 문제",
+   "llm": null,
+   "answers": [
+    {
+     "ts": 1795703055395,
+     "rule_raw": "회선(통신사) 문제",
+     "rule_confirmed": "회선(통신사) 문제",
+     "ambiguous": [
+      "low_confidence"
+     ],
+     "llm": null
+    },
+    {
+     "ts": 1795703090664,
+     "rule_raw": "회선(통신사) 문제",
+     "rule_confirmed": "회선(통신사) 문제",
+     "ambiguous": [
+      "low_confidence"
+     ],
+     "llm": null
+    },
+    {
+     "ts": 1795703125895,
+     "rule_raw": "회선(통신사) 문제",
+     "rule_confirmed": "회선(통신사) 문제",
+     "ambiguous": [
+      "low_confidence"
+     ],
+     "llm": null
+    }
+   ],
+   "rule_ok": true,
+   "hybrid_ok": true,
+   "llm_ok": null
+  }
+ ]
+}

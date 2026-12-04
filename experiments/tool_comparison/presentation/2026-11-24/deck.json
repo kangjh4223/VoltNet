@@ -1,0 +1,20 @@
+{
+  "v": 5,
+  "createdOnFiles": {"v": 1, "at": "2026-11-24T11:30:00Z"},
+  "lists": "css",
+  "format": {"v": 1, "shared": ["project/deck.css"]},
+  "title": "도구 비교 실험 중간 공유 (11-20~24)",
+  "cover": "cover",
+  "order": ["cover", "results", "g-normal", "g-dns", "g-disconnect", "g-own", "g-weak", "g-cong", "stage3", "cause", "overlap", "next"],
+  "sections": {
+    "s1": {"description": "요약과 지금까지의 결과", "start": "cover"},
+    "s1b": {"description": "실제 화면 비교: 상황별 캡처와 채점 이유", "start": "g-normal"},
+    "s2": {"description": "3단계 회선 문제와 원인 분석", "start": "stage3"},
+    "s3": {"description": "다음 할 일", "start": "next"}
+  },
+  "faces": {
+    "ibm-plex-sans-kr": {"family": "IBM Plex Sans KR", "href": "https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@500;700&display=swap"},
+    "noto-sans-kr": {"family": "Noto Sans KR", "href": "https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700&display=swap"}
+  },
+  "designSystems": []
+}

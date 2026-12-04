@@ -1,0 +1,14 @@
+<section id="stage3" style="gap:28px">
+<p class="eyebrow">3단계 · 자취방 회선 문제 (11-23~24)</p>
+<h2>회선을 막았더니, 규칙이 4번에서 멈췄다</h2>
+<p style="font-size:32px;width:1664px">외부는 <b class="bd">9배</b> 느려졌는데, 공유기가 <b class="bd">조금</b> 흔들린 것만 보고 ‘혼잡’이라고 했다.</p>
+<table class="tbl">
+<tr><th style="width:24%">판정 규칙 (위에서부터)</th><th style="width:28%">조건</th><th style="width:32%">이번 값 (평소 → 회선 막힘)</th><th style="width:16%">결과</th></tr>
+<tr><td>1~3 끊김·신호·내 트래픽</td><td>-</td><td>-</td><td>해당 없음</td></tr>
+<tr class="focus"><td>4 Wi-Fi 혼잡</td><td>공유기 쪽이 하나라도 나쁨</td><td>공유기 응답 4 → 30~66 ms<br>지터 1 → 12~20 ms</td><td>여기서 멈춤</td></tr>
+<tr><td>5 회선 문제</td><td>공유기 정상 + 외부 나쁨</td><td>외부 응답 40 → 350 ms</td><td>확인 안 함</td></tr>
+</table>
+<p class="small" style="width:1664px">만든 방법: 공유기(ipTIME, 2.4 GHz 전용) WAN 포트를 10M로 낮추고, 휴대폰이 같은 Wi-Fi로 큰 파일을 계속 받아 회선을 채움. 재현 확인(측정값만): 노트북 Speedtest 77 → 1~4 Mbps, 지연 4 → 100~550 ms. 노트북 자신은 1 Mbps 안팎이라 ‘내 트래픽’ 아님.</p>
+<div class="pageno"><p>3단계</p><p class="n"></p></div>
+<aside>우리 프로그램은 회선 쪽도 측정했고, 판정 창 21개 모두에서 외부 응답이 ‘나쁨’으로 잡혔습니다. 그런데 판정 규칙이 위에서부터 차례로 보다가 처음 맞는 것을 고르기 때문에, 공유기 쪽이 조금만 나빠도 4번 ‘혼잡’에서 멈추고 5번 ‘회선’까지 가지 못했습니다.</aside>
+</section>

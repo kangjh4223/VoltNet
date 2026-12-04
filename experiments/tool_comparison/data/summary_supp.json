@@ -1,0 +1,648 @@
+{
+ "n_trials": 20,
+ "tools": {
+  "ours": {
+   "normal": {
+    "n": 4,
+    "correct": 3,
+    "nocause": 0,
+    "wrong": 1,
+    "ci": [
+     0.30063605244263664,
+     0.9544139373553638
+    ],
+    "labels": [
+     [
+      "정상",
+      3
+     ],
+     [
+      "Wi-Fi 혼잡·간섭",
+      1
+     ]
+    ]
+   },
+   "dns": {
+    "n": 5,
+    "correct": 5,
+    "nocause": 0,
+    "wrong": 0,
+    "ci": [
+     0.565508505247919,
+     1.0000000000000002
+    ],
+    "labels": [
+     [
+      "DNS 문제",
+      5
+     ]
+    ]
+   },
+   "disconnect": {
+    "n": 5,
+    "correct": 5,
+    "nocause": 0,
+    "wrong": 0,
+    "ci": [
+     0.565508505247919,
+     1.0000000000000002
+    ],
+    "labels": [
+     [
+      "공유기 연결 끊김",
+      5
+     ]
+    ]
+   },
+   "own_traffic": {
+    "n": 5,
+    "correct": 5,
+    "nocause": 0,
+    "wrong": 0,
+    "ci": [
+     0.565508505247919,
+     1.0000000000000002
+    ],
+    "labels": [
+     [
+      "내 트래픽 포화",
+      5
+     ]
+    ]
+   }
+  },
+  "ndf": {
+   "normal": {
+    "n": 4,
+    "correct": 4,
+    "nocause": 0,
+    "wrong": 0,
+    "ci": [
+     0.5100999795960008,
+     1.0
+    ],
+    "labels": [
+     [
+      "정상",
+      4
+     ]
+    ]
+   },
+   "dns": {
+    "n": 5,
+    "correct": 5,
+    "nocause": 0,
+    "wrong": 0,
+    "ci": [
+     0.565508505247919,
+     1.0000000000000002
+    ],
+    "labels": [
+     [
+      "DNS 문제",
+      5
+     ]
+    ]
+   },
+   "disconnect": {
+    "n": 5,
+    "correct": 0,
+    "nocause": 0,
+    "wrong": 5,
+    "ci": [
+     -3.139202815737979e-17,
+     0.43449149475208104
+    ],
+    "labels": [
+     [
+      "DNS 문제",
+      5
+     ]
+    ]
+   },
+   "own_traffic": {
+    "n": 5,
+    "correct": 0,
+    "nocause": 0,
+    "wrong": 5,
+    "ci": [
+     -3.139202815737979e-17,
+     0.43449149475208104
+    ],
+    "labels": [
+     [
+      "정상",
+      5
+     ]
+    ]
+   }
+  },
+  "speedtest": {
+   "normal": {
+    "n": 4,
+    "correct": 4,
+    "nocause": 0,
+    "wrong": 0,
+    "ci": [
+     0.5100999795960008,
+     1.0
+    ],
+    "labels": [
+     [
+      "정상",
+      4
+     ]
+    ]
+   },
+   "dns": {
+    "n": 5,
+    "correct": 5,
+    "nocause": 0,
+    "wrong": 0,
+    "ci": [
+     0.565508505247919,
+     1.0000000000000002
+    ],
+    "labels": [
+     [
+      "DNS 문제",
+      5
+     ]
+    ]
+   },
+   "disconnect": {
+    "n": 5,
+    "correct": 0,
+    "nocause": 0,
+    "wrong": 5,
+    "ci": [
+     -3.139202815737979e-17,
+     0.43449149475208104
+    ],
+    "labels": [
+     [
+      "DNS 문제",
+      5
+     ]
+    ]
+   },
+   "own_traffic": {
+    "n": 5,
+    "correct": 0,
+    "nocause": 5,
+    "wrong": 0,
+    "ci": [
+     -3.139202815737979e-17,
+     0.43449149475208104
+    ],
+    "labels": [
+     [
+      "원인 제시 없음",
+      5
+     ]
+    ]
+   }
+  },
+  "pathping": {
+   "normal": {
+    "n": 4,
+    "correct": 4,
+    "nocause": 0,
+    "wrong": 0,
+    "ci": [
+     0.5100999795960008,
+     1.0
+    ],
+    "labels": [
+     [
+      "정상",
+      4
+     ]
+    ]
+   },
+   "dns": {
+    "n": 5,
+    "correct": 5,
+    "nocause": 0,
+    "wrong": 0,
+    "ci": [
+     0.565508505247919,
+     1.0000000000000002
+    ],
+    "labels": [
+     [
+      "DNS 문제",
+      5
+     ]
+    ]
+   },
+   "disconnect": {
+    "n": 5,
+    "correct": 0,
+    "nocause": 0,
+    "wrong": 5,
+    "ci": [
+     -3.139202815737979e-17,
+     0.43449149475208104
+    ],
+    "labels": [
+     [
+      "DNS 문제",
+      5
+     ]
+    ]
+   },
+   "own_traffic": {
+    "n": 5,
+    "correct": 0,
+    "nocause": 5,
+    "wrong": 0,
+    "ci": [
+     -3.139202815737979e-17,
+     0.43449149475208104
+    ],
+    "labels": [
+     [
+      "원인 제시 없음",
+      5
+     ]
+    ]
+   }
+  },
+  "wireshark": {
+   "normal": {
+    "n": 4,
+    "correct": 0,
+    "nocause": 4,
+    "wrong": 0,
+    "ci": [
+     0.0,
+     0.48990002040399916
+    ],
+    "labels": [
+     [
+      "원인 제시 없음",
+      4
+     ]
+    ]
+   },
+   "dns": {
+    "n": 5,
+    "correct": 0,
+    "nocause": 5,
+    "wrong": 0,
+    "ci": [
+     -3.139202815737979e-17,
+     0.43449149475208104
+    ],
+    "labels": [
+     [
+      "원인 제시 없음",
+      5
+     ]
+    ]
+   },
+   "disconnect": {
+    "n": 5,
+    "correct": 0,
+    "nocause": 5,
+    "wrong": 0,
+    "ci": [
+     -3.139202815737979e-17,
+     0.43449149475208104
+    ],
+    "labels": [
+     [
+      "원인 제시 없음",
+      5
+     ]
+    ]
+   },
+   "own_traffic": {
+    "n": 5,
+    "correct": 0,
+    "nocause": 5,
+    "wrong": 0,
+    "ci": [
+     -3.139202815737979e-17,
+     0.43449149475208104
+    ],
+    "labels": [
+     [
+      "원인 제시 없음",
+      5
+     ]
+    ]
+   }
+  },
+  "wireshark_warn": {
+   "normal": {
+    "n": 4,
+    "correct": 0,
+    "nocause": 4,
+    "wrong": 0,
+    "ci": [
+     0.0,
+     0.48990002040399916
+    ],
+    "labels": [
+     [
+      "원인 제시 없음",
+      4
+     ]
+    ]
+   },
+   "dns": {
+    "n": 5,
+    "correct": 5,
+    "nocause": 0,
+    "wrong": 0,
+    "ci": [
+     0.565508505247919,
+     1.0000000000000002
+    ],
+    "labels": [
+     [
+      "DNS 문제",
+      5
+     ]
+    ]
+   },
+   "disconnect": {
+    "n": 5,
+    "correct": 0,
+    "nocause": 5,
+    "wrong": 0,
+    "ci": [
+     -3.139202815737979e-17,
+     0.43449149475208104
+    ],
+    "labels": [
+     [
+      "원인 제시 없음",
+      5
+     ]
+    ]
+   },
+   "own_traffic": {
+    "n": 5,
+    "correct": 0,
+    "nocause": 4,
+    "wrong": 1,
+    "ci": [
+     -3.139202815737979e-17,
+     0.43449149475208104
+    ],
+    "labels": [
+     [
+      "원인 제시 없음",
+      4
+     ],
+     [
+      "DNS 문제",
+      1
+     ]
+    ]
+   }
+  }
+ },
+ "excluded": {
+  "normal": [
+   [
+    "통제 실패",
+    0,
+    8.723571484215626
+   ]
+  ]
+ },
+ "trials": [
+  {
+   "cond": "own_traffic",
+   "trial": 1,
+   "bg": 38.7195751921537,
+   "ours": "내 트래픽 포화",
+   "ours_win": [
+    21,
+    21
+   ],
+   "ndf": "정상",
+   "wireshark": "원인 제시 없음"
+  },
+  {
+   "cond": "disconnect",
+   "trial": 2,
+   "bg": 0,
+   "ours": "공유기 연결 끊김",
+   "ours_win": [
+    21,
+    21
+   ],
+   "ndf": "DNS 문제",
+   "wireshark": "원인 제시 없음"
+  },
+  {
+   "cond": "dns",
+   "trial": 3,
+   "bg": 0.04233900463893866,
+   "ours": "DNS 문제",
+   "ours_win": [
+    21,
+    21
+   ],
+   "ndf": "DNS 문제",
+   "wireshark": "원인 제시 없음"
+  },
+  {
+   "cond": "disconnect",
+   "trial": 4,
+   "bg": 0,
+   "ours": "공유기 연결 끊김",
+   "ours_win": [
+    21,
+    21
+   ],
+   "ndf": "DNS 문제",
+   "wireshark": "원인 제시 없음"
+  },
+  {
+   "cond": "dns",
+   "trial": 5,
+   "bg": 0.02233366154109613,
+   "ours": "DNS 문제",
+   "ours_win": [
+    21,
+    21
+   ],
+   "ndf": "DNS 문제",
+   "wireshark": "원인 제시 없음"
+  },
+  {
+   "cond": "own_traffic",
+   "trial": 6,
+   "bg": 36.84497258498554,
+   "ours": "내 트래픽 포화",
+   "ours_win": [
+    13,
+    21
+   ],
+   "ndf": "정상",
+   "wireshark": "원인 제시 없음"
+  },
+  {
+   "cond": "normal",
+   "trial": 7,
+   "bg": 0.10620375005474968,
+   "ours": "정상",
+   "ours_win": [
+    21,
+    21
+   ],
+   "ndf": "정상",
+   "wireshark": "원인 제시 없음"
+  },
+  {
+   "cond": "disconnect",
+   "trial": 8,
+   "bg": 0,
+   "ours": "공유기 연결 끊김",
+   "ours_win": [
+    21,
+    21
+   ],
+   "ndf": "DNS 문제",
+   "wireshark": "원인 제시 없음"
+  },
+  {
+   "cond": "dns",
+   "trial": 9,
+   "bg": 0.0372177159464397,
+   "ours": "DNS 문제",
+   "ours_win": [
+    18,
+    21
+   ],
+   "ndf": "DNS 문제",
+   "wireshark": "원인 제시 없음"
+  },
+  {
+   "cond": "own_traffic",
+   "trial": 10,
+   "bg": 39.33939697916349,
+   "ours": "내 트래픽 포화",
+   "ours_win": [
+    21,
+    21
+   ],
+   "ndf": "정상",
+   "wireshark": "원인 제시 없음"
+  },
+  {
+   "cond": "normal",
+   "trial": 11,
+   "bg": 0.13657522239122485,
+   "ours": "정상",
+   "ours_win": [
+    21,
+    21
+   ],
+   "ndf": "정상",
+   "wireshark": "원인 제시 없음"
+  },
+  {
+   "cond": "normal",
+   "trial": 12,
+   "bg": 0.082418192414888,
+   "ours": "정상",
+   "ours_win": [
+    21,
+    21
+   ],
+   "ndf": "정상",
+   "wireshark": "원인 제시 없음"
+  },
+  {
+   "cond": "dns",
+   "trial": 13,
+   "bg": 0.0382773294058693,
+   "ours": "DNS 문제",
+   "ours_win": [
+    21,
+    21
+   ],
+   "ndf": "DNS 문제",
+   "wireshark": "원인 제시 없음"
+  },
+  {
+   "cond": "disconnect",
+   "trial": 14,
+   "bg": 0,
+   "ours": "공유기 연결 끊김",
+   "ours_win": [
+    21,
+    21
+   ],
+   "ndf": "DNS 문제",
+   "wireshark": "원인 제시 없음"
+  },
+  {
+   "cond": "own_traffic",
+   "trial": 15,
+   "bg": 37.56701663245824,
+   "ours": "내 트래픽 포화",
+   "ours_win": [
+    21,
+    21
+   ],
+   "ndf": "정상",
+   "wireshark": "원인 제시 없음"
+  },
+  {
+   "cond": "normal",
+   "trial": 16,
+   "bg": 0.04247735700784177,
+   "ours": "Wi-Fi 혼잡·간섭",
+   "ours_win": [
+    0,
+    21
+   ],
+   "ndf": "정상",
+   "wireshark": "원인 제시 없음"
+  },
+  {
+   "cond": "own_traffic",
+   "trial": 17,
+   "bg": 36.658100238802696,
+   "ours": "내 트래픽 포화",
+   "ours_win": [
+    21,
+    21
+   ],
+   "ndf": "정상",
+   "wireshark": "원인 제시 없음"
+  },
+  {
+   "cond": "disconnect",
+   "trial": 18,
+   "bg": 0,
+   "ours": "공유기 연결 끊김",
+   "ours_win": [
+    21,
+    21
+   ],
+   "ndf": "DNS 문제",
+   "wireshark": "원인 제시 없음"
+  },
+  {
+   "cond": "dns",
+   "trial": 19,
+   "bg": 0.031064188750871944,
+   "ours": "DNS 문제",
+   "ours_win": [
+    12,
+    21
+   ],
+   "ndf": "DNS 문제",
+   "wireshark": "원인 제시 없음"
+  }
+ ]
+}

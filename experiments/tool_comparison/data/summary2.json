@@ -1,0 +1,462 @@
+{
+ "tools": {
+  "ours": {
+   "weak": {
+    "n": 10,
+    "correct": 10,
+    "nocause": 0,
+    "wrong": 0,
+    "ci": [
+     0.7224598312333834,
+     1.0
+    ],
+    "labels": [
+     [
+      "신호 약함",
+      10
+     ]
+    ]
+   },
+   "congestion": {
+    "n": 5,
+    "correct": 5,
+    "nocause": 0,
+    "wrong": 0,
+    "ci": [
+     0.565508505247919,
+     1.0000000000000002
+    ],
+    "labels": [
+     [
+      "Wi-Fi 혼잡·간섭",
+      5
+     ]
+    ]
+   }
+  },
+  "ndf": {
+   "weak": {
+    "n": 10,
+    "correct": 0,
+    "nocause": 0,
+    "wrong": 10,
+    "ci": [
+     -2.0052288475052677e-17,
+     0.2775401687666165
+    ],
+    "labels": [
+     [
+      "정상",
+      10
+     ]
+    ]
+   },
+   "congestion": {
+    "n": 5,
+    "correct": 0,
+    "nocause": 0,
+    "wrong": 5,
+    "ci": [
+     -3.139202815737979e-17,
+     0.43449149475208104
+    ],
+    "labels": [
+     [
+      "정상",
+      5
+     ]
+    ]
+   }
+  },
+  "speedtest": {
+   "weak": {
+    "n": 10,
+    "correct": 0,
+    "nocause": 10,
+    "wrong": 0,
+    "ci": [
+     -2.0052288475052677e-17,
+     0.2775401687666165
+    ],
+    "labels": [
+     [
+      "원인 제시 없음",
+      10
+     ]
+    ]
+   },
+   "congestion": {
+    "n": 5,
+    "correct": 0,
+    "nocause": 5,
+    "wrong": 0,
+    "ci": [
+     -3.139202815737979e-17,
+     0.43449149475208104
+    ],
+    "labels": [
+     [
+      "원인 제시 없음",
+      5
+     ]
+    ]
+   }
+  },
+  "pathping": {
+   "weak": {
+    "n": 10,
+    "correct": 0,
+    "nocause": 10,
+    "wrong": 0,
+    "ci": [
+     -2.0052288475052677e-17,
+     0.2775401687666165
+    ],
+    "labels": [
+     [
+      "원인 제시 없음",
+      10
+     ]
+    ]
+   },
+   "congestion": {
+    "n": 5,
+    "correct": 0,
+    "nocause": 5,
+    "wrong": 0,
+    "ci": [
+     -3.139202815737979e-17,
+     0.43449149475208104
+    ],
+    "labels": [
+     [
+      "원인 제시 없음",
+      5
+     ]
+    ]
+   }
+  },
+  "wireshark": {
+   "weak": {
+    "n": 10,
+    "correct": 0,
+    "nocause": 10,
+    "wrong": 0,
+    "ci": [
+     -2.0052288475052677e-17,
+     0.2775401687666165
+    ],
+    "labels": [
+     [
+      "원인 제시 없음",
+      10
+     ]
+    ]
+   },
+   "congestion": {
+    "n": 5,
+    "correct": 0,
+    "nocause": 5,
+    "wrong": 0,
+    "ci": [
+     -3.139202815737979e-17,
+     0.43449149475208104
+    ],
+    "labels": [
+     [
+      "원인 제시 없음",
+      5
+     ]
+    ]
+   }
+  }
+ },
+ "excluded": {},
+ "trials": [
+  {
+   "cond": "weak",
+   "trial": 0,
+   "ours": "신호 약함",
+   "win": [
+    21,
+    21
+   ],
+   "bg": 0.07266136533204465,
+   "sig_med": 46,
+   "util_med": 0,
+   "bands": {
+    "5 GHz": 19
+   },
+   "st_dl": 89,
+   "st_ping": 19.99,
+   "excluded": null,
+   "ndf_raw": []
+  },
+  {
+   "cond": "weak",
+   "trial": 1,
+   "ours": "신호 약함",
+   "win": [
+    21,
+    21
+   ],
+   "bg": 0.13112608738928724,
+   "sig_med": 40.0,
+   "util_med": 0.0,
+   "bands": {
+    "5 GHz": 20
+   },
+   "st_dl": 81,
+   "st_ping": 7.882,
+   "excluded": null,
+   "ndf_raw": []
+  },
+  {
+   "cond": "weak",
+   "trial": 2,
+   "ours": "신호 약함",
+   "win": [
+    21,
+    21
+   ],
+   "bg": 0.06004223330481845,
+   "sig_med": 40,
+   "util_med": 0,
+   "bands": {
+    "5 GHz": 19
+   },
+   "st_dl": 76,
+   "st_ping": 6.243,
+   "excluded": null,
+   "ndf_raw": []
+  },
+  {
+   "cond": "weak",
+   "trial": 3,
+   "ours": "신호 약함",
+   "win": [
+    21,
+    21
+   ],
+   "bg": 0.07683630464171973,
+   "sig_med": 43,
+   "util_med": 0,
+   "bands": {
+    "5 GHz": 19
+   },
+   "st_dl": 85,
+   "st_ping": 8.233,
+   "excluded": null,
+   "ndf_raw": []
+  },
+  {
+   "cond": "weak",
+   "trial": 4,
+   "ours": "신호 약함",
+   "win": [
+    21,
+    21
+   ],
+   "bg": 0.11663138409886649,
+   "sig_med": 43,
+   "util_med": 0,
+   "bands": {
+    "5 GHz": 19
+   },
+   "st_dl": 87,
+   "st_ping": 8.289,
+   "excluded": null,
+   "ndf_raw": []
+  },
+  {
+   "cond": "weak",
+   "trial": 5,
+   "ours": "신호 약함",
+   "win": [
+    21,
+    21
+   ],
+   "bg": 0.07883462877339228,
+   "sig_med": 46,
+   "util_med": 0,
+   "bands": {
+    "5 GHz": 19
+   },
+   "st_dl": 77,
+   "st_ping": 9.23,
+   "excluded": null,
+   "ndf_raw": []
+  },
+  {
+   "cond": "weak",
+   "trial": 6,
+   "ours": "신호 약함",
+   "win": [
+    21,
+    21
+   ],
+   "bg": 0.12597550650740708,
+   "sig_med": 43,
+   "util_med": 0,
+   "bands": {
+    "5 GHz": 19
+   },
+   "st_dl": 114,
+   "st_ping": 9.003,
+   "excluded": null,
+   "ndf_raw": []
+  },
+  {
+   "cond": "weak",
+   "trial": 7,
+   "ours": "신호 약함",
+   "win": [
+    21,
+    21
+   ],
+   "bg": 0.2293789168057877,
+   "sig_med": 43,
+   "util_med": 0,
+   "bands": {
+    "5 GHz": 19
+   },
+   "st_dl": 101,
+   "st_ping": 9.539,
+   "excluded": null,
+   "ndf_raw": []
+  },
+  {
+   "cond": "weak",
+   "trial": 8,
+   "ours": "신호 약함",
+   "win": [
+    21,
+    21
+   ],
+   "bg": 0.0483095599553635,
+   "sig_med": 43.0,
+   "util_med": 0.0,
+   "bands": {
+    "5 GHz": 20
+   },
+   "st_dl": 91,
+   "st_ping": 7.661,
+   "excluded": null,
+   "ndf_raw": []
+  },
+  {
+   "cond": "weak",
+   "trial": 9,
+   "ours": "신호 약함",
+   "win": [
+    21,
+    21
+   ],
+   "bg": 0.09011527247221794,
+   "sig_med": 40,
+   "util_med": 0,
+   "bands": {
+    "5 GHz": 19
+   },
+   "st_dl": 82,
+   "st_ping": 7.476,
+   "excluded": null,
+   "ndf_raw": []
+  },
+  {
+   "cond": "congestion",
+   "trial": 0,
+   "ours": "Wi-Fi 혼잡·간섭",
+   "win": [
+    21,
+    21
+   ],
+   "bg": 0.14108741562549354,
+   "sig_med": 99.0,
+   "util_med": 7.0,
+   "bands": {
+    "5 GHz": 20
+   },
+   "st_dl": 149,
+   "st_ping": 44.839,
+   "excluded": null,
+   "ndf_raw": []
+  },
+  {
+   "cond": "congestion",
+   "trial": 1,
+   "ours": "Wi-Fi 혼잡·간섭",
+   "win": [
+    21,
+    21
+   ],
+   "bg": 0.14720547529635136,
+   "sig_med": 99.0,
+   "util_med": 7.5,
+   "bands": {
+    "5 GHz": 20
+   },
+   "st_dl": 145,
+   "st_ping": 18.497,
+   "excluded": null,
+   "ndf_raw": []
+  },
+  {
+   "cond": "congestion",
+   "trial": 2,
+   "ours": "Wi-Fi 혼잡·간섭",
+   "win": [
+    21,
+    21
+   ],
+   "bg": 0.08743802618082028,
+   "sig_med": 99.0,
+   "util_med": 7.0,
+   "bands": {
+    "5 GHz": 20
+   },
+   "st_dl": 137,
+   "st_ping": 36.255,
+   "excluded": null,
+   "ndf_raw": []
+  },
+  {
+   "cond": "congestion",
+   "trial": 3,
+   "ours": "Wi-Fi 혼잡·간섭",
+   "win": [
+    21,
+    21
+   ],
+   "bg": 0.37103172685759056,
+   "sig_med": 99.0,
+   "util_med": 9.0,
+   "bands": {
+    "5 GHz": 20
+   },
+   "st_dl": 142,
+   "st_ping": 19.694,
+   "excluded": null,
+   "ndf_raw": []
+  },
+  {
+   "cond": "congestion",
+   "trial": 4,
+   "ours": "Wi-Fi 혼잡·간섭",
+   "win": [
+    21,
+    21
+   ],
+   "bg": 0.07805404016390224,
+   "sig_med": 99.0,
+   "util_med": 7.5,
+   "bands": {
+    "5 GHz": 20
+   },
+   "st_dl": 136,
+   "st_ping": 25.555,
+   "excluded": null,
+   "ndf_raw": []
+  }
+ ]
+}

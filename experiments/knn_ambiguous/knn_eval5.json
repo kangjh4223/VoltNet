@@ -1,0 +1,1746 @@
+{
+ "judge": "knn",
+ "knn_version": "knn-v1 (k=7, per_session=10, per_cause=60)",
+ "train": "exp.db",
+ "test": "exp5.db",
+ "excluded": [
+  13,
+  15,
+  23,
+  28,
+  29,
+  32,
+  33,
+  34
+ ],
+ "all_windows": false,
+ "train_counts": {
+  "공유기 연결 끊김": 60,
+  "신호 약함": 60,
+  "내 트래픽 포화": 60,
+  "Wi-Fi 혼잡·간섭": 60,
+  "회선(통신사) 문제": 60,
+  "DNS 문제": 60,
+  "정상": 60
+ },
+ "calls": 72,
+ "score": {
+  "회선(통신사) 문제": {
+   "rule": [
+    17,
+    17
+   ],
+   "hybrid": [
+    17,
+    17
+   ],
+   "llm": [
+    17,
+    17
+   ]
+  },
+  "내 트래픽 포화": {
+   "rule": [
+    5,
+    5
+   ],
+   "hybrid": [
+    5,
+    5
+   ],
+   "llm": [
+    0,
+    5
+   ]
+  },
+  "신호 약함": {
+   "rule": [
+    2,
+    2
+   ],
+   "hybrid": [
+    1,
+    2
+   ],
+   "llm": [
+    0,
+    2
+   ]
+  }
+ },
+ "sessions": [
+  {
+   "session": 2,
+   "expected": "회선(통신사) 문제",
+   "accept": null,
+   "windows": 21,
+   "ambiguous_share": 0.0,
+   "rule": "회선(통신사) 문제",
+   "hybrid": "회선(통신사) 문제",
+   "llm": "회선(통신사) 문제",
+   "answers": [
+    {
+     "ts": 1795786787200,
+     "rule_raw": "회선(통신사) 문제",
+     "rule_confirmed": "회선(통신사) 문제",
+     "ambiguous": [],
+     "llm": {
+      "top": "회선(통신사) 문제",
+      "candidates": [
+       [
+        "회선(통신사) 문제",
+        1.0,
+        "비슷한 과거 창 7개 중 7개"
+       ]
+      ],
+      "summary": "회선(통신사) 문제 100%",
+      "error": null
+     }
+    },
+    {
+     "ts": 1795786822464,
+     "rule_raw": "회선(통신사) 문제",
+     "rule_confirmed": "회선(통신사) 문제",
+     "ambiguous": [],
+     "llm": {
+      "top": "회선(통신사) 문제",
+      "candidates": [
+       [
+        "회선(통신사) 문제",
+        1.0,
+        "비슷한 과거 창 7개 중 7개"
+       ]
+      ],
+      "summary": "회선(통신사) 문제 100%",
+      "error": null
+     }
+    },
+    {
+     "ts": 1795786857732,
+     "rule_raw": "회선(통신사) 문제",
+     "rule_confirmed": "회선(통신사) 문제",
+     "ambiguous": [],
+     "llm": {
+      "top": "회선(통신사) 문제",
+      "candidates": [
+       [
+        "회선(통신사) 문제",
+        1.0,
+        "비슷한 과거 창 7개 중 7개"
+       ]
+      ],
+      "summary": "회선(통신사) 문제 100%",
+      "error": null
+     }
+    }
+   ],
+   "rule_ok": true,
+   "hybrid_ok": true,
+   "llm_ok": true
+  },
+  {
+   "session": 3,
+   "expected": "회선(통신사) 문제",
+   "accept": null,
+   "windows": 21,
+   "ambiguous_share": 0.0,
+   "rule": "회선(통신사) 문제",
+   "hybrid": "회선(통신사) 문제",
+   "llm": "회선(통신사) 문제",
+   "answers": [
+    {
+     "ts": 1795787099143,
+     "rule_raw": "회선(통신사) 문제",
+     "rule_confirmed": "회선(통신사) 문제",
+     "ambiguous": [],
+     "llm": {
+      "top": "회선(통신사) 문제",
+      "candidates": [
+       [
+        "회선(통신사) 문제",
+        1.0,
+        "비슷한 과거 창 7개 중 7개"
+       ]
+      ],
+      "summary": "회선(통신사) 문제 100%",
+      "error": null
+     }
+    },
+    {
+     "ts": 1795787134424,
+     "rule_raw": "회선(통신사) 문제",
+     "rule_confirmed": "회선(통신사) 문제",
+     "ambiguous": [],
+     "llm": {
+      "top": "회선(통신사) 문제",
+      "candidates": [
+       [
+        "회선(통신사) 문제",
+        1.0,
+        "비슷한 과거 창 7개 중 7개"
+       ]
+      ],
+      "summary": "회선(통신사) 문제 100%",
+      "error": null
+     }
+    },
+    {
+     "ts": 1795787169707,
+     "rule_raw": "회선(통신사) 문제",
+     "rule_confirmed": "회선(통신사) 문제",
+     "ambiguous": [],
+     "llm": {
+      "top": "회선(통신사) 문제",
+      "candidates": [
+       [
+        "회선(통신사) 문제",
+        1.0,
+        "비슷한 과거 창 7개 중 7개"
+       ]
+      ],
+      "summary": "회선(통신사) 문제 100%",
+      "error": null
+     }
+    }
+   ],
+   "rule_ok": true,
+   "hybrid_ok": true,
+   "llm_ok": true
+  },
+  {
+   "session": 4,
+   "expected": "회선(통신사) 문제",
+   "accept": null,
+   "windows": 21,
+   "ambiguous_share": 0.0,
+   "rule": "회선(통신사) 문제",
+   "hybrid": "회선(통신사) 문제",
+   "llm": "회선(통신사) 문제",
+   "answers": [
+    {
+     "ts": 1795787401269,
+     "rule_raw": "회선(통신사) 문제",
+     "rule_confirmed": "회선(통신사) 문제",
+     "ambiguous": [],
+     "llm": {
+      "top": "회선(통신사) 문제",
+      "candidates": [
+       [
+        "회선(통신사) 문제",
+        1.0,
+        "비슷한 과거 창 7개 중 7개"
+       ]
+      ],
+      "summary": "회선(통신사) 문제 100%",
+      "error": null
+     }
+    },
+    {
+     "ts": 1795787436533,
+     "rule_raw": "회선(통신사) 문제",
+     "rule_confirmed": "회선(통신사) 문제",
+     "ambiguous": [],
+     "llm": {
+      "top": "회선(통신사) 문제",
+      "candidates": [
+       [
+        "회선(통신사) 문제",
+        1.0,
+        "비슷한 과거 창 7개 중 7개"
+       ]
+      ],
+      "summary": "회선(통신사) 문제 100%",
+      "error": null
+     }
+    },
+    {
+     "ts": 1795787471783,
+     "rule_raw": "회선(통신사) 문제",
+     "rule_confirmed": "회선(통신사) 문제",
+     "ambiguous": [],
+     "llm": {
+      "top": "회선(통신사) 문제",
+      "candidates": [
+       [
+        "회선(통신사) 문제",
+        1.0,
+        "비슷한 과거 창 7개 중 7개"
+       ]
+      ],
+      "summary": "회선(통신사) 문제 100%",
+      "error": null
+     }
+    }
+   ],
+   "rule_ok": true,
+   "hybrid_ok": true,
+   "llm_ok": true
+  },
+  {
+   "session": 5,
+   "expected": "회선(통신사) 문제",
+   "accept": null,
+   "windows": 21,
+   "ambiguous_share": 0.0,
+   "rule": "회선(통신사) 문제",
+   "hybrid": "회선(통신사) 문제",
+   "llm": "회선(통신사) 문제",
+   "answers": [
+    {
+     "ts": 1795787694213,
+     "rule_raw": "회선(통신사) 문제",
+     "rule_confirmed": "회선(통신사) 문제",
+     "ambiguous": [],
+     "llm": {
+      "top": "회선(통신사) 문제",
+      "candidates": [
+       [
+        "회선(통신사) 문제",
+        1.0,
+        "비슷한 과거 창 7개 중 7개"
+       ]
+      ],
+      "summary": "회선(통신사) 문제 100%",
+      "error": null
+     }
+    },
+    {
+     "ts": 1795787729461,
+     "rule_raw": "회선(통신사) 문제",
+     "rule_confirmed": "회선(통신사) 문제",
+     "ambiguous": [],
+     "llm": {
+      "top": "회선(통신사) 문제",
+      "candidates": [
+       [
+        "회선(통신사) 문제",
+        1.0,
+        "비슷한 과거 창 7개 중 7개"
+       ]
+      ],
+      "summary": "회선(통신사) 문제 100%",
+      "error": null
+     }
+    },
+    {
+     "ts": 1795787764729,
+     "rule_raw": "회선(통신사) 문제",
+     "rule_confirmed": "회선(통신사) 문제",
+     "ambiguous": [],
+     "llm": {
+      "top": "회선(통신사) 문제",
+      "candidates": [
+       [
+        "회선(통신사) 문제",
+        1.0,
+        "비슷한 과거 창 7개 중 7개"
+       ]
+      ],
+      "summary": "회선(통신사) 문제 100%",
+      "error": null
+     }
+    }
+   ],
+   "rule_ok": true,
+   "hybrid_ok": true,
+   "llm_ok": true
+  },
+  {
+   "session": 6,
+   "expected": "회선(통신사) 문제",
+   "accept": null,
+   "windows": 21,
+   "ambiguous_share": 0.0,
+   "rule": "회선(통신사) 문제",
+   "hybrid": "회선(통신사) 문제",
+   "llm": "회선(통신사) 문제",
+   "answers": [
+    {
+     "ts": 1795787984756,
+     "rule_raw": "회선(통신사) 문제",
+     "rule_confirmed": "회선(통신사) 문제",
+     "ambiguous": [],
+     "llm": {
+      "top": "회선(통신사) 문제",
+      "candidates": [
+       [
+        "회선(통신사) 문제",
+        1.0,
+        "비슷한 과거 창 7개 중 7개"
+       ]
+      ],
+      "summary": "회선(통신사) 문제 100%",
+      "error": null
+     }
+    },
+    {
+     "ts": 1795788020073,
+     "rule_raw": "회선(통신사) 문제",
+     "rule_confirmed": "회선(통신사) 문제",
+     "ambiguous": [],
+     "llm": {
+      "top": "회선(통신사) 문제",
+      "candidates": [
+       [
+        "회선(통신사) 문제",
+        1.0,
+        "비슷한 과거 창 7개 중 7개"
+       ]
+      ],
+      "summary": "회선(통신사) 문제 100%",
+      "error": null
+     }
+    },
+    {
+     "ts": 1795788055322,
+     "rule_raw": "회선(통신사) 문제",
+     "rule_confirmed": "회선(통신사) 문제",
+     "ambiguous": [],
+     "llm": {
+      "top": "회선(통신사) 문제",
+      "candidates": [
+       [
+        "회선(통신사) 문제",
+        1.0,
+        "비슷한 과거 창 7개 중 7개"
+       ]
+      ],
+      "summary": "회선(통신사) 문제 100%",
+      "error": null
+     }
+    }
+   ],
+   "rule_ok": true,
+   "hybrid_ok": true,
+   "llm_ok": true
+  },
+  {
+   "session": 7,
+   "expected": "내 트래픽 포화",
+   "accept": null,
+   "windows": 21,
+   "ambiguous_share": 0.0,
+   "rule": "내 트래픽 포화",
+   "hybrid": "내 트래픽 포화",
+   "llm": "회선(통신사) 문제",
+   "answers": [
+    {
+     "ts": 1795788304785,
+     "rule_raw": "내 트래픽 포화",
+     "rule_confirmed": "내 트래픽 포화",
+     "ambiguous": [],
+     "llm": {
+      "top": "회선(통신사) 문제",
+      "candidates": [
+       [
+        "회선(통신사) 문제",
+        1.0,
+        "비슷한 과거 창 7개 중 7개"
+       ]
+      ],
+      "summary": "회선(통신사) 문제 100%",
+      "error": null
+     }
+    },
+    {
+     "ts": 1795788340034,
+     "rule_raw": "내 트래픽 포화",
+     "rule_confirmed": "내 트래픽 포화",
+     "ambiguous": [],
+     "llm": {
+      "top": "회선(통신사) 문제",
+      "candidates": [
+       [
+        "회선(통신사) 문제",
+        1.0,
+        "비슷한 과거 창 7개 중 7개"
+       ]
+      ],
+      "summary": "회선(통신사) 문제 100%",
+      "error": null
+     }
+    },
+    {
+     "ts": 1795788375301,
+     "rule_raw": "내 트래픽 포화",
+     "rule_confirmed": "내 트래픽 포화",
+     "ambiguous": [],
+     "llm": {
+      "top": "회선(통신사) 문제",
+      "candidates": [
+       [
+        "회선(통신사) 문제",
+        1.0,
+        "비슷한 과거 창 7개 중 7개"
+       ]
+      ],
+      "summary": "회선(통신사) 문제 100%",
+      "error": null
+     }
+    }
+   ],
+   "rule_ok": true,
+   "hybrid_ok": true,
+   "llm_ok": false
+  },
+  {
+   "session": 8,
+   "expected": "내 트래픽 포화",
+   "accept": null,
+   "windows": 21,
+   "ambiguous_share": 0.0,
+   "rule": "내 트래픽 포화",
+   "hybrid": "내 트래픽 포화",
+   "llm": "회선(통신사) 문제",
+   "answers": [
+    {
+     "ts": 1795788600730,
+     "rule_raw": "내 트래픽 포화",
+     "rule_confirmed": "내 트래픽 포화",
+     "ambiguous": [],
+     "llm": {
+      "top": "회선(통신사) 문제",
+      "candidates": [
+       [
+        "회선(통신사) 문제",
+        1.0,
+        "비슷한 과거 창 7개 중 7개"
+       ]
+      ],
+      "summary": "회선(통신사) 문제 100%",
+      "error": null
+     }
+    },
+    {
+     "ts": 1795788635979,
+     "rule_raw": "내 트래픽 포화",
+     "rule_confirmed": "내 트래픽 포화",
+     "ambiguous": [],
+     "llm": {
+      "top": "회선(통신사) 문제",
+      "candidates": [
+       [
+        "회선(통신사) 문제",
+        1.0,
+        "비슷한 과거 창 7개 중 7개"
+       ]
+      ],
+      "summary": "회선(통신사) 문제 100%",
+      "error": null
+     }
+    },
+    {
+     "ts": 1795788671212,
+     "rule_raw": "내 트래픽 포화",
+     "rule_confirmed": "내 트래픽 포화",
+     "ambiguous": [],
+     "llm": {
+      "top": "회선(통신사) 문제",
+      "candidates": [
+       [
+        "회선(통신사) 문제",
+        1.0,
+        "비슷한 과거 창 7개 중 7개"
+       ]
+      ],
+      "summary": "회선(통신사) 문제 100%",
+      "error": null
+     }
+    }
+   ],
+   "rule_ok": true,
+   "hybrid_ok": true,
+   "llm_ok": false
+  },
+  {
+   "session": 9,
+   "expected": "내 트래픽 포화",
+   "accept": null,
+   "windows": 21,
+   "ambiguous_share": 0.0,
+   "rule": "내 트래픽 포화",
+   "hybrid": "내 트래픽 포화",
+   "llm": "회선(통신사) 문제",
+   "answers": [
+    {
+     "ts": 1795788903439,
+     "rule_raw": "내 트래픽 포화",
+     "rule_confirmed": "내 트래픽 포화",
+     "ambiguous": [],
+     "llm": {
+      "top": "회선(통신사) 문제",
+      "candidates": [
+       [
+        "회선(통신사) 문제",
+        1.0,
+        "비슷한 과거 창 7개 중 7개"
+       ]
+      ],
+      "summary": "회선(통신사) 문제 100%",
+      "error": null
+     }
+    },
+    {
+     "ts": 1795788938707,
+     "rule_raw": "내 트래픽 포화",
+     "rule_confirmed": "내 트래픽 포화",
+     "ambiguous": [],
+     "llm": {
+      "top": "회선(통신사) 문제",
+      "candidates": [
+       [
+        "회선(통신사) 문제",
+        1.0,
+        "비슷한 과거 창 7개 중 7개"
+       ]
+      ],
+      "summary": "회선(통신사) 문제 100%",
+      "error": null
+     }
+    },
+    {
+     "ts": 1795788973906,
+     "rule_raw": "내 트래픽 포화",
+     "rule_confirmed": "내 트래픽 포화",
+     "ambiguous": [],
+     "llm": {
+      "top": "회선(통신사) 문제",
+      "candidates": [
+       [
+        "회선(통신사) 문제",
+        1.0,
+        "비슷한 과거 창 7개 중 7개"
+       ]
+      ],
+      "summary": "회선(통신사) 문제 100%",
+      "error": null
+     }
+    }
+   ],
+   "rule_ok": true,
+   "hybrid_ok": true,
+   "llm_ok": false
+  },
+  {
+   "session": 10,
+   "expected": "내 트래픽 포화",
+   "accept": null,
+   "windows": 21,
+   "ambiguous_share": 0.0,
+   "rule": "내 트래픽 포화",
+   "hybrid": "내 트래픽 포화",
+   "llm": "회선(통신사) 문제",
+   "answers": [
+    {
+     "ts": 1795789201086,
+     "rule_raw": "내 트래픽 포화",
+     "rule_confirmed": "내 트래픽 포화",
+     "ambiguous": [],
+     "llm": {
+      "top": "회선(통신사) 문제",
+      "candidates": [
+       [
+        "회선(통신사) 문제",
+        1.0,
+        "비슷한 과거 창 7개 중 7개"
+       ]
+      ],
+      "summary": "회선(통신사) 문제 100%",
+      "error": null
+     }
+    },
+    {
+     "ts": 1795789236301,
+     "rule_raw": "내 트래픽 포화",
+     "rule_confirmed": "내 트래픽 포화",
+     "ambiguous": [],
+     "llm": {
+      "top": "회선(통신사) 문제",
+      "candidates": [
+       [
+        "회선(통신사) 문제",
+        1.0,
+        "비슷한 과거 창 7개 중 7개"
+       ]
+      ],
+      "summary": "회선(통신사) 문제 100%",
+      "error": null
+     }
+    },
+    {
+     "ts": 1795789271585,
+     "rule_raw": "내 트래픽 포화",
+     "rule_confirmed": "내 트래픽 포화",
+     "ambiguous": [],
+     "llm": {
+      "top": "회선(통신사) 문제",
+      "candidates": [
+       [
+        "회선(통신사) 문제",
+        1.0,
+        "비슷한 과거 창 7개 중 7개"
+       ]
+      ],
+      "summary": "회선(통신사) 문제 100%",
+      "error": null
+     }
+    }
+   ],
+   "rule_ok": true,
+   "hybrid_ok": true,
+   "llm_ok": false
+  },
+  {
+   "session": 11,
+   "expected": "내 트래픽 포화",
+   "accept": null,
+   "windows": 21,
+   "ambiguous_share": 0.0,
+   "rule": "내 트래픽 포화",
+   "hybrid": "내 트래픽 포화",
+   "llm": "회선(통신사) 문제",
+   "answers": [
+    {
+     "ts": 1795789495195,
+     "rule_raw": "내 트래픽 포화",
+     "rule_confirmed": "내 트래픽 포화",
+     "ambiguous": [],
+     "llm": {
+      "top": "회선(통신사) 문제",
+      "candidates": [
+       [
+        "회선(통신사) 문제",
+        1.0,
+        "비슷한 과거 창 7개 중 7개"
+       ]
+      ],
+      "summary": "회선(통신사) 문제 100%",
+      "error": null
+     }
+    },
+    {
+     "ts": 1795789530462,
+     "rule_raw": "내 트래픽 포화",
+     "rule_confirmed": "내 트래픽 포화",
+     "ambiguous": [],
+     "llm": {
+      "top": "회선(통신사) 문제",
+      "candidates": [
+       [
+        "회선(통신사) 문제",
+        1.0,
+        "비슷한 과거 창 7개 중 7개"
+       ]
+      ],
+      "summary": "회선(통신사) 문제 100%",
+      "error": null
+     }
+    },
+    {
+     "ts": 1795789565760,
+     "rule_raw": "내 트래픽 포화",
+     "rule_confirmed": "내 트래픽 포화",
+     "ambiguous": [],
+     "llm": {
+      "top": "회선(통신사) 문제",
+      "candidates": [
+       [
+        "회선(통신사) 문제",
+        1.0,
+        "비슷한 과거 창 7개 중 7개"
+       ]
+      ],
+      "summary": "회선(통신사) 문제 100%",
+      "error": null
+     }
+    }
+   ],
+   "rule_ok": true,
+   "hybrid_ok": true,
+   "llm_ok": false
+  },
+  {
+   "session": 14,
+   "expected": "회선(통신사) 문제",
+   "accept": null,
+   "windows": 21,
+   "ambiguous_share": 0.0,
+   "rule": "회선(통신사) 문제",
+   "hybrid": "회선(통신사) 문제",
+   "llm": "회선(통신사) 문제",
+   "answers": [
+    {
+     "ts": 1795831578984,
+     "rule_raw": "회선(통신사) 문제",
+     "rule_confirmed": "회선(통신사) 문제",
+     "ambiguous": [],
+     "llm": {
+      "top": "회선(통신사) 문제",
+      "candidates": [
+       [
+        "회선(통신사) 문제",
+        1.0,
+        "비슷한 과거 창 7개 중 7개"
+       ]
+      ],
+      "summary": "회선(통신사) 문제 100%",
+      "error": null
+     }
+    },
+    {
+     "ts": 1795831614249,
+     "rule_raw": "회선(통신사) 문제",
+     "rule_confirmed": "회선(통신사) 문제",
+     "ambiguous": [],
+     "llm": {
+      "top": "회선(통신사) 문제",
+      "candidates": [
+       [
+        "회선(통신사) 문제",
+        1.0,
+        "비슷한 과거 창 7개 중 7개"
+       ]
+      ],
+      "summary": "회선(통신사) 문제 100%",
+      "error": null
+     }
+    },
+    {
+     "ts": 1795831649516,
+     "rule_raw": "회선(통신사) 문제",
+     "rule_confirmed": "회선(통신사) 문제",
+     "ambiguous": [],
+     "llm": {
+      "top": "회선(통신사) 문제",
+      "candidates": [
+       [
+        "회선(통신사) 문제",
+        1.0,
+        "비슷한 과거 창 7개 중 7개"
+       ]
+      ],
+      "summary": "회선(통신사) 문제 100%",
+      "error": null
+     }
+    }
+   ],
+   "rule_ok": true,
+   "hybrid_ok": true,
+   "llm_ok": true
+  },
+  {
+   "session": 16,
+   "expected": "회선(통신사) 문제",
+   "accept": null,
+   "windows": 21,
+   "ambiguous_share": 0.0,
+   "rule": "회선(통신사) 문제",
+   "hybrid": "회선(통신사) 문제",
+   "llm": "회선(통신사) 문제",
+   "answers": [
+    {
+     "ts": 1795832149046,
+     "rule_raw": "회선(통신사) 문제",
+     "rule_confirmed": "회선(통신사) 문제",
+     "ambiguous": [],
+     "llm": {
+      "top": "회선(통신사) 문제",
+      "candidates": [
+       [
+        "회선(통신사) 문제",
+        1.0,
+        "비슷한 과거 창 7개 중 7개"
+       ]
+      ],
+      "summary": "회선(통신사) 문제 100%",
+      "error": null
+     }
+    },
+    {
+     "ts": 1795832184333,
+     "rule_raw": "회선(통신사) 문제",
+     "rule_confirmed": "회선(통신사) 문제",
+     "ambiguous": [],
+     "llm": {
+      "top": "회선(통신사) 문제",
+      "candidates": [
+       [
+        "회선(통신사) 문제",
+        1.0,
+        "비슷한 과거 창 7개 중 7개"
+       ]
+      ],
+      "summary": "회선(통신사) 문제 100%",
+      "error": null
+     }
+    },
+    {
+     "ts": 1795832219600,
+     "rule_raw": "회선(통신사) 문제",
+     "rule_confirmed": "회선(통신사) 문제",
+     "ambiguous": [],
+     "llm": {
+      "top": "회선(통신사) 문제",
+      "candidates": [
+       [
+        "회선(통신사) 문제",
+        1.0,
+        "비슷한 과거 창 7개 중 7개"
+       ]
+      ],
+      "summary": "회선(통신사) 문제 100%",
+      "error": null
+     }
+    }
+   ],
+   "rule_ok": true,
+   "hybrid_ok": true,
+   "llm_ok": true
+  },
+  {
+   "session": 17,
+   "expected": "회선(통신사) 문제",
+   "accept": null,
+   "windows": 21,
+   "ambiguous_share": 0.0,
+   "rule": "회선(통신사) 문제",
+   "hybrid": "회선(통신사) 문제",
+   "llm": "회선(통신사) 문제",
+   "answers": [
+    {
+     "ts": 1795832436513,
+     "rule_raw": "회선(통신사) 문제",
+     "rule_confirmed": "회선(통신사) 문제",
+     "ambiguous": [],
+     "llm": {
+      "top": "회선(통신사) 문제",
+      "candidates": [
+       [
+        "회선(통신사) 문제",
+        1.0,
+        "비슷한 과거 창 7개 중 7개"
+       ]
+      ],
+      "summary": "회선(통신사) 문제 100%",
+      "error": null
+     }
+    },
+    {
+     "ts": 1795832471796,
+     "rule_raw": "회선(통신사) 문제",
+     "rule_confirmed": "회선(통신사) 문제",
+     "ambiguous": [],
+     "llm": {
+      "top": "회선(통신사) 문제",
+      "candidates": [
+       [
+        "회선(통신사) 문제",
+        1.0,
+        "비슷한 과거 창 7개 중 7개"
+       ]
+      ],
+      "summary": "회선(통신사) 문제 100%",
+      "error": null
+     }
+    },
+    {
+     "ts": 1795832507062,
+     "rule_raw": "회선(통신사) 문제",
+     "rule_confirmed": "회선(통신사) 문제",
+     "ambiguous": [],
+     "llm": {
+      "top": "회선(통신사) 문제",
+      "candidates": [
+       [
+        "회선(통신사) 문제",
+        1.0,
+        "비슷한 과거 창 7개 중 7개"
+       ]
+      ],
+      "summary": "회선(통신사) 문제 100%",
+      "error": null
+     }
+    }
+   ],
+   "rule_ok": true,
+   "hybrid_ok": true,
+   "llm_ok": true
+  },
+  {
+   "session": 18,
+   "expected": "회선(통신사) 문제",
+   "accept": null,
+   "windows": 21,
+   "ambiguous_share": 0.0,
+   "rule": "회선(통신사) 문제",
+   "hybrid": "회선(통신사) 문제",
+   "llm": "회선(통신사) 문제",
+   "answers": [
+    {
+     "ts": 1795832723099,
+     "rule_raw": "회선(통신사) 문제",
+     "rule_confirmed": "회선(통신사) 문제",
+     "ambiguous": [],
+     "llm": {
+      "top": "회선(통신사) 문제",
+      "candidates": [
+       [
+        "회선(통신사) 문제",
+        1.0,
+        "비슷한 과거 창 7개 중 7개"
+       ]
+      ],
+      "summary": "회선(통신사) 문제 100%",
+      "error": null
+     }
+    },
+    {
+     "ts": 1795832758461,
+     "rule_raw": "회선(통신사) 문제",
+     "rule_confirmed": "회선(통신사) 문제",
+     "ambiguous": [],
+     "llm": {
+      "top": "회선(통신사) 문제",
+      "candidates": [
+       [
+        "회선(통신사) 문제",
+        1.0,
+        "비슷한 과거 창 7개 중 7개"
+       ]
+      ],
+      "summary": "회선(통신사) 문제 100%",
+      "error": null
+     }
+    },
+    {
+     "ts": 1795832793744,
+     "rule_raw": "회선(통신사) 문제",
+     "rule_confirmed": "회선(통신사) 문제",
+     "ambiguous": [],
+     "llm": {
+      "top": "회선(통신사) 문제",
+      "candidates": [
+       [
+        "회선(통신사) 문제",
+        1.0,
+        "비슷한 과거 창 7개 중 7개"
+       ]
+      ],
+      "summary": "회선(통신사) 문제 100%",
+      "error": null
+     }
+    }
+   ],
+   "rule_ok": true,
+   "hybrid_ok": true,
+   "llm_ok": true
+  },
+  {
+   "session": 19,
+   "expected": "회선(통신사) 문제",
+   "accept": null,
+   "windows": 21,
+   "ambiguous_share": 0.0,
+   "rule": "회선(통신사) 문제",
+   "hybrid": "회선(통신사) 문제",
+   "llm": "회선(통신사) 문제",
+   "answers": [
+    {
+     "ts": 1795833018021,
+     "rule_raw": "회선(통신사) 문제",
+     "rule_confirmed": "회선(통신사) 문제",
+     "ambiguous": [],
+     "llm": {
+      "top": "회선(통신사) 문제",
+      "candidates": [
+       [
+        "회선(통신사) 문제",
+        1.0,
+        "비슷한 과거 창 7개 중 7개"
+       ]
+      ],
+      "summary": "회선(통신사) 문제 100%",
+      "error": null
+     }
+    },
+    {
+     "ts": 1795833053272,
+     "rule_raw": "회선(통신사) 문제",
+     "rule_confirmed": "회선(통신사) 문제",
+     "ambiguous": [],
+     "llm": {
+      "top": "회선(통신사) 문제",
+      "candidates": [
+       [
+        "회선(통신사) 문제",
+        1.0,
+        "비슷한 과거 창 7개 중 7개"
+       ]
+      ],
+      "summary": "회선(통신사) 문제 100%",
+      "error": null
+     }
+    },
+    {
+     "ts": 1795833088637,
+     "rule_raw": "회선(통신사) 문제",
+     "rule_confirmed": "회선(통신사) 문제",
+     "ambiguous": [],
+     "llm": {
+      "top": "회선(통신사) 문제",
+      "candidates": [
+       [
+        "회선(통신사) 문제",
+        1.0,
+        "비슷한 과거 창 7개 중 7개"
+       ]
+      ],
+      "summary": "회선(통신사) 문제 100%",
+      "error": null
+     }
+    }
+   ],
+   "rule_ok": true,
+   "hybrid_ok": true,
+   "llm_ok": true
+  },
+  {
+   "session": 20,
+   "expected": "회선(통신사) 문제",
+   "accept": null,
+   "windows": 21,
+   "ambiguous_share": 0.0,
+   "rule": "회선(통신사) 문제",
+   "hybrid": "회선(통신사) 문제",
+   "llm": "회선(통신사) 문제",
+   "answers": [
+    {
+     "ts": 1795833317985,
+     "rule_raw": "회선(통신사) 문제",
+     "rule_confirmed": "회선(통신사) 문제",
+     "ambiguous": [],
+     "llm": {
+      "top": "회선(통신사) 문제",
+      "candidates": [
+       [
+        "회선(통신사) 문제",
+        1.0,
+        "비슷한 과거 창 7개 중 7개"
+       ]
+      ],
+      "summary": "회선(통신사) 문제 100%",
+      "error": null
+     }
+    },
+    {
+     "ts": 1795833353234,
+     "rule_raw": "회선(통신사) 문제",
+     "rule_confirmed": "회선(통신사) 문제",
+     "ambiguous": [],
+     "llm": {
+      "top": "회선(통신사) 문제",
+      "candidates": [
+       [
+        "회선(통신사) 문제",
+        1.0,
+        "비슷한 과거 창 7개 중 7개"
+       ]
+      ],
+      "summary": "회선(통신사) 문제 100%",
+      "error": null
+     }
+    },
+    {
+     "ts": 1795833388621,
+     "rule_raw": "회선(통신사) 문제",
+     "rule_confirmed": "회선(통신사) 문제",
+     "ambiguous": [],
+     "llm": {
+      "top": "회선(통신사) 문제",
+      "candidates": [
+       [
+        "회선(통신사) 문제",
+        1.0,
+        "비슷한 과거 창 7개 중 7개"
+       ]
+      ],
+      "summary": "회선(통신사) 문제 100%",
+      "error": null
+     }
+    }
+   ],
+   "rule_ok": true,
+   "hybrid_ok": true,
+   "llm_ok": true
+  },
+  {
+   "session": 21,
+   "expected": "회선(통신사) 문제",
+   "accept": null,
+   "windows": 21,
+   "ambiguous_share": 0.0,
+   "rule": "회선(통신사) 문제",
+   "hybrid": "회선(통신사) 문제",
+   "llm": "회선(통신사) 문제",
+   "answers": [
+    {
+     "ts": 1795833612871,
+     "rule_raw": "회선(통신사) 문제",
+     "rule_confirmed": "회선(통신사) 문제",
+     "ambiguous": [],
+     "llm": {
+      "top": "회선(통신사) 문제",
+      "candidates": [
+       [
+        "회선(통신사) 문제",
+        1.0,
+        "비슷한 과거 창 7개 중 7개"
+       ]
+      ],
+      "summary": "회선(통신사) 문제 100%",
+      "error": null
+     }
+    },
+    {
+     "ts": 1795833648138,
+     "rule_raw": "회선(통신사) 문제",
+     "rule_confirmed": "회선(통신사) 문제",
+     "ambiguous": [],
+     "llm": {
+      "top": "회선(통신사) 문제",
+      "candidates": [
+       [
+        "회선(통신사) 문제",
+        1.0,
+        "비슷한 과거 창 7개 중 7개"
+       ]
+      ],
+      "summary": "회선(통신사) 문제 100%",
+      "error": null
+     }
+    },
+    {
+     "ts": 1795833683553,
+     "rule_raw": "회선(통신사) 문제",
+     "rule_confirmed": "회선(통신사) 문제",
+     "ambiguous": [],
+     "llm": {
+      "top": "회선(통신사) 문제",
+      "candidates": [
+       [
+        "회선(통신사) 문제",
+        1.0,
+        "비슷한 과거 창 7개 중 7개"
+       ]
+      ],
+      "summary": "회선(통신사) 문제 100%",
+      "error": null
+     }
+    }
+   ],
+   "rule_ok": true,
+   "hybrid_ok": true,
+   "llm_ok": true
+  },
+  {
+   "session": 22,
+   "expected": "회선(통신사) 문제",
+   "accept": null,
+   "windows": 21,
+   "ambiguous_share": 0.0,
+   "rule": "회선(통신사) 문제",
+   "hybrid": "회선(통신사) 문제",
+   "llm": "회선(통신사) 문제",
+   "answers": [
+    {
+     "ts": 1795833901508,
+     "rule_raw": "회선(통신사) 문제",
+     "rule_confirmed": "회선(통신사) 문제",
+     "ambiguous": [],
+     "llm": {
+      "top": "회선(통신사) 문제",
+      "candidates": [
+       [
+        "회선(통신사) 문제",
+        1.0,
+        "비슷한 과거 창 7개 중 7개"
+       ]
+      ],
+      "summary": "회선(통신사) 문제 100%",
+      "error": null
+     }
+    },
+    {
+     "ts": 1795833936793,
+     "rule_raw": "회선(통신사) 문제",
+     "rule_confirmed": "회선(통신사) 문제",
+     "ambiguous": [],
+     "llm": {
+      "top": "회선(통신사) 문제",
+      "candidates": [
+       [
+        "회선(통신사) 문제",
+        1.0,
+        "비슷한 과거 창 7개 중 7개"
+       ]
+      ],
+      "summary": "회선(통신사) 문제 100%",
+      "error": null
+     }
+    },
+    {
+     "ts": 1795833972126,
+     "rule_raw": "회선(통신사) 문제",
+     "rule_confirmed": "회선(통신사) 문제",
+     "ambiguous": [],
+     "llm": {
+      "top": "회선(통신사) 문제",
+      "candidates": [
+       [
+        "회선(통신사) 문제",
+        1.0,
+        "비슷한 과거 창 7개 중 7개"
+       ]
+      ],
+      "summary": "회선(통신사) 문제 100%",
+      "error": null
+     }
+    }
+   ],
+   "rule_ok": true,
+   "hybrid_ok": true,
+   "llm_ok": true
+  },
+  {
+   "session": 24,
+   "expected": "회선(통신사) 문제",
+   "accept": null,
+   "windows": 21,
+   "ambiguous_share": 0.0,
+   "rule": "회선(통신사) 문제",
+   "hybrid": "회선(통신사) 문제",
+   "llm": "회선(통신사) 문제",
+   "answers": [
+    {
+     "ts": 1795834464927,
+     "rule_raw": "회선(통신사) 문제",
+     "rule_confirmed": "회선(통신사) 문제",
+     "ambiguous": [],
+     "llm": {
+      "top": "회선(통신사) 문제",
+      "candidates": [
+       [
+        "회선(통신사) 문제",
+        1.0,
+        "비슷한 과거 창 7개 중 7개"
+       ]
+      ],
+      "summary": "회선(통신사) 문제 100%",
+      "error": null
+     }
+    },
+    {
+     "ts": 1795834500309,
+     "rule_raw": "회선(통신사) 문제",
+     "rule_confirmed": "회선(통신사) 문제",
+     "ambiguous": [],
+     "llm": {
+      "top": "회선(통신사) 문제",
+      "candidates": [
+       [
+        "회선(통신사) 문제",
+        1.0,
+        "비슷한 과거 창 7개 중 7개"
+       ]
+      ],
+      "summary": "회선(통신사) 문제 100%",
+      "error": null
+     }
+    },
+    {
+     "ts": 1795834535608,
+     "rule_raw": "회선(통신사) 문제",
+     "rule_confirmed": "회선(통신사) 문제",
+     "ambiguous": [],
+     "llm": {
+      "top": "회선(통신사) 문제",
+      "candidates": [
+       [
+        "회선(통신사) 문제",
+        1.0,
+        "비슷한 과거 창 7개 중 7개"
+       ]
+      ],
+      "summary": "회선(통신사) 문제 100%",
+      "error": null
+     }
+    }
+   ],
+   "rule_ok": true,
+   "hybrid_ok": true,
+   "llm_ok": true
+  },
+  {
+   "session": 25,
+   "expected": "회선(통신사) 문제",
+   "accept": null,
+   "windows": 21,
+   "ambiguous_share": 0.0,
+   "rule": "회선(통신사) 문제",
+   "hybrid": "회선(통신사) 문제",
+   "llm": "회선(통신사) 문제",
+   "answers": [
+    {
+     "ts": 1795834758523,
+     "rule_raw": "회선(통신사) 문제",
+     "rule_confirmed": "회선(통신사) 문제",
+     "ambiguous": [],
+     "llm": {
+      "top": "회선(통신사) 문제",
+      "candidates": [
+       [
+        "회선(통신사) 문제",
+        1.0,
+        "비슷한 과거 창 7개 중 7개"
+       ]
+      ],
+      "summary": "회선(통신사) 문제 100%",
+      "error": null
+     }
+    },
+    {
+     "ts": 1795834793863,
+     "rule_raw": "회선(통신사) 문제",
+     "rule_confirmed": "회선(통신사) 문제",
+     "ambiguous": [],
+     "llm": {
+      "top": "회선(통신사) 문제",
+      "candidates": [
+       [
+        "회선(통신사) 문제",
+        1.0,
+        "비슷한 과거 창 7개 중 7개"
+       ]
+      ],
+      "summary": "회선(통신사) 문제 100%",
+      "error": null
+     }
+    },
+    {
+     "ts": 1795834829256,
+     "rule_raw": "회선(통신사) 문제",
+     "rule_confirmed": "회선(통신사) 문제",
+     "ambiguous": [],
+     "llm": {
+      "top": "회선(통신사) 문제",
+      "candidates": [
+       [
+        "회선(통신사) 문제",
+        1.0,
+        "비슷한 과거 창 7개 중 7개"
+       ]
+      ],
+      "summary": "회선(통신사) 문제 100%",
+      "error": null
+     }
+    }
+   ],
+   "rule_ok": true,
+   "hybrid_ok": true,
+   "llm_ok": true
+  },
+  {
+   "session": 26,
+   "expected": "회선(통신사) 문제",
+   "accept": null,
+   "windows": 21,
+   "ambiguous_share": 0.0,
+   "rule": "회선(통신사) 문제",
+   "hybrid": "회선(통신사) 문제",
+   "llm": "회선(통신사) 문제",
+   "answers": [
+    {
+     "ts": 1795835054585,
+     "rule_raw": "회선(통신사) 문제",
+     "rule_confirmed": "회선(통신사) 문제",
+     "ambiguous": [],
+     "llm": {
+      "top": "회선(통신사) 문제",
+      "candidates": [
+       [
+        "회선(통신사) 문제",
+        1.0,
+        "비슷한 과거 창 7개 중 7개"
+       ]
+      ],
+      "summary": "회선(통신사) 문제 100%",
+      "error": null
+     }
+    },
+    {
+     "ts": 1795835089868,
+     "rule_raw": "회선(통신사) 문제",
+     "rule_confirmed": "회선(통신사) 문제",
+     "ambiguous": [],
+     "llm": {
+      "top": "회선(통신사) 문제",
+      "candidates": [
+       [
+        "회선(통신사) 문제",
+        1.0,
+        "비슷한 과거 창 7개 중 7개"
+       ]
+      ],
+      "summary": "회선(통신사) 문제 100%",
+      "error": null
+     }
+    },
+    {
+     "ts": 1795835125150,
+     "rule_raw": "회선(통신사) 문제",
+     "rule_confirmed": "회선(통신사) 문제",
+     "ambiguous": [],
+     "llm": {
+      "top": "회선(통신사) 문제",
+      "candidates": [
+       [
+        "회선(통신사) 문제",
+        1.0,
+        "비슷한 과거 창 7개 중 7개"
+       ]
+      ],
+      "summary": "회선(통신사) 문제 100%",
+      "error": null
+     }
+    }
+   ],
+   "rule_ok": true,
+   "hybrid_ok": true,
+   "llm_ok": true
+  },
+  {
+   "session": 27,
+   "expected": "회선(통신사) 문제",
+   "accept": null,
+   "windows": 21,
+   "ambiguous_share": 0.0,
+   "rule": "회선(통신사) 문제",
+   "hybrid": "회선(통신사) 문제",
+   "llm": "회선(통신사) 문제",
+   "answers": [
+    {
+     "ts": 1795835351081,
+     "rule_raw": "회선(통신사) 문제",
+     "rule_confirmed": "회선(통신사) 문제",
+     "ambiguous": [],
+     "llm": {
+      "top": "회선(통신사) 문제",
+      "candidates": [
+       [
+        "회선(통신사) 문제",
+        1.0,
+        "비슷한 과거 창 7개 중 7개"
+       ]
+      ],
+      "summary": "회선(통신사) 문제 100%",
+      "error": null
+     }
+    },
+    {
+     "ts": 1795835386446,
+     "rule_raw": "회선(통신사) 문제",
+     "rule_confirmed": "회선(통신사) 문제",
+     "ambiguous": [],
+     "llm": {
+      "top": "회선(통신사) 문제",
+      "candidates": [
+       [
+        "회선(통신사) 문제",
+        1.0,
+        "비슷한 과거 창 7개 중 7개"
+       ]
+      ],
+      "summary": "회선(통신사) 문제 100%",
+      "error": null
+     }
+    },
+    {
+     "ts": 1795835421735,
+     "rule_raw": "회선(통신사) 문제",
+     "rule_confirmed": "회선(통신사) 문제",
+     "ambiguous": [],
+     "llm": {
+      "top": "회선(통신사) 문제",
+      "candidates": [
+       [
+        "회선(통신사) 문제",
+        1.0,
+        "비슷한 과거 창 7개 중 7개"
+       ]
+      ],
+      "summary": "회선(통신사) 문제 100%",
+      "error": null
+     }
+    }
+   ],
+   "rule_ok": true,
+   "hybrid_ok": true,
+   "llm_ok": true
+  },
+  {
+   "session": 30,
+   "expected": "신호 약함",
+   "accept": null,
+   "windows": 21,
+   "ambiguous_share": 0.143,
+   "rule": "신호 약함",
+   "hybrid": "신호 약함",
+   "llm": "회선(통신사) 문제",
+   "answers": [
+    {
+     "ts": 1795840280464,
+     "rule_raw": "신호 약함",
+     "rule_confirmed": "신호 약함",
+     "ambiguous": [
+      "both_segments"
+     ],
+     "llm": {
+      "top": "회선(통신사) 문제",
+      "candidates": [
+       [
+        "회선(통신사) 문제",
+        1.0,
+        "비슷한 과거 창 7개 중 7개"
+       ]
+      ],
+      "summary": "회선(통신사) 문제 100%",
+      "error": null
+     }
+    },
+    {
+     "ts": 1795840285498,
+     "rule_raw": "신호 약함",
+     "rule_confirmed": "신호 약함",
+     "ambiguous": [
+      "both_segments"
+     ],
+     "llm": {
+      "top": "회선(통신사) 문제",
+      "candidates": [
+       [
+        "회선(통신사) 문제",
+        0.8571428571428571,
+        "비슷한 과거 창 7개 중 6개"
+       ],
+       [
+        "Wi-Fi 혼잡·간섭",
+        0.14285714285714285,
+        "비슷한 과거 창 7개 중 1개"
+       ]
+      ],
+      "summary": "회선(통신사) 문제 86%, Wi-Fi 혼잡·간섭 14%",
+      "error": null
+     }
+    },
+    {
+     "ts": 1795840320718,
+     "rule_raw": "신호 약함",
+     "rule_confirmed": "신호 약함",
+     "ambiguous": [
+      "both_segments"
+     ],
+     "llm": {
+      "top": "회선(통신사) 문제",
+      "candidates": [
+       [
+        "회선(통신사) 문제",
+        1.0,
+        "비슷한 과거 창 7개 중 7개"
+       ]
+      ],
+      "summary": "회선(통신사) 문제 100%",
+      "error": null
+     }
+    }
+   ],
+   "rule_ok": true,
+   "hybrid_ok": true,
+   "llm_ok": false
+  },
+  {
+   "session": 31,
+   "expected": "신호 약함",
+   "accept": null,
+   "windows": 21,
+   "ambiguous_share": 0.952,
+   "rule": "신호 약함",
+   "hybrid": "회선(통신사) 문제",
+   "llm": "회선(통신사) 문제",
+   "answers": [
+    {
+     "ts": 1795840554577,
+     "rule_raw": "신호 약함",
+     "rule_confirmed": "신호 약함",
+     "ambiguous": [
+      "both_segments"
+     ],
+     "llm": {
+      "top": "회선(통신사) 문제",
+      "candidates": [
+       [
+        "회선(통신사) 문제",
+        1.0,
+        "비슷한 과거 창 7개 중 7개"
+       ]
+      ],
+      "summary": "회선(통신사) 문제 100%",
+      "error": null
+     }
+    },
+    {
+     "ts": 1795840584820,
+     "rule_raw": "신호 약함",
+     "rule_confirmed": "신호 약함",
+     "ambiguous": [
+      "both_segments"
+     ],
+     "llm": {
+      "top": "회선(통신사) 문제",
+      "candidates": [
+       [
+        "회선(통신사) 문제",
+        1.0,
+        "비슷한 과거 창 7개 중 7개"
+       ]
+      ],
+      "summary": "회선(통신사) 문제 100%",
+      "error": null
+     }
+    },
+    {
+     "ts": 1795840625147,
+     "rule_raw": "신호 약함",
+     "rule_confirmed": "신호 약함",
+     "ambiguous": [
+      "both_segments"
+     ],
+     "llm": {
+      "top": "회선(통신사) 문제",
+      "candidates": [
+       [
+        "회선(통신사) 문제",
+        1.0,
+        "비슷한 과거 창 7개 중 7개"
+       ]
+      ],
+      "summary": "회선(통신사) 문제 100%",
+      "error": null
+     }
+    }
+   ],
+   "rule_ok": true,
+   "hybrid_ok": false,
+   "llm_ok": false
+  }
+ ]
+}

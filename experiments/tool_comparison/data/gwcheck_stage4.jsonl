@@ -1,0 +1,4 @@
+{"ext": {"n": 54, "loss": 6, "med": 139.5, "p90": 338, "max": 843, "jitter": 165.1}, "gw": {"n": 52, "loss": 8, "med": 106.0, "p90": 251, "max": 486, "jitter": 119.9}, "laptop_mbps": 0.04, "name": "4_cong", "at": "15:03:44"}
+{"gw": {"n": 60, "loss": 0, "med": 2.0, "p90": 10, "max": 44, "jitter": 5.5}, "ext": {"n": 60, "loss": 0, "med": 34.0, "p90": 38, "max": 146, "jitter": 6.9}, "laptop_mbps": 0.48, "name": "4_before", "at": "20:35:40"}
+{"gw": {"n": 60, "loss": 0, "med": 5.5, "p90": 214, "max": 956, "jitter": 78.8}, "ext": {"n": 59, "loss": 1, "med": 39, "p90": 296, "max": 401, "jitter": 65.4}, "laptop_mbps": 1.73, "name": "4_fill_wifi", "at": "22:02:50"}
+{"gw": {"n": 60, "loss": 0, "med": 2.5, "p90": 5, "max": 36, "jitter": 3.1}, "ext": {"n": 59, "loss": 1, "med": 64, "p90": 71, "max": 81, "jitter": 6.4}, "laptop_mbps": 0.15, "name": "4_fill_wired", "at": "23:22:35"}

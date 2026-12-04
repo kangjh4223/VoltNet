@@ -1,0 +1,10 @@
+[14:22:11] start  Band : 5 GHz | Channel : 149 | Signal : 50% | Rssi : -77
+[14:23:24] shot weak_ours_1  Band : 5 GHz | Channel : 149 | Signal : 38% | Rssi : -80
+[14:24:05] shot weak_ours_2  Band : 5 GHz | Channel : 149 | Signal : 38% | Rssi : -82
+[14:24:37] shot weak_ndf_1  Band : 5 GHz | Channel : 149 | Signal : 43% | Rssi : -79
+[14:25:48] shot weak_speedtest_1  Band : 5 GHz | Channel : 149 | Signal : 40% | Rssi : -79
+[14:26:33] shot weak_wireshark_1  Band : 5 GHz | Channel : 149 | Signal : 38% | Rssi : -81
+[14:26:39] shot weak_wireshark_2  Band : 5 GHz | Channel : 149 | Signal : 38% | Rssi : -80
+[14:27:07] shot weak_acrylic_1  Band : 5 GHz | Channel : 149 | Signal : 38% | Rssi : -81
+[14:27:26] shot weak_netspot_1  Band : 5 GHz | Channel : 149 | Signal : 40% | Rssi : -78
+[14:27:26] done  Band : 5 GHz | Channel : 149 | Signal : 40% | Rssi : -78

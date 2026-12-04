@@ -1,0 +1,900 @@
+{
+ "p_min": 0.2,
+ "need_windows": 2,
+ "summary": {
+  "overlap_both": [
+   0,
+   7
+  ],
+  "control_false_two": [
+   0,
+   17
+  ]
+ },
+ "score": {
+  "isp_wired": {
+   "sessions": 5,
+   "flag_sessions": 0,
+   "flag_windows": 0,
+   "windows": 15,
+   "rule": 5,
+   "hybrid": 5,
+   "llm": 5
+  },
+  "own_isp": {
+   "sessions": 5,
+   "flag_sessions": 0,
+   "flag_windows": 0,
+   "windows": 15,
+   "rule": 5,
+   "hybrid": 5,
+   "llm": 5
+  },
+  "isp_wifi": {
+   "sessions": 12,
+   "flag_sessions": 0,
+   "flag_windows": 1,
+   "windows": 36,
+   "rule": 12,
+   "hybrid": 12,
+   "llm": 12
+  },
+  "weak_cong": {
+   "sessions": 2,
+   "flag_sessions": 0,
+   "flag_windows": 1,
+   "windows": 6,
+   "rule": 2,
+   "hybrid": 2,
+   "llm": 2
+  }
+ },
+ "missing": [],
+ "prompt_version": null,
+ "sessions": [
+  {
+   "session": 2,
+   "cond": "isp_wired",
+   "windows": 3,
+   "flags": [
+    false,
+    false,
+    false
+   ],
+   "flag": false,
+   "rule": "회선(통신사) 문제",
+   "hybrid": "회선(통신사) 문제",
+   "llm": "회선(통신사) 문제",
+   "top2": [
+    [
+     [
+      "회선(통신사) 문제",
+      1.0
+     ]
+    ],
+    [
+     [
+      "회선(통신사) 문제",
+      1.0
+     ]
+    ],
+    [
+     [
+      "회선(통신사) 문제",
+      1.0
+     ]
+    ]
+   ]
+  },
+  {
+   "session": 3,
+   "cond": "isp_wired",
+   "windows": 3,
+   "flags": [
+    false,
+    false,
+    false
+   ],
+   "flag": false,
+   "rule": "회선(통신사) 문제",
+   "hybrid": "회선(통신사) 문제",
+   "llm": "회선(통신사) 문제",
+   "top2": [
+    [
+     [
+      "회선(통신사) 문제",
+      1.0
+     ]
+    ],
+    [
+     [
+      "회선(통신사) 문제",
+      1.0
+     ]
+    ],
+    [
+     [
+      "회선(통신사) 문제",
+      1.0
+     ]
+    ]
+   ]
+  },
+  {
+   "session": 4,
+   "cond": "isp_wired",
+   "windows": 3,
+   "flags": [
+    false,
+    false,
+    false
+   ],
+   "flag": false,
+   "rule": "회선(통신사) 문제",
+   "hybrid": "회선(통신사) 문제",
+   "llm": "회선(통신사) 문제",
+   "top2": [
+    [
+     [
+      "회선(통신사) 문제",
+      1.0
+     ]
+    ],
+    [
+     [
+      "회선(통신사) 문제",
+      1.0
+     ]
+    ],
+    [
+     [
+      "회선(통신사) 문제",
+      1.0
+     ]
+    ]
+   ]
+  },
+  {
+   "session": 5,
+   "cond": "isp_wired",
+   "windows": 3,
+   "flags": [
+    false,
+    false,
+    false
+   ],
+   "flag": false,
+   "rule": "회선(통신사) 문제",
+   "hybrid": "회선(통신사) 문제",
+   "llm": "회선(통신사) 문제",
+   "top2": [
+    [
+     [
+      "회선(통신사) 문제",
+      1.0
+     ]
+    ],
+    [
+     [
+      "회선(통신사) 문제",
+      1.0
+     ]
+    ],
+    [
+     [
+      "회선(통신사) 문제",
+      1.0
+     ]
+    ]
+   ]
+  },
+  {
+   "session": 6,
+   "cond": "isp_wired",
+   "windows": 3,
+   "flags": [
+    false,
+    false,
+    false
+   ],
+   "flag": false,
+   "rule": "회선(통신사) 문제",
+   "hybrid": "회선(통신사) 문제",
+   "llm": "회선(통신사) 문제",
+   "top2": [
+    [
+     [
+      "회선(통신사) 문제",
+      1.0
+     ]
+    ],
+    [
+     [
+      "회선(통신사) 문제",
+      1.0
+     ]
+    ],
+    [
+     [
+      "회선(통신사) 문제",
+      1.0
+     ]
+    ]
+   ]
+  },
+  {
+   "session": 7,
+   "cond": "own_isp",
+   "windows": 3,
+   "flags": [
+    false,
+    false,
+    false
+   ],
+   "flag": false,
+   "rule": "내 트래픽 포화",
+   "hybrid": "내 트래픽 포화",
+   "llm": "회선(통신사) 문제",
+   "top2": [
+    [
+     [
+      "회선(통신사) 문제",
+      1.0
+     ]
+    ],
+    [
+     [
+      "회선(통신사) 문제",
+      1.0
+     ]
+    ],
+    [
+     [
+      "회선(통신사) 문제",
+      1.0
+     ]
+    ]
+   ]
+  },
+  {
+   "session": 8,
+   "cond": "own_isp",
+   "windows": 3,
+   "flags": [
+    false,
+    false,
+    false
+   ],
+   "flag": false,
+   "rule": "내 트래픽 포화",
+   "hybrid": "내 트래픽 포화",
+   "llm": "회선(통신사) 문제",
+   "top2": [
+    [
+     [
+      "회선(통신사) 문제",
+      1.0
+     ]
+    ],
+    [
+     [
+      "회선(통신사) 문제",
+      1.0
+     ]
+    ],
+    [
+     [
+      "회선(통신사) 문제",
+      1.0
+     ]
+    ]
+   ]
+  },
+  {
+   "session": 9,
+   "cond": "own_isp",
+   "windows": 3,
+   "flags": [
+    false,
+    false,
+    false
+   ],
+   "flag": false,
+   "rule": "내 트래픽 포화",
+   "hybrid": "내 트래픽 포화",
+   "llm": "회선(통신사) 문제",
+   "top2": [
+    [
+     [
+      "회선(통신사) 문제",
+      1.0
+     ]
+    ],
+    [
+     [
+      "회선(통신사) 문제",
+      1.0
+     ]
+    ],
+    [
+     [
+      "회선(통신사) 문제",
+      1.0
+     ]
+    ]
+   ]
+  },
+  {
+   "session": 10,
+   "cond": "own_isp",
+   "windows": 3,
+   "flags": [
+    false,
+    false,
+    false
+   ],
+   "flag": false,
+   "rule": "내 트래픽 포화",
+   "hybrid": "내 트래픽 포화",
+   "llm": "회선(통신사) 문제",
+   "top2": [
+    [
+     [
+      "회선(통신사) 문제",
+      1.0
+     ]
+    ],
+    [
+     [
+      "회선(통신사) 문제",
+      1.0
+     ]
+    ],
+    [
+     [
+      "회선(통신사) 문제",
+      1.0
+     ]
+    ]
+   ]
+  },
+  {
+   "session": 11,
+   "cond": "own_isp",
+   "windows": 3,
+   "flags": [
+    false,
+    false,
+    false
+   ],
+   "flag": false,
+   "rule": "내 트래픽 포화",
+   "hybrid": "내 트래픽 포화",
+   "llm": "회선(통신사) 문제",
+   "top2": [
+    [
+     [
+      "회선(통신사) 문제",
+      1.0
+     ]
+    ],
+    [
+     [
+      "회선(통신사) 문제",
+      1.0
+     ]
+    ],
+    [
+     [
+      "회선(통신사) 문제",
+      1.0
+     ]
+    ]
+   ]
+  },
+  {
+   "session": 14,
+   "cond": "isp_wifi",
+   "windows": 3,
+   "flags": [
+    false,
+    true,
+    false
+   ],
+   "flag": false,
+   "rule": "회선(통신사) 문제",
+   "hybrid": "회선(통신사) 문제",
+   "llm": "회선(통신사) 문제",
+   "top2": [
+    [
+     [
+      "회선(통신사) 문제",
+      1.0
+     ]
+    ],
+    [
+     [
+      "회선(통신사) 문제",
+      0.73
+     ],
+     [
+      "Wi-Fi 혼잡·간섭",
+      0.27
+     ]
+    ],
+    [
+     [
+      "회선(통신사) 문제",
+      1.0
+     ]
+    ]
+   ]
+  },
+  {
+   "session": 16,
+   "cond": "isp_wifi",
+   "windows": 3,
+   "flags": [
+    false,
+    false,
+    false
+   ],
+   "flag": false,
+   "rule": "회선(통신사) 문제",
+   "hybrid": "회선(통신사) 문제",
+   "llm": "회선(통신사) 문제",
+   "top2": [
+    [
+     [
+      "회선(통신사) 문제",
+      1.0
+     ]
+    ],
+    [
+     [
+      "회선(통신사) 문제",
+      1.0
+     ]
+    ],
+    [
+     [
+      "회선(통신사) 문제",
+      1.0
+     ]
+    ]
+   ]
+  },
+  {
+   "session": 17,
+   "cond": "isp_wifi",
+   "windows": 3,
+   "flags": [
+    false,
+    false,
+    false
+   ],
+   "flag": false,
+   "rule": "회선(통신사) 문제",
+   "hybrid": "회선(통신사) 문제",
+   "llm": "회선(통신사) 문제",
+   "top2": [
+    [
+     [
+      "회선(통신사) 문제",
+      1.0
+     ]
+    ],
+    [
+     [
+      "회선(통신사) 문제",
+      1.0
+     ]
+    ],
+    [
+     [
+      "회선(통신사) 문제",
+      1.0
+     ]
+    ]
+   ]
+  },
+  {
+   "session": 18,
+   "cond": "isp_wifi",
+   "windows": 3,
+   "flags": [
+    false,
+    false,
+    false
+   ],
+   "flag": false,
+   "rule": "회선(통신사) 문제",
+   "hybrid": "회선(통신사) 문제",
+   "llm": "회선(통신사) 문제",
+   "top2": [
+    [
+     [
+      "회선(통신사) 문제",
+      1.0
+     ]
+    ],
+    [
+     [
+      "회선(통신사) 문제",
+      1.0
+     ]
+    ],
+    [
+     [
+      "회선(통신사) 문제",
+      1.0
+     ]
+    ]
+   ]
+  },
+  {
+   "session": 19,
+   "cond": "isp_wifi",
+   "windows": 3,
+   "flags": [
+    false,
+    false,
+    false
+   ],
+   "flag": false,
+   "rule": "회선(통신사) 문제",
+   "hybrid": "회선(통신사) 문제",
+   "llm": "회선(통신사) 문제",
+   "top2": [
+    [
+     [
+      "회선(통신사) 문제",
+      1.0
+     ]
+    ],
+    [
+     [
+      "회선(통신사) 문제",
+      1.0
+     ]
+    ],
+    [
+     [
+      "회선(통신사) 문제",
+      1.0
+     ]
+    ]
+   ]
+  },
+  {
+   "session": 20,
+   "cond": "isp_wifi",
+   "windows": 3,
+   "flags": [
+    false,
+    false,
+    false
+   ],
+   "flag": false,
+   "rule": "회선(통신사) 문제",
+   "hybrid": "회선(통신사) 문제",
+   "llm": "회선(통신사) 문제",
+   "top2": [
+    [
+     [
+      "회선(통신사) 문제",
+      1.0
+     ]
+    ],
+    [
+     [
+      "회선(통신사) 문제",
+      1.0
+     ]
+    ],
+    [
+     [
+      "회선(통신사) 문제",
+      1.0
+     ]
+    ]
+   ]
+  },
+  {
+   "session": 21,
+   "cond": "isp_wifi",
+   "windows": 3,
+   "flags": [
+    false,
+    false,
+    false
+   ],
+   "flag": false,
+   "rule": "회선(통신사) 문제",
+   "hybrid": "회선(통신사) 문제",
+   "llm": "회선(통신사) 문제",
+   "top2": [
+    [
+     [
+      "회선(통신사) 문제",
+      1.0
+     ]
+    ],
+    [
+     [
+      "회선(통신사) 문제",
+      1.0
+     ]
+    ],
+    [
+     [
+      "회선(통신사) 문제",
+      1.0
+     ]
+    ]
+   ]
+  },
+  {
+   "session": 22,
+   "cond": "isp_wifi",
+   "windows": 3,
+   "flags": [
+    false,
+    false,
+    false
+   ],
+   "flag": false,
+   "rule": "회선(통신사) 문제",
+   "hybrid": "회선(통신사) 문제",
+   "llm": "회선(통신사) 문제",
+   "top2": [
+    [
+     [
+      "회선(통신사) 문제",
+      1.0
+     ]
+    ],
+    [
+     [
+      "회선(통신사) 문제",
+      1.0
+     ]
+    ],
+    [
+     [
+      "회선(통신사) 문제",
+      1.0
+     ]
+    ]
+   ]
+  },
+  {
+   "session": 24,
+   "cond": "isp_wifi",
+   "windows": 3,
+   "flags": [
+    false,
+    false,
+    false
+   ],
+   "flag": false,
+   "rule": "회선(통신사) 문제",
+   "hybrid": "회선(통신사) 문제",
+   "llm": "회선(통신사) 문제",
+   "top2": [
+    [
+     [
+      "회선(통신사) 문제",
+      1.0
+     ]
+    ],
+    [
+     [
+      "회선(통신사) 문제",
+      1.0
+     ]
+    ],
+    [
+     [
+      "회선(통신사) 문제",
+      1.0
+     ]
+    ]
+   ]
+  },
+  {
+   "session": 25,
+   "cond": "isp_wifi",
+   "windows": 3,
+   "flags": [
+    false,
+    false,
+    false
+   ],
+   "flag": false,
+   "rule": "회선(통신사) 문제",
+   "hybrid": "회선(통신사) 문제",
+   "llm": "회선(통신사) 문제",
+   "top2": [
+    [
+     [
+      "회선(통신사) 문제",
+      1.0
+     ]
+    ],
+    [
+     [
+      "회선(통신사) 문제",
+      1.0
+     ]
+    ],
+    [
+     [
+      "회선(통신사) 문제",
+      1.0
+     ]
+    ]
+   ]
+  },
+  {
+   "session": 26,
+   "cond": "isp_wifi",
+   "windows": 3,
+   "flags": [
+    false,
+    false,
+    false
+   ],
+   "flag": false,
+   "rule": "회선(통신사) 문제",
+   "hybrid": "회선(통신사) 문제",
+   "llm": "회선(통신사) 문제",
+   "top2": [
+    [
+     [
+      "회선(통신사) 문제",
+      1.0
+     ]
+    ],
+    [
+     [
+      "회선(통신사) 문제",
+      1.0
+     ]
+    ],
+    [
+     [
+      "회선(통신사) 문제",
+      1.0
+     ]
+    ]
+   ]
+  },
+  {
+   "session": 27,
+   "cond": "isp_wifi",
+   "windows": 3,
+   "flags": [
+    false,
+    false,
+    false
+   ],
+   "flag": false,
+   "rule": "회선(통신사) 문제",
+   "hybrid": "회선(통신사) 문제",
+   "llm": "회선(통신사) 문제",
+   "top2": [
+    [
+     [
+      "회선(통신사) 문제",
+      0.93
+     ],
+     [
+      "Wi-Fi 혼잡·간섭",
+      0.07
+     ]
+    ],
+    [
+     [
+      "회선(통신사) 문제",
+      1.0
+     ]
+    ],
+    [
+     [
+      "회선(통신사) 문제",
+      1.0
+     ]
+    ]
+   ]
+  },
+  {
+   "session": 30,
+   "cond": "weak_cong",
+   "windows": 3,
+   "flags": [
+    false,
+    false,
+    true
+   ],
+   "flag": false,
+   "rule": "신호 약함",
+   "hybrid": "신호 약함",
+   "llm": "Wi-Fi 혼잡·간섭",
+   "top2": [
+    [
+     [
+      "Wi-Fi 혼잡·간섭",
+      0.73
+     ],
+     [
+      "회선(통신사) 문제",
+      0.2
+     ]
+    ],
+    [
+     [
+      "Wi-Fi 혼잡·간섭",
+      0.8
+     ],
+     [
+      "회선(통신사) 문제",
+      0.13
+     ]
+    ],
+    [
+     [
+      "Wi-Fi 혼잡·간섭",
+      0.53
+     ],
+     [
+      "신호 약함",
+      0.27
+     ]
+    ]
+   ]
+  },
+  {
+   "session": 31,
+   "cond": "weak_cong",
+   "windows": 3,
+   "flags": [
+    false,
+    false,
+    false
+   ],
+   "flag": false,
+   "rule": "신호 약함",
+   "hybrid": "Wi-Fi 혼잡·간섭",
+   "llm": "Wi-Fi 혼잡·간섭",
+   "top2": [
+    [
+     [
+      "Wi-Fi 혼잡·간섭",
+      0.8
+     ],
+     [
+      "회선(통신사) 문제",
+      0.13
+     ]
+    ],
+    [
+     [
+      "Wi-Fi 혼잡·간섭",
+      1.0
+     ]
+    ],
+    [
+     [
+      "Wi-Fi 혼잡·간섭",
+      0.87
+     ],
+     [
+      "회선(통신사) 문제",
+      0.13
+     ]
+    ]
+   ]
+  }
+ ]
+}

@@ -161,4 +161,4 @@ Wi-Fi 를 갈아타면 IP 가 바뀌어서 이미 열린 연결(다운로드·�
 ## Links
 - 설치·실행 방법, 콘솔 명령, 폴더 구성: [docs/USAGE.md](docs/USAGE.md)
 - 실험 기능 (갈아타기·예비 연결·VPN): [docs/experimental.md](docs/experimental.md)
-- 실험 보고서: [reports/](reports/)
+- 실험 보고서: [reports/](reports/) · 실험 원자료: [experiments/](experiments/)

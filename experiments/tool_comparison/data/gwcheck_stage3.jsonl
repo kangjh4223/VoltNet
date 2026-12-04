@@ -1,0 +1,4 @@
+{"gw": {"n": 60, "loss": 0, "med": 2.0, "p90": 14, "max": 25, "jitter": 4}, "ext": {"n": 60, "loss": 0, "med": 35.0, "p90": 52, "max": 93, "jitter": 5.6}, "laptop_mbps": 0.03, "name": "D_auto_idle", "at": "19:41:36"}
+{"gw": {"n": 59, "loss": 1, "med": 74, "p90": 454, "max": 582, "jitter": 153.2}, "ext": {"n": 56, "loss": 4, "med": 108.0, "p90": 241, "max": 325, "jitter": 89.5}, "laptop_mbps": 0.03, "name": "C_auto_phoneDL", "at": "19:44:28"}
+{"gw": {"n": 60, "loss": 0, "med": 3.0, "p90": 26, "max": 257, "jitter": 22.2}, "ext": {"n": 60, "loss": 0, "med": 241.0, "p90": 345, "max": 408, "jitter": 63.3}, "laptop_mbps": 0.42, "name": "A_10M_phoneDL", "at": "19:47:24"}
+{"ext": {"n": 60, "loss": 0, "med": 34.0, "p90": 48, "max": 74, "jitter": 6.0}, "gw": {"n": 60, "loss": 0, "med": 2.0, "p90": 12, "max": 40, "jitter": 5.2}, "laptop_mbps": 0.39, "name": "B_10M_idle", "at": "19:49:48"}

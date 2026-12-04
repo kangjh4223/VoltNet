@@ -1,0 +1,16 @@
+[14:08:13] start
+[14:08:21] iface: 
+[14:09:34] shot disconnect_ours_1
+[14:10:15] shot disconnect_ours_2
+[14:10:43] shot disconnect_ndf_1
+[14:11:05] shot disconnect_ndf_2
+[14:11:38] shot disconnect_speedtest_1
+[14:11:48] shot disconnect_speedtest_2
+[14:12:32] shot disconnect_wireshark_1
+[14:12:38] shot disconnect_wireshark_2
+[14:13:05] shot disconnect_acrylic_1
+[14:13:16] shot disconnect_acrylic_2
+[14:13:39] shot disconnect_netspot_1
+[14:13:49] shot disconnect_netspot_2
+[14:13:49] restore
+[14:13:53] restored, internet=True

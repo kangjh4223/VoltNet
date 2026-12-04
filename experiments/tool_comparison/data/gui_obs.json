@@ -1,0 +1,82 @@
+[
+    {
+        "cond":  "weak",
+        "tool":  "acrylic",
+        "obs":  1,
+        "file":  "gui/weak_acrylic_2.png",
+        "shown":  "RSSI -79 주황(Weak 구간)",
+        "label":  "신호 약함"
+    },
+    {
+        "cond":  "weak",
+        "tool":  "acrylic",
+        "obs":  2,
+        "file":  "gui/weak_acrylic_4.png",
+        "shown":  "RSSI -79, Signal quality 4/10(노랑), Network quality 5/10",
+        "label":  "신호 약함"
+    },
+    {
+        "cond":  "weak",
+        "tool":  "acrylic",
+        "obs":  3,
+        "file":  "gui/weak_acrylic_5.png",
+        "shown":  "RSSI -76 주황, Signal quality 4/10",
+        "label":  "신호 약함"
+    },
+    {
+        "cond":  "weak",
+        "tool":  "netspot",
+        "obs":  1,
+        "file":  "gui/weak_netspot_6.png",
+        "shown":  "Signal -76, Level 막대 주황(낮음)",
+        "label":  "신호 약함"
+    },
+    {
+        "cond":  "weak",
+        "tool":  "netspot",
+        "obs":  2,
+        "file":  "gui/weak_netspot_7.png",
+        "shown":  "Signal 막대 주황",
+        "label":  "신호 약함"
+    },
+    {
+        "cond":  "weak",
+        "tool":  "netspot",
+        "obs":  3,
+        "file":  "gui/weak_netspot_8.png",
+        "shown":  "Signal -76, Level 막대 주황",
+        "label":  "신호 약함"
+    },
+    {
+        "cond":  "congestion",
+        "shown":  "연결 공유기 RSSI -26 초록, Channel quality 9/10, Signal quality 10/10, Network quality 7/10 (혼잡 표시 없음, 채널 \u0027좋음\u0027)",
+        "label":  "정상",
+        "obs":  1,
+        "tool":  "acrylic",
+        "file":  "gui/cong_acrylic_2.png"
+    },
+    {
+        "cond":  "congestion",
+        "shown":  "같은 화면 1분 뒤: Channel quality 9/10, Network quality 7/10",
+        "label":  "정상",
+        "obs":  2,
+        "tool":  "acrylic",
+        "file":  "gui/cong_netspot_1.png"
+    },
+    {
+        "cond":  "congestion",
+        "shown":  "본가 Signal -26, 막대 초록. 무료판 Inspector 에 채널 사용률·혼잡 칸 없음",
+        "label":  "원인 제시 없음",
+        "obs":  1,
+        "tool":  "netspot",
+        "file":  "gui/cong_netspot_2.png"
+    },
+    {
+        "cond":  "congestion",
+        "shown":  "Signal -26 초록 (1분 뒤 같음)",
+        "label":  "원인 제시 없음",
+        "obs":  2,
+        "tool":  "netspot",
+        "file":  "gui/cong_netspot_4.png"
+    }
+]

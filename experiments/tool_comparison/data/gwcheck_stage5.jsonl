@@ -1,0 +1,5 @@
+{"gw": {"n": 60, "loss": 0, "med": 2.0, "p90": 5, "max": 40, "jitter": 3}, "ext": {"n": 60, "loss": 0, "med": 34.0, "p90": 41, "max": 74, "jitter": 4.1}, "laptop_mbps": 0.38, "name": "5_before", "at": "21:47:16"}
+{"gw": {"n": 60, "loss": 0, "med": 2.0, "p90": 3, "max": 52, "jitter": 2.3}, "ext": {"n": 58, "loss": 2, "med": 307.5, "p90": 344, "max": 348, "jitter": 19.2}, "laptop_mbps": 0.38, "name": "5_fill_wired", "at": "22:38:08"}
+{"gw": {"n": 60, "loss": 0, "med": 2.0, "p90": 11, "max": 19, "jitter": 3.6}, "ext": {"n": 60, "loss": 0, "med": 35.0, "p90": 43, "max": 52, "jitter": 3.8}, "laptop_mbps": 0.41, "name": "5_before_day2", "at": "10:24:53"}
+{"gw": {"n": 60, "loss": 0, "med": 3.0, "p90": 41, "max": 114, "jitter": 15.8}, "ext": {"n": 57, "loss": 3, "med": 321, "p90": 346, "max": 404, "jitter": 70.4}, "laptop_mbps": 0.22, "name": "5_fill_wifi", "at": "10:59:45"}
+{"ext": {"n": 57, "loss": 3, "med": 262, "p90": 634, "max": 1243, "jitter": 270.4}, "gw": {"n": 55, "loss": 5, "med": 134, "p90": 754, "max": 1146, "jitter": 307.2}, "laptop_mbps": 0.23, "name": "5_weak_cong", "at": "12:56:47"}

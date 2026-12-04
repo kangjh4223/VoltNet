@@ -1,0 +1,10 @@
+[14:32:35] start  Band : 5 GHz | Channel : 149 | Signal : 99% | Rssi : -27  gw avg 20.8 ms max 52 ms
+[14:33:49] shot cong_ours_1  Band : 5 GHz | Channel : 149 | Signal : 99% | Rssi : -28
+[14:34:29] shot cong_ours_2  Band : 5 GHz | Channel : 149 | Signal : 99% | Rssi : -27
+[14:35:01] shot cong_ndf_1  Band : 5 GHz | Channel : 149 | Signal : 99% | Rssi : -26
+[14:36:12] shot cong_speedtest_1  Band : 5 GHz | Channel : 149 | Signal : 99% | Rssi : -27
+[14:36:57] shot cong_wireshark_1  Band : 5 GHz | Channel : 149 | Signal : 99% | Rssi : -27
+[14:37:03] shot cong_wireshark_2  Band : 5 GHz | Channel : 149 | Signal : 99% | Rssi : -26
+[14:37:30] shot cong_acrylic_1  Band : 5 GHz | Channel : 149 | Signal : 99% | Rssi : -26
+[14:37:49] shot cong_netspot_1  Band : 5 GHz | Channel : 149 | Signal : 99% | Rssi : -27
+[14:37:59] done  Band : 5 GHz | Channel : 149 | Signal : 99% | Rssi : -27  gw avg 40.6 ms max 116 ms

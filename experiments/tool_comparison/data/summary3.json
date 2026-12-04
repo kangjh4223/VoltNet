@@ -1,0 +1,494 @@
+{
+ "normal_speedtest_median": {
+  "dl_mbps": 77.136984,
+  "ping_ms": 4.019
+ },
+ "tools": {
+  "ours": {
+   "normal": {
+    "n": 5,
+    "correct": 5,
+    "nocause": 0,
+    "wrong": 0,
+    "ci": [
+     0.565508505247919,
+     1.0000000000000002
+    ],
+    "labels": [
+     [
+      "정상",
+      5
+     ]
+    ]
+   },
+   "isp": {
+    "n": 14,
+    "correct": 0,
+    "nocause": 0,
+    "wrong": 14,
+    "ci": [
+     0.0,
+     0.21531701192718142
+    ],
+    "labels": [
+     [
+      "Wi-Fi 혼잡·간섭",
+      14
+     ]
+    ]
+   }
+  },
+  "ndf": {
+   "normal": {
+    "n": 5,
+    "correct": 5,
+    "nocause": 0,
+    "wrong": 0,
+    "ci": [
+     0.565508505247919,
+     1.0000000000000002
+    ],
+    "labels": [
+     [
+      "정상",
+      5
+     ]
+    ]
+   },
+   "isp": {
+    "n": 14,
+    "correct": 0,
+    "nocause": 0,
+    "wrong": 14,
+    "ci": [
+     0.0,
+     0.21531701192718142
+    ],
+    "labels": [
+     [
+      "정상",
+      13
+     ],
+     [
+      "기타: 보안 웹 서버 \"www.google.com\"이(가) 사용할 수 없는 상태거나 보안 연결을 지원하지 않습니다.",
+      1
+     ]
+    ]
+   }
+  },
+  "speedtest": {
+   "normal": {
+    "n": 5,
+    "correct": 5,
+    "nocause": 0,
+    "wrong": 0,
+    "ci": [
+     0.565508505247919,
+     1.0000000000000002
+    ],
+    "labels": [
+     [
+      "정상",
+      5
+     ]
+    ]
+   },
+   "isp": {
+    "n": 14,
+    "correct": 0,
+    "nocause": 14,
+    "wrong": 0,
+    "ci": [
+     0.0,
+     0.21531701192718142
+    ],
+    "labels": [
+     [
+      "원인 제시 없음",
+      14
+     ]
+    ]
+   }
+  },
+  "pathping": {
+   "normal": {
+    "n": 5,
+    "correct": 5,
+    "nocause": 0,
+    "wrong": 0,
+    "ci": [
+     0.565508505247919,
+     1.0000000000000002
+    ],
+    "labels": [
+     [
+      "정상",
+      5
+     ]
+    ]
+   },
+   "isp": {
+    "n": 14,
+    "correct": 0,
+    "nocause": 14,
+    "wrong": 0,
+    "ci": [
+     0.0,
+     0.21531701192718142
+    ],
+    "labels": [
+     [
+      "원인 제시 없음",
+      14
+     ]
+    ]
+   }
+  },
+  "wireshark": {
+   "normal": {
+    "n": 5,
+    "correct": 0,
+    "nocause": 5,
+    "wrong": 0,
+    "ci": [
+     -3.139202815737979e-17,
+     0.43449149475208104
+    ],
+    "labels": [
+     [
+      "원인 제시 없음",
+      5
+     ]
+    ]
+   },
+   "isp": {
+    "n": 14,
+    "correct": 0,
+    "nocause": 14,
+    "wrong": 0,
+    "ci": [
+     0.0,
+     0.21531701192718142
+    ],
+    "labels": [
+     [
+      "원인 제시 없음",
+      14
+     ]
+    ]
+   }
+  }
+ },
+ "excluded": {
+  "isp": [
+   [
+    "재현 실패(회선이 안 참)",
+    5
+   ]
+  ]
+ },
+ "trials": [
+  {
+   "cond": "normal",
+   "trial": 0,
+   "session": 124,
+   "ours": "정상",
+   "win": [
+    21,
+    21
+   ],
+   "bg": 0.74,
+   "st_dl": 67.3,
+   "st_ping": 4.8,
+   "excluded": null,
+   "ndf_raw": []
+  },
+  {
+   "cond": "normal",
+   "trial": 1,
+   "session": 125,
+   "ours": "정상",
+   "win": [
+    21,
+    21
+   ],
+   "bg": 0.76,
+   "st_dl": 80.8,
+   "st_ping": 3.9,
+   "excluded": null,
+   "ndf_raw": []
+  },
+  {
+   "cond": "normal",
+   "trial": 2,
+   "session": 126,
+   "ours": "정상",
+   "win": [
+    15,
+    21
+   ],
+   "bg": 0.75,
+   "st_dl": 79.3,
+   "st_ping": 4.0,
+   "excluded": null,
+   "ndf_raw": []
+  },
+  {
+   "cond": "normal",
+   "trial": 3,
+   "session": 127,
+   "ours": "정상",
+   "win": [
+    21,
+    21
+   ],
+   "bg": 0.74,
+   "st_dl": 76.5,
+   "st_ping": 4.2,
+   "excluded": null,
+   "ndf_raw": []
+  },
+  {
+   "cond": "normal",
+   "trial": 4,
+   "session": 128,
+   "ours": "정상",
+   "win": [
+    21,
+    21
+   ],
+   "bg": 0.74,
+   "st_dl": 77.1,
+   "st_ping": 3.0,
+   "excluded": null,
+   "ndf_raw": []
+  },
+  {
+   "cond": "isp",
+   "trial": 0,
+   "session": 131,
+   "ours": "Wi-Fi 혼잡·간섭",
+   "win": [
+    0,
+    21
+   ],
+   "bg": 0.9,
+   "st_dl": 2.5,
+   "st_ping": 288.1,
+   "excluded": null,
+   "ndf_raw": []
+  },
+  {
+   "cond": "isp",
+   "trial": 1,
+   "session": 132,
+   "ours": "Wi-Fi 혼잡·간섭",
+   "win": [
+    0,
+    21
+   ],
+   "bg": 0.81,
+   "st_dl": 1.9,
+   "st_ping": 419.7,
+   "excluded": null,
+   "ndf_raw": []
+  },
+  {
+   "cond": "isp",
+   "trial": 2,
+   "session": 133,
+   "ours": "Wi-Fi 혼잡·간섭",
+   "win": [
+    0,
+    21
+   ],
+   "bg": 0.85,
+   "st_dl": 1.5,
+   "st_ping": 362.3,
+   "excluded": null,
+   "ndf_raw": []
+  },
+  {
+   "cond": "isp",
+   "trial": 3,
+   "session": 134,
+   "ours": "Wi-Fi 혼잡·간섭",
+   "win": [
+    0,
+    21
+   ],
+   "bg": 0.75,
+   "st_dl": 2.5,
+   "st_ping": 309.6,
+   "excluded": null,
+   "ndf_raw": []
+  },
+  {
+   "cond": "isp",
+   "trial": 4,
+   "session": 135,
+   "ours": "Wi-Fi 혼잡·간섭",
+   "win": [
+    0,
+    21
+   ],
+   "bg": 0.74,
+   "st_dl": 2.0,
+   "st_ping": 4.1,
+   "excluded": null,
+   "ndf_raw": []
+  },
+  {
+   "cond": "isp",
+   "trial": 5,
+   "session": 136,
+   "ours": "Wi-Fi 혼잡·간섭",
+   "win": [
+    0,
+    21
+   ],
+   "bg": 1.3,
+   "st_dl": null,
+   "st_ping": null,
+   "excluded": "재현 실패(회선이 안 참)",
+   "ndf_raw": []
+  },
+  {
+   "cond": "isp",
+   "trial": 6,
+   "session": 137,
+   "ours": "Wi-Fi 혼잡·간섭",
+   "win": [
+    0,
+    21
+   ],
+   "bg": 1.09,
+   "st_dl": 4.0,
+   "st_ping": 246.2,
+   "excluded": null,
+   "ndf_raw": []
+  },
+  {
+   "cond": "isp",
+   "trial": 7,
+   "session": 138,
+   "ours": "Wi-Fi 혼잡·간섭",
+   "win": [
+    0,
+    21
+   ],
+   "bg": 0.9,
+   "st_dl": 2.3,
+   "st_ping": 323.0,
+   "excluded": null,
+   "ndf_raw": []
+  },
+  {
+   "cond": "isp",
+   "trial": 8,
+   "session": 139,
+   "ours": "Wi-Fi 혼잡·간섭",
+   "win": [
+    0,
+    21
+   ],
+   "bg": 0.76,
+   "st_dl": 1.1,
+   "st_ping": 309.3,
+   "excluded": null,
+   "ndf_raw": [
+    "보안 웹 서버 \"www.google.com\"이(가) 사용할 수 없는 상태거나 보안 연결을 지원하지 않습니다."
+   ]
+  },
+  {
+   "cond": "isp",
+   "trial": 9,
+   "session": 140,
+   "ours": "Wi-Fi 혼잡·간섭",
+   "win": [
+    0,
+    21
+   ],
+   "bg": 0.77,
+   "st_dl": 1.4,
+   "st_ping": 253.7,
+   "excluded": null,
+   "ndf_raw": []
+  },
+  {
+   "cond": "isp",
+   "trial": 10,
+   "session": 141,
+   "ours": "Wi-Fi 혼잡·간섭",
+   "win": [
+    0,
+    21
+   ],
+   "bg": 0.99,
+   "st_dl": 3.2,
+   "st_ping": 547.3,
+   "excluded": null,
+   "ndf_raw": []
+  },
+  {
+   "cond": "isp",
+   "trial": 11,
+   "session": 142,
+   "ours": "Wi-Fi 혼잡·간섭",
+   "win": [
+    0,
+    21
+   ],
+   "bg": 0.75,
+   "st_dl": 1.8,
+   "st_ping": 185.6,
+   "excluded": null,
+   "ndf_raw": []
+  },
+  {
+   "cond": "isp",
+   "trial": 12,
+   "session": 143,
+   "ours": "Wi-Fi 혼잡·간섭",
+   "win": [
+    0,
+    21
+   ],
+   "bg": 0.77,
+   "st_dl": 1.7,
+   "st_ping": 282.9,
+   "excluded": null,
+   "ndf_raw": []
+  },
+  {
+   "cond": "isp",
+   "trial": 13,
+   "session": 144,
+   "ours": "Wi-Fi 혼잡·간섭",
+   "win": [
+    0,
+    21
+   ],
+   "bg": 0.81,
+   "st_dl": 2.1,
+   "st_ping": 357.8,
+   "excluded": null,
+   "ndf_raw": []
+  },
+  {
+   "cond": "isp",
+   "trial": 14,
+   "session": 145,
+   "ours": "Wi-Fi 혼잡·간섭",
+   "win": [
+    0,
+    21
+   ],
+   "bg": 1.04,
+   "st_dl": 2.7,
+   "st_ping": 352.7,
+   "excluded": null,
+   "ndf_raw": []
+  }
+ ]
+}

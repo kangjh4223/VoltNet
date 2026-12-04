@@ -1,0 +1,668 @@
+{
+ "session": 158,
+ "eval_windows": 4962,
+ "excluded_bg_ge_3mbps": 30,
+ "false_alarm_rate_confirmed": 0.2122,
+ "false_alarm_rate_raw": 0.2211,
+ "confirmed": {
+  "판정 중": 1,
+  "정상": 3909,
+  "Wi-Fi 혼잡·간섭": 1037,
+  "회선(통신사) 문제": 11,
+  "내 트래픽 포화": 4
+ },
+ "raw": {
+  "판정 중": 1,
+  "정상": 3865,
+  "Wi-Fi 혼잡·간섭": 1084,
+  "회선(통신사) 문제": 12
+ },
+ "alarm_count": 92,
+ "alarms_by_verdict": {
+  "판정 중": {
+   "count": 1,
+   "median_sec": 5,
+   "max_sec": 5
+  },
+  "Wi-Fi 혼잡·간섭": {
+   "count": 87,
+   "median_sec": 45,
+   "max_sec": 448
+  },
+  "회선(통신사) 문제": {
+   "count": 2,
+   "median_sec": 27.5,
+   "max_sec": 35
+  },
+  "내 트래픽 포화": {
+   "count": 2,
+   "median_sec": 10.0,
+   "max_sec": 10
+  }
+ },
+ "long_alarms_ge_120s": [
+  {
+   "verdict": "Wi-Fi 혼잡·간섭",
+   "start": "03:46:16",
+   "sec": 131
+  },
+  {
+   "verdict": "Wi-Fi 혼잡·간섭",
+   "start": "06:58:55",
+   "sec": 448
+  },
+  {
+   "verdict": "Wi-Fi 혼잡·간섭",
+   "start": "07:07:18",
+   "sec": 388
+  },
+  {
+   "verdict": "Wi-Fi 혼잡·간섭",
+   "start": "07:19:09",
+   "sec": 196
+  },
+  {
+   "verdict": "Wi-Fi 혼잡·간섭",
+   "start": "07:28:53",
+   "sec": 227
+  },
+  {
+   "verdict": "Wi-Fi 혼잡·간섭",
+   "start": "07:48:28",
+   "sec": 141
+  }
+ ],
+ "raw_alarm_causes": {
+  "Wi-Fi 혼잡·간섭 <- gw_rtt_p90": 737,
+  "Wi-Fi 혼잡·간섭 <- gw_rtt_p90+gw_jitter": 308,
+  "Wi-Fi 혼잡·간섭 <- gw_rtt_p90+gw_jitter+ext_rtt_p90": 17,
+  "Wi-Fi 혼잡·간섭 <- gw_rtt_p90+ext_rtt_p90": 15,
+  "회선(통신사) 문제 <- ext_rtt_p90": 12,
+  "Wi-Fi 혼잡·간섭 <- gw_jitter": 6,
+  "판정 중 <- -": 1,
+  "Wi-Fi 혼잡·간섭 <- gw_jitter+ext_rtt_p90": 1
+ },
+ "by_hour": {
+  "00": {
+   "n": 2,
+   "confirmed_alarm": 1,
+   "raw_alarm": 1,
+   "gw_rtt_p90_med": 16.0,
+   "ext_rtt_p90_med": 45.5,
+   "dns_med": 14.7
+  },
+  "01": {
+   "n": 714,
+   "confirmed_alarm": 110,
+   "raw_alarm": 119,
+   "gw_rtt_p90_med": 10.0,
+   "ext_rtt_p90_med": 44.0,
+   "dns_med": 6.9
+  },
+  "02": {
+   "n": 715,
+   "confirmed_alarm": 94,
+   "raw_alarm": 100,
+   "gw_rtt_p90_med": 9.1,
+   "ext_rtt_p90_med": 41.4,
+   "dns_med": 5.4
+  },
+  "03": {
+   "n": 715,
+   "confirmed_alarm": 111,
+   "raw_alarm": 116,
+   "gw_rtt_p90_med": 9.3,
+   "ext_rtt_p90_med": 42.2,
+   "dns_med": 4.8
+  },
+  "04": {
+   "n": 715,
+   "confirmed_alarm": 106,
+   "raw_alarm": 102,
+   "gw_rtt_p90_med": 9.5,
+   "ext_rtt_p90_med": 42.4,
+   "dns_med": 4.9
+  },
+  "05": {
+   "n": 715,
+   "confirmed_alarm": 109,
+   "raw_alarm": 117,
+   "gw_rtt_p90_med": 10.0,
+   "ext_rtt_p90_med": 43.2,
+   "dns_med": 4.9
+  },
+  "06": {
+   "n": 714,
+   "confirmed_alarm": 91,
+   "raw_alarm": 108,
+   "gw_rtt_p90_med": 8.8,
+   "ext_rtt_p90_med": 42.0,
+   "dns_med": 4.9
+  },
+  "07": {
+   "n": 672,
+   "confirmed_alarm": 431,
+   "raw_alarm": 434,
+   "gw_rtt_p90_med": 17.1,
+   "ext_rtt_p90_med": 49.2,
+   "dns_med": 12.7
+  }
+ },
+ "gw_rtt_p90_pct": {
+  "10": 6.200000000000003,
+  "25": 8.0,
+  "50": 10.200000000000003,
+  "75": 15.100000000000001,
+  "90": 19.200000000000003,
+  "95": 22.400000000000006,
+  "99": 31.000000000000043
+ },
+ "baseline_median_p90": {
+  "bg_mbps": [
+   0.7,
+   0.8
+  ],
+  "dns_fail_pct": [
+   0.0,
+   16.7
+  ],
+  "dns_med": [
+   199.9,
+   211.4
+  ],
+  "ext_loss_pct": [
+   0.0,
+   0.0
+  ],
+  "ext_rtt_p90": [
+   36.0,
+   48.8
+  ],
+  "gw_jitter": [
+   0.9,
+   1.4
+  ],
+  "gw_loss_pct": [
+   0.0,
+   0.0
+  ],
+  "gw_rtt_p90": [
+   3.1,
+   6.0
+  ],
+  "rssi_med": [
+   -50.5,
+   -50.5
+  ],
+  "rx_rate_med": [
+   300.0,
+   300.0
+  ],
+  "tcp_med": [
+   36.4,
+   39.5
+  ]
+ },
+ "alarms": [
+  {
+   "verdict": "판정 중",
+   "start": "00:59:54",
+   "sec": 5
+  },
+  {
+   "verdict": "Wi-Fi 혼잡·간섭",
+   "start": "01:01:35",
+   "sec": 81
+  },
+  {
+   "verdict": "Wi-Fi 혼잡·간섭",
+   "start": "01:04:52",
+   "sec": 40
+  },
+  {
+   "verdict": "회선(통신사) 문제",
+   "start": "01:05:32",
+   "sec": 35
+  },
+  {
+   "verdict": "Wi-Fi 혼잡·간섭",
+   "start": "01:07:03",
+   "sec": 81
+  },
+  {
+   "verdict": "Wi-Fi 혼잡·간섭",
+   "start": "01:14:01",
+   "sec": 65
+  },
+  {
+   "verdict": "Wi-Fi 혼잡·간섭",
+   "start": "01:22:09",
+   "sec": 60
+  },
+  {
+   "verdict": "Wi-Fi 혼잡·간섭",
+   "start": "01:24:30",
+   "sec": 35
+  },
+  {
+   "verdict": "회선(통신사) 문제",
+   "start": "01:26:06",
+   "sec": 20
+  },
+  {
+   "verdict": "Wi-Fi 혼잡·간섭",
+   "start": "01:27:21",
+   "sec": 20
+  },
+  {
+   "verdict": "Wi-Fi 혼잡·간섭",
+   "start": "01:28:02",
+   "sec": 15
+  },
+  {
+   "verdict": "Wi-Fi 혼잡·간섭",
+   "start": "01:31:13",
+   "sec": 20
+  },
+  {
+   "verdict": "Wi-Fi 혼잡·간섭",
+   "start": "01:38:06",
+   "sec": 25
+  },
+  {
+   "verdict": "Wi-Fi 혼잡·간섭",
+   "start": "01:47:50",
+   "sec": 30
+  },
+  {
+   "verdict": "Wi-Fi 혼잡·간섭",
+   "start": "01:49:51",
+   "sec": 25
+  },
+  {
+   "verdict": "Wi-Fi 혼잡·간섭",
+   "start": "02:05:13",
+   "sec": 50
+  },
+  {
+   "verdict": "Wi-Fi 혼잡·간섭",
+   "start": "02:06:58",
+   "sec": 40
+  },
+  {
+   "verdict": "Wi-Fi 혼잡·간섭",
+   "start": "02:29:38",
+   "sec": 81
+  },
+  {
+   "verdict": "Wi-Fi 혼잡·간섭",
+   "start": "02:32:34",
+   "sec": 45
+  },
+  {
+   "verdict": "Wi-Fi 혼잡·간섭",
+   "start": "02:39:07",
+   "sec": 76
+  },
+  {
+   "verdict": "Wi-Fi 혼잡·간섭",
+   "start": "02:40:38",
+   "sec": 25
+  },
+  {
+   "verdict": "Wi-Fi 혼잡·간섭",
+   "start": "02:43:14",
+   "sec": 15
+  },
+  {
+   "verdict": "Wi-Fi 혼잡·간섭",
+   "start": "02:47:05",
+   "sec": 30
+  },
+  {
+   "verdict": "Wi-Fi 혼잡·간섭",
+   "start": "02:49:11",
+   "sec": 30
+  },
+  {
+   "verdict": "Wi-Fi 혼잡·간섭",
+   "start": "02:53:33",
+   "sec": 35
+  },
+  {
+   "verdict": "Wi-Fi 혼잡·간섭",
+   "start": "02:55:19",
+   "sec": 30
+  },
+  {
+   "verdict": "Wi-Fi 혼잡·간섭",
+   "start": "02:56:04",
+   "sec": 15
+  },
+  {
+   "verdict": "Wi-Fi 혼잡·간섭",
+   "start": "03:10:16",
+   "sec": 20
+  },
+  {
+   "verdict": "Wi-Fi 혼잡·간섭",
+   "start": "03:14:12",
+   "sec": 106
+  },
+  {
+   "verdict": "Wi-Fi 혼잡·간섭",
+   "start": "03:17:39",
+   "sec": 45
+  },
+  {
+   "verdict": "Wi-Fi 혼잡·간섭",
+   "start": "03:21:05",
+   "sec": 15
+  },
+  {
+   "verdict": "Wi-Fi 혼잡·간섭",
+   "start": "03:27:08",
+   "sec": 30
+  },
+  {
+   "verdict": "Wi-Fi 혼잡·간섭",
+   "start": "03:44:20",
+   "sec": 55
+  },
+  {
+   "verdict": "Wi-Fi 혼잡·간섭",
+   "start": "03:46:16",
+   "sec": 131
+  },
+  {
+   "verdict": "Wi-Fi 혼잡·간섭",
+   "start": "03:52:34",
+   "sec": 15
+  },
+  {
+   "verdict": "Wi-Fi 혼잡·간섭",
+   "start": "03:53:09",
+   "sec": 25
+  },
+  {
+   "verdict": "Wi-Fi 혼잡·간섭",
+   "start": "03:53:49",
+   "sec": 55
+  },
+  {
+   "verdict": "Wi-Fi 혼잡·간섭",
+   "start": "03:57:16",
+   "sec": 60
+  },
+  {
+   "verdict": "Wi-Fi 혼잡·간섭",
+   "start": "04:03:43",
+   "sec": 60
+  },
+  {
+   "verdict": "Wi-Fi 혼잡·간섭",
+   "start": "04:11:37",
+   "sec": 60
+  },
+  {
+   "verdict": "Wi-Fi 혼잡·간섭",
+   "start": "04:13:53",
+   "sec": 25
+  },
+  {
+   "verdict": "Wi-Fi 혼잡·간섭",
+   "start": "04:15:59",
+   "sec": 50
+  },
+  {
+   "verdict": "Wi-Fi 혼잡·간섭",
+   "start": "04:22:46",
+   "sec": 91
+  },
+  {
+   "verdict": "Wi-Fi 혼잡·간섭",
+   "start": "04:38:08",
+   "sec": 101
+  },
+  {
+   "verdict": "Wi-Fi 혼잡·간섭",
+   "start": "04:47:47",
+   "sec": 15
+  },
+  {
+   "verdict": "Wi-Fi 혼잡·간섭",
+   "start": "04:48:22",
+   "sec": 60
+  },
+  {
+   "verdict": "Wi-Fi 혼잡·간섭",
+   "start": "04:55:05",
+   "sec": 15
+  },
+  {
+   "verdict": "Wi-Fi 혼잡·간섭",
+   "start": "04:56:56",
+   "sec": 15
+  },
+  {
+   "verdict": "Wi-Fi 혼잡·간섭",
+   "start": "04:58:57",
+   "sec": 40
+  },
+  {
+   "verdict": "Wi-Fi 혼잡·간섭",
+   "start": "05:01:03",
+   "sec": 50
+  },
+  {
+   "verdict": "Wi-Fi 혼잡·간섭",
+   "start": "05:03:24",
+   "sec": 60
+  },
+  {
+   "verdict": "Wi-Fi 혼잡·간섭",
+   "start": "05:05:40",
+   "sec": 45
+  },
+  {
+   "verdict": "Wi-Fi 혼잡·간섭",
+   "start": "05:07:16",
+   "sec": 86
+  },
+  {
+   "verdict": "Wi-Fi 혼잡·간섭",
+   "start": "05:12:58",
+   "sec": 35
+  },
+  {
+   "verdict": "Wi-Fi 혼잡·간섭",
+   "start": "05:16:50",
+   "sec": 60
+  },
+  {
+   "verdict": "Wi-Fi 혼잡·간섭",
+   "start": "05:25:54",
+   "sec": 35
+  },
+  {
+   "verdict": "Wi-Fi 혼잡·간섭",
+   "start": "05:33:32",
+   "sec": 45
+  },
+  {
+   "verdict": "Wi-Fi 혼잡·간섭",
+   "start": "05:40:40",
+   "sec": 20
+  },
+  {
+   "verdict": "Wi-Fi 혼잡·간섭",
+   "start": "05:44:22",
+   "sec": 25
+  },
+  {
+   "verdict": "Wi-Fi 혼잡·간섭",
+   "start": "05:50:49",
+   "sec": 60
+  },
+  {
+   "verdict": "Wi-Fi 혼잡·간섭",
+   "start": "05:54:21",
+   "sec": 25
+  },
+  {
+   "verdict": "Wi-Fi 혼잡·간섭",
+   "start": "06:00:49",
+   "sec": 35
+  },
+  {
+   "verdict": "Wi-Fi 혼잡·간섭",
+   "start": "06:02:50",
+   "sec": 60
+  },
+  {
+   "verdict": "Wi-Fi 혼잡·간섭",
+   "start": "06:05:06",
+   "sec": 15
+  },
+  {
+   "verdict": "Wi-Fi 혼잡·간섭",
+   "start": "06:08:53",
+   "sec": 45
+  },
+  {
+   "verdict": "Wi-Fi 혼잡·간섭",
+   "start": "06:14:15",
+   "sec": 45
+  },
+  {
+   "verdict": "Wi-Fi 혼잡·간섭",
+   "start": "06:27:56",
+   "sec": 55
+  },
+  {
+   "verdict": "Wi-Fi 혼잡·간섭",
+   "start": "06:38:51",
+   "sec": 15
+  },
+  {
+   "verdict": "Wi-Fi 혼잡·간섭",
+   "start": "06:40:57",
+   "sec": 55
+  },
+  {
+   "verdict": "Wi-Fi 혼잡·간섭",
+   "start": "06:44:18",
+   "sec": 40
+  },
+  {
+   "verdict": "Wi-Fi 혼잡·간섭",
+   "start": "06:49:00",
+   "sec": 25
+  },
+  {
+   "verdict": "Wi-Fi 혼잡·간섭",
+   "start": "06:58:55",
+   "sec": 448
+  },
+  {
+   "verdict": "Wi-Fi 혼잡·간섭",
+   "start": "07:07:18",
+   "sec": 388
+  },
+  {
+   "verdict": "Wi-Fi 혼잡·간섭",
+   "start": "07:14:57",
+   "sec": 81
+  },
+  {
+   "verdict": "Wi-Fi 혼잡·간섭",
+   "start": "07:17:08",
+   "sec": 60
+  },
+  {
+   "verdict": "Wi-Fi 혼잡·간섭",
+   "start": "07:19:09",
+   "sec": 196
+  },
+  {
+   "verdict": "Wi-Fi 혼잡·간섭",
+   "start": "07:23:51",
+   "sec": 60
+  },
+  {
+   "verdict": "Wi-Fi 혼잡·간섭",
+   "start": "07:25:47",
+   "sec": 60
+  },
+  {
+   "verdict": "Wi-Fi 혼잡·간섭",
+   "start": "07:28:53",
+   "sec": 227
+  },
+  {
+   "verdict": "Wi-Fi 혼잡·간섭",
+   "start": "07:33:51",
+   "sec": 86
+  },
+  {
+   "verdict": "Wi-Fi 혼잡·간섭",
+   "start": "07:35:57",
+   "sec": 81
+  },
+  {
+   "verdict": "Wi-Fi 혼잡·간섭",
+   "start": "07:38:03",
+   "sec": 81
+  },
+  {
+   "verdict": "내 트래픽 포화",
+   "start": "07:40:19",
+   "sec": 10
+  },
+  {
+   "verdict": "Wi-Fi 혼잡·간섭",
+   "start": "07:40:29",
+   "sec": 35
+  },
+  {
+   "verdict": "Wi-Fi 혼잡·간섭",
+   "start": "07:44:05",
+   "sec": 91
+  },
+  {
+   "verdict": "Wi-Fi 혼잡·간섭",
+   "start": "07:46:52",
+   "sec": 65
+  },
+  {
+   "verdict": "Wi-Fi 혼잡·간섭",
+   "start": "07:48:28",
+   "sec": 141
+  },
+  {
+   "verdict": "Wi-Fi 혼잡·간섭",
+   "start": "07:51:49",
+   "sec": 20
+  },
+  {
+   "verdict": "Wi-Fi 혼잡·간섭",
+   "start": "07:54:46",
+   "sec": 20
+  },
+  {
+   "verdict": "Wi-Fi 혼잡·간섭",
+   "start": "07:55:56",
+   "sec": 55
+  },
+  {
+   "verdict": "내 트래픽 포화",
+   "start": "07:58:28",
+   "sec": 10
+  },
+  {
+   "verdict": "Wi-Fi 혼잡·간섭",
+   "start": "07:58:38",
+   "sec": 20
+  }
+ ]
+}

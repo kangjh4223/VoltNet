@@ -1,0 +1,17 @@
+<section id="cause" style="gap:28px">
+<p class="eyebrow">원인 분석 · 확인 측정 (11-24 저녁, 공유기·외부 ping 1분씩)</p>
+<h2>늘어난 시간을 구간별로 나누면, 막힌 곳이 보인다</h2>
+<p style="font-size:28px;width:1664px">외부 ping은 Wi-Fi를 지난 뒤 회선으로 나간다. 그래서 <b>공유기 바깥 시간 ≈ 외부 응답 − 공유기 응답</b>.</p>
+<table class="tbl">
+<tr><th style="width:34%">조건 (중앙값)</th><th style="width:22%">공유기 응답 (Wi-Fi 구간)</th><th style="width:20%">외부 응답</th><th style="width:24%">공유기 바깥 시간</th></tr>
+<tr><td>평소 (10M 아님, 휴대폰 쉼)</td><td>2 ms</td><td>35 ms</td><td>33 ms</td></tr>
+<tr class="focus"><td>회선 막힘 (10M + 휴대폰 다운로드)</td><td>3 ms (+1)</td><td>241 ms</td><td><b>238 ms (+205)</b></td></tr>
+<tr><td>진짜 혼잡 (제한 없이 휴대폰 다운로드)</td><td><b>74 ms (+72)</b></td><td>108 ms</td><td>34 ms (+1)</td></tr>
+</table>
+<div class="cards c2">
+<div class="card"><h3 class="bd">회선 막힘</h3><p class="txt">늘어난 206 ms 중 Wi-Fi 몫은 1 ms. 나머지는 모두 공유기 바깥. 가끔 튀는 공유기 응답 때문에 느린 10%·지터만 올라 ‘나쁨’ 경계를 넘었음.</p></div>
+<div class="card"><h3 class="hl">진짜 혼잡</h3><p class="txt">Wi-Fi 구간만 크게 늘고 공유기 바깥은 그대로. 이때는 ‘혼잡’이 맞는 판정. 이 집에서는 실제 혼잡을 쉽게 만들 수 있음 (그동안 실측 혼잡 데이터가 없었음).</p></div>
+</div>
+<div class="pageno"><p>원인 분석 · 사후 탐색이라 집계와 무관</p><p class="n"></p></div>
+<aside>10M 설정만 하고 휴대폰이 쉬면 공유기 응답은 평소와 같았습니다. 그러니 10M 설정 자체가 원인은 아닙니다. 회선이 막혔을 때 Wi-Fi 구간은 평소와 거의 같고, 늘어난 시간은 거의 다 공유기 바깥에서 생겼습니다. 반대로 진짜 혼잡일 때는 Wi-Fi 구간만 늘었습니다. 두 경우가 정반대 모양이라 구간별 증가량으로 가를 수 있습니다.</aside>
+</section>

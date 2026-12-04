@@ -1,0 +1,2 @@
+{"ext": {"n": 60, "loss": 0, "med": 34.5, "p90": 38, "max": 80, "jitter": 4.3}, "gw": {"n": 60, "loss": 0, "med": 2.0, "p90": 8, "max": 33, "jitter": 4.5}, "laptop_mbps": 0.36, "name": "3b_before", "at": "23:51:23"}
+{"gw": {"n": 60, "loss": 0, "med": 4.0, "p90": 29, "max": 218, "jitter": 19.6}, "ext": {"n": 60, "loss": 0, "med": 142.0, "p90": 166, "max": 319, "jitter": 25.1}, "laptop_mbps": 0.37, "name": "3b_fill", "at": "23:54:12"}

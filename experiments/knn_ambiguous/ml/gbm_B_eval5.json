@@ -1,0 +1,1931 @@
+{
+ "judge": "gbm",
+ "knn_version": "HistGradientBoostingClassifier(default, random_state=0)",
+ "train": "../exp/exp.db;../exp/exp4.db@7,22-42",
+ "test": "exp5.db",
+ "excluded": [
+  13,
+  15,
+  23,
+  28,
+  29,
+  32,
+  33,
+  34
+ ],
+ "all_windows": false,
+ "train_counts": {
+  "공유기 연결 끊김": 200,
+  "신호 약함": 110,
+  "내 트래픽 포화": 200,
+  "Wi-Fi 혼잡·간섭": 200,
+  "회선(통신사) 문제": 200,
+  "DNS 문제": 200,
+  "정상": 250
+ },
+ "calls": 72,
+ "score": {
+  "회선(통신사) 문제": {
+   "rule": [
+    17,
+    17
+   ],
+   "hybrid": [
+    17,
+    17
+   ],
+   "llm": [
+    14,
+    17
+   ]
+  },
+  "내 트래픽 포화": {
+   "rule": [
+    5,
+    5
+   ],
+   "hybrid": [
+    5,
+    5
+   ],
+   "llm": [
+    0,
+    5
+   ]
+  },
+  "신호 약함": {
+   "rule": [
+    2,
+    2
+   ],
+   "hybrid": [
+    2,
+    2
+   ],
+   "llm": [
+    2,
+    2
+   ]
+  }
+ },
+ "sessions": [
+  {
+   "session": 2,
+   "expected": "회선(통신사) 문제",
+   "accept": null,
+   "windows": 21,
+   "ambiguous_share": 0.0,
+   "rule": "회선(통신사) 문제",
+   "hybrid": "회선(통신사) 문제",
+   "llm": "회선(통신사) 문제",
+   "answers": [
+    {
+     "ts": 1795786787200,
+     "rule_raw": "회선(통신사) 문제",
+     "rule_confirmed": "회선(통신사) 문제",
+     "ambiguous": [],
+     "llm": {
+      "top": "회선(통신사) 문제",
+      "candidates": [
+       [
+        "회선(통신사) 문제",
+        0.9999949838087396,
+        "gbm 확률"
+       ]
+      ],
+      "summary": "회선(통신사) 문제 100%",
+      "error": null
+     }
+    },
+    {
+     "ts": 1795786822464,
+     "rule_raw": "회선(통신사) 문제",
+     "rule_confirmed": "회선(통신사) 문제",
+     "ambiguous": [],
+     "llm": {
+      "top": "회선(통신사) 문제",
+      "candidates": [
+       [
+        "회선(통신사) 문제",
+        0.9999972587046594,
+        "gbm 확률"
+       ]
+      ],
+      "summary": "회선(통신사) 문제 100%",
+      "error": null
+     }
+    },
+    {
+     "ts": 1795786857732,
+     "rule_raw": "회선(통신사) 문제",
+     "rule_confirmed": "회선(통신사) 문제",
+     "ambiguous": [],
+     "llm": {
+      "top": "회선(통신사) 문제",
+      "candidates": [
+       [
+        "회선(통신사) 문제",
+        0.9999787855053132,
+        "gbm 확률"
+       ]
+      ],
+      "summary": "회선(통신사) 문제 100%",
+      "error": null
+     }
+    }
+   ],
+   "rule_ok": true,
+   "hybrid_ok": true,
+   "llm_ok": true
+  },
+  {
+   "session": 3,
+   "expected": "회선(통신사) 문제",
+   "accept": null,
+   "windows": 21,
+   "ambiguous_share": 0.0,
+   "rule": "회선(통신사) 문제",
+   "hybrid": "회선(통신사) 문제",
+   "llm": "회선(통신사) 문제",
+   "answers": [
+    {
+     "ts": 1795787099143,
+     "rule_raw": "회선(통신사) 문제",
+     "rule_confirmed": "회선(통신사) 문제",
+     "ambiguous": [],
+     "llm": {
+      "top": "회선(통신사) 문제",
+      "candidates": [
+       [
+        "회선(통신사) 문제",
+        0.9999982393118328,
+        "gbm 확률"
+       ]
+      ],
+      "summary": "회선(통신사) 문제 100%",
+      "error": null
+     }
+    },
+    {
+     "ts": 1795787134424,
+     "rule_raw": "회선(통신사) 문제",
+     "rule_confirmed": "회선(통신사) 문제",
+     "ambiguous": [],
+     "llm": {
+      "top": "회선(통신사) 문제",
+      "candidates": [
+       [
+        "회선(통신사) 문제",
+        0.9982735709832218,
+        "gbm 확률"
+       ]
+      ],
+      "summary": "회선(통신사) 문제 100%",
+      "error": null
+     }
+    },
+    {
+     "ts": 1795787169707,
+     "rule_raw": "회선(통신사) 문제",
+     "rule_confirmed": "회선(통신사) 문제",
+     "ambiguous": [],
+     "llm": {
+      "top": "회선(통신사) 문제",
+      "candidates": [
+       [
+        "회선(통신사) 문제",
+        0.9877315670363811,
+        "gbm 확률"
+       ]
+      ],
+      "summary": "회선(통신사) 문제 99%",
+      "error": null
+     }
+    }
+   ],
+   "rule_ok": true,
+   "hybrid_ok": true,
+   "llm_ok": true
+  },
+  {
+   "session": 4,
+   "expected": "회선(통신사) 문제",
+   "accept": null,
+   "windows": 21,
+   "ambiguous_share": 0.0,
+   "rule": "회선(통신사) 문제",
+   "hybrid": "회선(통신사) 문제",
+   "llm": "회선(통신사) 문제",
+   "answers": [
+    {
+     "ts": 1795787401269,
+     "rule_raw": "회선(통신사) 문제",
+     "rule_confirmed": "회선(통신사) 문제",
+     "ambiguous": [],
+     "llm": {
+      "top": "회선(통신사) 문제",
+      "candidates": [
+       [
+        "회선(통신사) 문제",
+        0.9997077610324817,
+        "gbm 확률"
+       ]
+      ],
+      "summary": "회선(통신사) 문제 100%",
+      "error": null
+     }
+    },
+    {
+     "ts": 1795787436533,
+     "rule_raw": "회선(통신사) 문제",
+     "rule_confirmed": "회선(통신사) 문제",
+     "ambiguous": [],
+     "llm": {
+      "top": "회선(통신사) 문제",
+      "candidates": [
+       [
+        "회선(통신사) 문제",
+        0.9993053746105094,
+        "gbm 확률"
+       ]
+      ],
+      "summary": "회선(통신사) 문제 100%",
+      "error": null
+     }
+    },
+    {
+     "ts": 1795787471783,
+     "rule_raw": "회선(통신사) 문제",
+     "rule_confirmed": "회선(통신사) 문제",
+     "ambiguous": [],
+     "llm": {
+      "top": "회선(통신사) 문제",
+      "candidates": [
+       [
+        "회선(통신사) 문제",
+        0.9702997300698563,
+        "gbm 확률"
+       ]
+      ],
+      "summary": "회선(통신사) 문제 97%",
+      "error": null
+     }
+    }
+   ],
+   "rule_ok": true,
+   "hybrid_ok": true,
+   "llm_ok": true
+  },
+  {
+   "session": 5,
+   "expected": "회선(통신사) 문제",
+   "accept": null,
+   "windows": 21,
+   "ambiguous_share": 0.0,
+   "rule": "회선(통신사) 문제",
+   "hybrid": "회선(통신사) 문제",
+   "llm": "회선(통신사) 문제",
+   "answers": [
+    {
+     "ts": 1795787694213,
+     "rule_raw": "회선(통신사) 문제",
+     "rule_confirmed": "회선(통신사) 문제",
+     "ambiguous": [],
+     "llm": {
+      "top": "회선(통신사) 문제",
+      "candidates": [
+       [
+        "회선(통신사) 문제",
+        0.9998980237651701,
+        "gbm 확률"
+       ]
+      ],
+      "summary": "회선(통신사) 문제 100%",
+      "error": null
+     }
+    },
+    {
+     "ts": 1795787729461,
+     "rule_raw": "회선(통신사) 문제",
+     "rule_confirmed": "회선(통신사) 문제",
+     "ambiguous": [],
+     "llm": {
+      "top": "회선(통신사) 문제",
+      "candidates": [
+       [
+        "회선(통신사) 문제",
+        0.9999932268875328,
+        "gbm 확률"
+       ]
+      ],
+      "summary": "회선(통신사) 문제 100%",
+      "error": null
+     }
+    },
+    {
+     "ts": 1795787764729,
+     "rule_raw": "회선(통신사) 문제",
+     "rule_confirmed": "회선(통신사) 문제",
+     "ambiguous": [],
+     "llm": {
+      "top": "회선(통신사) 문제",
+      "candidates": [
+       [
+        "회선(통신사) 문제",
+        0.9999986461259458,
+        "gbm 확률"
+       ]
+      ],
+      "summary": "회선(통신사) 문제 100%",
+      "error": null
+     }
+    }
+   ],
+   "rule_ok": true,
+   "hybrid_ok": true,
+   "llm_ok": true
+  },
+  {
+   "session": 6,
+   "expected": "회선(통신사) 문제",
+   "accept": null,
+   "windows": 21,
+   "ambiguous_share": 0.0,
+   "rule": "회선(통신사) 문제",
+   "hybrid": "회선(통신사) 문제",
+   "llm": "회선(통신사) 문제",
+   "answers": [
+    {
+     "ts": 1795787984756,
+     "rule_raw": "회선(통신사) 문제",
+     "rule_confirmed": "회선(통신사) 문제",
+     "ambiguous": [],
+     "llm": {
+      "top": "회선(통신사) 문제",
+      "candidates": [
+       [
+        "회선(통신사) 문제",
+        0.9994471033143814,
+        "gbm 확률"
+       ]
+      ],
+      "summary": "회선(통신사) 문제 100%",
+      "error": null
+     }
+    },
+    {
+     "ts": 1795788020073,
+     "rule_raw": "회선(통신사) 문제",
+     "rule_confirmed": "회선(통신사) 문제",
+     "ambiguous": [],
+     "llm": {
+      "top": "회선(통신사) 문제",
+      "candidates": [
+       [
+        "회선(통신사) 문제",
+        0.9702841965125298,
+        "gbm 확률"
+       ]
+      ],
+      "summary": "회선(통신사) 문제 97%",
+      "error": null
+     }
+    },
+    {
+     "ts": 1795788055322,
+     "rule_raw": "회선(통신사) 문제",
+     "rule_confirmed": "회선(통신사) 문제",
+     "ambiguous": [],
+     "llm": {
+      "top": "회선(통신사) 문제",
+      "candidates": [
+       [
+        "회선(통신사) 문제",
+        0.9999978126845432,
+        "gbm 확률"
+       ]
+      ],
+      "summary": "회선(통신사) 문제 100%",
+      "error": null
+     }
+    }
+   ],
+   "rule_ok": true,
+   "hybrid_ok": true,
+   "llm_ok": true
+  },
+  {
+   "session": 7,
+   "expected": "내 트래픽 포화",
+   "accept": null,
+   "windows": 21,
+   "ambiguous_share": 0.0,
+   "rule": "내 트래픽 포화",
+   "hybrid": "내 트래픽 포화",
+   "llm": "회선(통신사) 문제",
+   "answers": [
+    {
+     "ts": 1795788304785,
+     "rule_raw": "내 트래픽 포화",
+     "rule_confirmed": "내 트래픽 포화",
+     "ambiguous": [],
+     "llm": {
+      "top": "회선(통신사) 문제",
+      "candidates": [
+       [
+        "회선(통신사) 문제",
+        0.9960321367538956,
+        "gbm 확률"
+       ]
+      ],
+      "summary": "회선(통신사) 문제 100%",
+      "error": null
+     }
+    },
+    {
+     "ts": 1795788340034,
+     "rule_raw": "내 트래픽 포화",
+     "rule_confirmed": "내 트래픽 포화",
+     "ambiguous": [],
+     "llm": {
+      "top": "회선(통신사) 문제",
+      "candidates": [
+       [
+        "회선(통신사) 문제",
+        0.9962977749967545,
+        "gbm 확률"
+       ]
+      ],
+      "summary": "회선(통신사) 문제 100%",
+      "error": null
+     }
+    },
+    {
+     "ts": 1795788375301,
+     "rule_raw": "내 트래픽 포화",
+     "rule_confirmed": "내 트래픽 포화",
+     "ambiguous": [],
+     "llm": {
+      "top": "회선(통신사) 문제",
+      "candidates": [
+       [
+        "회선(통신사) 문제",
+        0.9976720648940143,
+        "gbm 확률"
+       ]
+      ],
+      "summary": "회선(통신사) 문제 100%",
+      "error": null
+     }
+    }
+   ],
+   "rule_ok": true,
+   "hybrid_ok": true,
+   "llm_ok": false
+  },
+  {
+   "session": 8,
+   "expected": "내 트래픽 포화",
+   "accept": null,
+   "windows": 21,
+   "ambiguous_share": 0.0,
+   "rule": "내 트래픽 포화",
+   "hybrid": "내 트래픽 포화",
+   "llm": "회선(통신사) 문제",
+   "answers": [
+    {
+     "ts": 1795788600730,
+     "rule_raw": "내 트래픽 포화",
+     "rule_confirmed": "내 트래픽 포화",
+     "ambiguous": [],
+     "llm": {
+      "top": "회선(통신사) 문제",
+      "candidates": [
+       [
+        "회선(통신사) 문제",
+        0.773569478200701,
+        "gbm 확률"
+       ],
+       [
+        "Wi-Fi 혼잡·간섭",
+        0.2251241444770647,
+        "gbm 확률"
+       ]
+      ],
+      "summary": "회선(통신사) 문제 77%, Wi-Fi 혼잡·간섭 23%",
+      "error": null
+     }
+    },
+    {
+     "ts": 1795788635979,
+     "rule_raw": "내 트래픽 포화",
+     "rule_confirmed": "내 트래픽 포화",
+     "ambiguous": [],
+     "llm": {
+      "top": "회선(통신사) 문제",
+      "candidates": [
+       [
+        "회선(통신사) 문제",
+        0.8849347606860305,
+        "gbm 확률"
+       ],
+       [
+        "Wi-Fi 혼잡·간섭",
+        0.1144419191063528,
+        "gbm 확률"
+       ]
+      ],
+      "summary": "회선(통신사) 문제 88%, Wi-Fi 혼잡·간섭 11%",
+      "error": null
+     }
+    },
+    {
+     "ts": 1795788671212,
+     "rule_raw": "내 트래픽 포화",
+     "rule_confirmed": "내 트래픽 포화",
+     "ambiguous": [],
+     "llm": {
+      "top": "회선(통신사) 문제",
+      "candidates": [
+       [
+        "회선(통신사) 문제",
+        0.9980148091653184,
+        "gbm 확률"
+       ]
+      ],
+      "summary": "회선(통신사) 문제 100%",
+      "error": null
+     }
+    }
+   ],
+   "rule_ok": true,
+   "hybrid_ok": true,
+   "llm_ok": false
+  },
+  {
+   "session": 9,
+   "expected": "내 트래픽 포화",
+   "accept": null,
+   "windows": 21,
+   "ambiguous_share": 0.0,
+   "rule": "내 트래픽 포화",
+   "hybrid": "내 트래픽 포화",
+   "llm": "회선(통신사) 문제",
+   "answers": [
+    {
+     "ts": 1795788903439,
+     "rule_raw": "내 트래픽 포화",
+     "rule_confirmed": "내 트래픽 포화",
+     "ambiguous": [],
+     "llm": {
+      "top": "회선(통신사) 문제",
+      "candidates": [
+       [
+        "회선(통신사) 문제",
+        0.9937083431517206,
+        "gbm 확률"
+       ]
+      ],
+      "summary": "회선(통신사) 문제 99%",
+      "error": null
+     }
+    },
+    {
+     "ts": 1795788938707,
+     "rule_raw": "내 트래픽 포화",
+     "rule_confirmed": "내 트래픽 포화",
+     "ambiguous": [],
+     "llm": {
+      "top": "회선(통신사) 문제",
+      "candidates": [
+       [
+        "회선(통신사) 문제",
+        0.9994957192567965,
+        "gbm 확률"
+       ]
+      ],
+      "summary": "회선(통신사) 문제 100%",
+      "error": null
+     }
+    },
+    {
+     "ts": 1795788973906,
+     "rule_raw": "내 트래픽 포화",
+     "rule_confirmed": "내 트래픽 포화",
+     "ambiguous": [],
+     "llm": {
+      "top": "회선(통신사) 문제",
+      "candidates": [
+       [
+        "회선(통신사) 문제",
+        0.9990937820013643,
+        "gbm 확률"
+       ]
+      ],
+      "summary": "회선(통신사) 문제 100%",
+      "error": null
+     }
+    }
+   ],
+   "rule_ok": true,
+   "hybrid_ok": true,
+   "llm_ok": false
+  },
+  {
+   "session": 10,
+   "expected": "내 트래픽 포화",
+   "accept": null,
+   "windows": 21,
+   "ambiguous_share": 0.0,
+   "rule": "내 트래픽 포화",
+   "hybrid": "내 트래픽 포화",
+   "llm": "회선(통신사) 문제",
+   "answers": [
+    {
+     "ts": 1795789201086,
+     "rule_raw": "내 트래픽 포화",
+     "rule_confirmed": "내 트래픽 포화",
+     "ambiguous": [],
+     "llm": {
+      "top": "회선(통신사) 문제",
+      "candidates": [
+       [
+        "회선(통신사) 문제",
+        0.9976091428389212,
+        "gbm 확률"
+       ]
+      ],
+      "summary": "회선(통신사) 문제 100%",
+      "error": null
+     }
+    },
+    {
+     "ts": 1795789236301,
+     "rule_raw": "내 트래픽 포화",
+     "rule_confirmed": "내 트래픽 포화",
+     "ambiguous": [],
+     "llm": {
+      "top": "회선(통신사) 문제",
+      "candidates": [
+       [
+        "회선(통신사) 문제",
+        0.67154436651389,
+        "gbm 확률"
+       ],
+       [
+        "Wi-Fi 혼잡·간섭",
+        0.3270477012084559,
+        "gbm 확률"
+       ]
+      ],
+      "summary": "회선(통신사) 문제 67%, Wi-Fi 혼잡·간섭 33%",
+      "error": null
+     }
+    },
+    {
+     "ts": 1795789271585,
+     "rule_raw": "내 트래픽 포화",
+     "rule_confirmed": "내 트래픽 포화",
+     "ambiguous": [],
+     "llm": {
+      "top": "회선(통신사) 문제",
+      "candidates": [
+       [
+        "회선(통신사) 문제",
+        0.9961137346040467,
+        "gbm 확률"
+       ]
+      ],
+      "summary": "회선(통신사) 문제 100%",
+      "error": null
+     }
+    }
+   ],
+   "rule_ok": true,
+   "hybrid_ok": true,
+   "llm_ok": false
+  },
+  {
+   "session": 11,
+   "expected": "내 트래픽 포화",
+   "accept": null,
+   "windows": 21,
+   "ambiguous_share": 0.0,
+   "rule": "내 트래픽 포화",
+   "hybrid": "내 트래픽 포화",
+   "llm": "회선(통신사) 문제",
+   "answers": [
+    {
+     "ts": 1795789495195,
+     "rule_raw": "내 트래픽 포화",
+     "rule_confirmed": "내 트래픽 포화",
+     "ambiguous": [],
+     "llm": {
+      "top": "회선(통신사) 문제",
+      "candidates": [
+       [
+        "회선(통신사) 문제",
+        0.9984111391657294,
+        "gbm 확률"
+       ]
+      ],
+      "summary": "회선(통신사) 문제 100%",
+      "error": null
+     }
+    },
+    {
+     "ts": 1795789530462,
+     "rule_raw": "내 트래픽 포화",
+     "rule_confirmed": "내 트래픽 포화",
+     "ambiguous": [],
+     "llm": {
+      "top": "회선(통신사) 문제",
+      "candidates": [
+       [
+        "회선(통신사) 문제",
+        0.837306966950422,
+        "gbm 확률"
+       ],
+       [
+        "Wi-Fi 혼잡·간섭",
+        0.16155278567466247,
+        "gbm 확률"
+       ]
+      ],
+      "summary": "회선(통신사) 문제 84%, Wi-Fi 혼잡·간섭 16%",
+      "error": null
+     }
+    },
+    {
+     "ts": 1795789565760,
+     "rule_raw": "내 트래픽 포화",
+     "rule_confirmed": "내 트래픽 포화",
+     "ambiguous": [],
+     "llm": {
+      "top": "회선(통신사) 문제",
+      "candidates": [
+       [
+        "회선(통신사) 문제",
+        0.9938741047443246,
+        "gbm 확률"
+       ]
+      ],
+      "summary": "회선(통신사) 문제 99%",
+      "error": null
+     }
+    }
+   ],
+   "rule_ok": true,
+   "hybrid_ok": true,
+   "llm_ok": false
+  },
+  {
+   "session": 14,
+   "expected": "회선(통신사) 문제",
+   "accept": null,
+   "windows": 21,
+   "ambiguous_share": 0.0,
+   "rule": "회선(통신사) 문제",
+   "hybrid": "회선(통신사) 문제",
+   "llm": "회선(통신사) 문제",
+   "answers": [
+    {
+     "ts": 1795831578984,
+     "rule_raw": "회선(통신사) 문제",
+     "rule_confirmed": "회선(통신사) 문제",
+     "ambiguous": [],
+     "llm": {
+      "top": "회선(통신사) 문제",
+      "candidates": [
+       [
+        "회선(통신사) 문제",
+        0.9337403871889158,
+        "gbm 확률"
+       ],
+       [
+        "Wi-Fi 혼잡·간섭",
+        0.06570691301741943,
+        "gbm 확률"
+       ]
+      ],
+      "summary": "회선(통신사) 문제 93%, Wi-Fi 혼잡·간섭 7%",
+      "error": null
+     }
+    },
+    {
+     "ts": 1795831614249,
+     "rule_raw": "회선(통신사) 문제",
+     "rule_confirmed": "회선(통신사) 문제",
+     "ambiguous": [],
+     "llm": {
+      "top": "회선(통신사) 문제",
+      "candidates": [
+       [
+        "회선(통신사) 문제",
+        0.8414548991536104,
+        "gbm 확률"
+       ],
+       [
+        "Wi-Fi 혼잡·간섭",
+        0.15788901446470943,
+        "gbm 확률"
+       ]
+      ],
+      "summary": "회선(통신사) 문제 84%, Wi-Fi 혼잡·간섭 16%",
+      "error": null
+     }
+    },
+    {
+     "ts": 1795831649516,
+     "rule_raw": "회선(통신사) 문제",
+     "rule_confirmed": "회선(통신사) 문제",
+     "ambiguous": [],
+     "llm": {
+      "top": "회선(통신사) 문제",
+      "candidates": [
+       [
+        "회선(통신사) 문제",
+        0.8888185036039896,
+        "gbm 확률"
+       ],
+       [
+        "Wi-Fi 혼잡·간섭",
+        0.10879683939163265,
+        "gbm 확률"
+       ]
+      ],
+      "summary": "회선(통신사) 문제 89%, Wi-Fi 혼잡·간섭 11%",
+      "error": null
+     }
+    }
+   ],
+   "rule_ok": true,
+   "hybrid_ok": true,
+   "llm_ok": true
+  },
+  {
+   "session": 16,
+   "expected": "회선(통신사) 문제",
+   "accept": null,
+   "windows": 21,
+   "ambiguous_share": 0.0,
+   "rule": "회선(통신사) 문제",
+   "hybrid": "회선(통신사) 문제",
+   "llm": "회선(통신사) 문제",
+   "answers": [
+    {
+     "ts": 1795832149046,
+     "rule_raw": "회선(통신사) 문제",
+     "rule_confirmed": "회선(통신사) 문제",
+     "ambiguous": [],
+     "llm": {
+      "top": "회선(통신사) 문제",
+      "candidates": [
+       [
+        "회선(통신사) 문제",
+        0.7822974961771806,
+        "gbm 확률"
+       ],
+       [
+        "Wi-Fi 혼잡·간섭",
+        0.17390581173195455,
+        "gbm 확률"
+       ]
+      ],
+      "summary": "회선(통신사) 문제 78%, Wi-Fi 혼잡·간섭 17%",
+      "error": null
+     }
+    },
+    {
+     "ts": 1795832184333,
+     "rule_raw": "회선(통신사) 문제",
+     "rule_confirmed": "회선(통신사) 문제",
+     "ambiguous": [],
+     "llm": {
+      "top": "회선(통신사) 문제",
+      "candidates": [
+       [
+        "회선(통신사) 문제",
+        0.6476772415182063,
+        "gbm 확률"
+       ],
+       [
+        "Wi-Fi 혼잡·간섭",
+        0.34912532304163213,
+        "gbm 확률"
+       ]
+      ],
+      "summary": "회선(통신사) 문제 65%, Wi-Fi 혼잡·간섭 35%",
+      "error": null
+     }
+    },
+    {
+     "ts": 1795832219600,
+     "rule_raw": "회선(통신사) 문제",
+     "rule_confirmed": "회선(통신사) 문제",
+     "ambiguous": [],
+     "llm": {
+      "top": "회선(통신사) 문제",
+      "candidates": [
+       [
+        "회선(통신사) 문제",
+        0.8016729206783848,
+        "gbm 확률"
+       ],
+       [
+        "Wi-Fi 혼잡·간섭",
+        0.19583370489128357,
+        "gbm 확률"
+       ]
+      ],
+      "summary": "회선(통신사) 문제 80%, Wi-Fi 혼잡·간섭 20%",
+      "error": null
+     }
+    }
+   ],
+   "rule_ok": true,
+   "hybrid_ok": true,
+   "llm_ok": true
+  },
+  {
+   "session": 17,
+   "expected": "회선(통신사) 문제",
+   "accept": null,
+   "windows": 21,
+   "ambiguous_share": 0.0,
+   "rule": "회선(통신사) 문제",
+   "hybrid": "회선(통신사) 문제",
+   "llm": "회선(통신사) 문제",
+   "answers": [
+    {
+     "ts": 1795832436513,
+     "rule_raw": "회선(통신사) 문제",
+     "rule_confirmed": "회선(통신사) 문제",
+     "ambiguous": [],
+     "llm": {
+      "top": "회선(통신사) 문제",
+      "candidates": [
+       [
+        "회선(통신사) 문제",
+        0.7245052137458919,
+        "gbm 확률"
+       ],
+       [
+        "Wi-Fi 혼잡·간섭",
+        0.2584605108616116,
+        "gbm 확률"
+       ]
+      ],
+      "summary": "회선(통신사) 문제 72%, Wi-Fi 혼잡·간섭 26%",
+      "error": null
+     }
+    },
+    {
+     "ts": 1795832471796,
+     "rule_raw": "회선(통신사) 문제",
+     "rule_confirmed": "회선(통신사) 문제",
+     "ambiguous": [],
+     "llm": {
+      "top": "회선(통신사) 문제",
+      "candidates": [
+       [
+        "회선(통신사) 문제",
+        0.9509859444099845,
+        "gbm 확률"
+       ]
+      ],
+      "summary": "회선(통신사) 문제 95%",
+      "error": null
+     }
+    },
+    {
+     "ts": 1795832507062,
+     "rule_raw": "회선(통신사) 문제",
+     "rule_confirmed": "회선(통신사) 문제",
+     "ambiguous": [],
+     "llm": {
+      "top": "회선(통신사) 문제",
+      "candidates": [
+       [
+        "회선(통신사) 문제",
+        0.9098359924887527,
+        "gbm 확률"
+       ],
+       [
+        "Wi-Fi 혼잡·간섭",
+        0.08277938878135523,
+        "gbm 확률"
+       ]
+      ],
+      "summary": "회선(통신사) 문제 91%, Wi-Fi 혼잡·간섭 8%",
+      "error": null
+     }
+    }
+   ],
+   "rule_ok": true,
+   "hybrid_ok": true,
+   "llm_ok": true
+  },
+  {
+   "session": 18,
+   "expected": "회선(통신사) 문제",
+   "accept": null,
+   "windows": 21,
+   "ambiguous_share": 0.0,
+   "rule": "회선(통신사) 문제",
+   "hybrid": "회선(통신사) 문제",
+   "llm": "회선(통신사) 문제",
+   "answers": [
+    {
+     "ts": 1795832723099,
+     "rule_raw": "회선(통신사) 문제",
+     "rule_confirmed": "회선(통신사) 문제",
+     "ambiguous": [],
+     "llm": {
+      "top": "회선(통신사) 문제",
+      "candidates": [
+       [
+        "회선(통신사) 문제",
+        0.9434541228772646,
+        "gbm 확률"
+       ],
+       [
+        "Wi-Fi 혼잡·간섭",
+        0.05580921003536272,
+        "gbm 확률"
+       ]
+      ],
+      "summary": "회선(통신사) 문제 94%, Wi-Fi 혼잡·간섭 6%",
+      "error": null
+     }
+    },
+    {
+     "ts": 1795832758461,
+     "rule_raw": "회선(통신사) 문제",
+     "rule_confirmed": "회선(통신사) 문제",
+     "ambiguous": [],
+     "llm": {
+      "top": "회선(통신사) 문제",
+      "candidates": [
+       [
+        "회선(통신사) 문제",
+        0.9452685319061148,
+        "gbm 확률"
+       ],
+       [
+        "Wi-Fi 혼잡·간섭",
+        0.05184644051505277,
+        "gbm 확률"
+       ]
+      ],
+      "summary": "회선(통신사) 문제 95%, Wi-Fi 혼잡·간섭 5%",
+      "error": null
+     }
+    },
+    {
+     "ts": 1795832793744,
+     "rule_raw": "회선(통신사) 문제",
+     "rule_confirmed": "회선(통신사) 문제",
+     "ambiguous": [],
+     "llm": {
+      "top": "Wi-Fi 혼잡·간섭",
+      "candidates": [
+       [
+        "Wi-Fi 혼잡·간섭",
+        0.4714508937566456,
+        "gbm 확률"
+       ],
+       [
+        "회선(통신사) 문제",
+        0.44380156108019425,
+        "gbm 확률"
+       ],
+       [
+        "정상",
+        0.08298156536310385,
+        "gbm 확률"
+       ]
+      ],
+      "summary": "Wi-Fi 혼잡·간섭 47%, 회선(통신사) 문제 44%, 정상 8%",
+      "error": null
+     }
+    }
+   ],
+   "rule_ok": true,
+   "hybrid_ok": true,
+   "llm_ok": true
+  },
+  {
+   "session": 19,
+   "expected": "회선(통신사) 문제",
+   "accept": null,
+   "windows": 21,
+   "ambiguous_share": 0.0,
+   "rule": "회선(통신사) 문제",
+   "hybrid": "회선(통신사) 문제",
+   "llm": "Wi-Fi 혼잡·간섭",
+   "answers": [
+    {
+     "ts": 1795833018021,
+     "rule_raw": "회선(통신사) 문제",
+     "rule_confirmed": "회선(통신사) 문제",
+     "ambiguous": [],
+     "llm": {
+      "top": "Wi-Fi 혼잡·간섭",
+      "candidates": [
+       [
+        "Wi-Fi 혼잡·간섭",
+        0.9952887987771856,
+        "gbm 확률"
+       ]
+      ],
+      "summary": "Wi-Fi 혼잡·간섭 100%",
+      "error": null
+     }
+    },
+    {
+     "ts": 1795833053272,
+     "rule_raw": "회선(통신사) 문제",
+     "rule_confirmed": "회선(통신사) 문제",
+     "ambiguous": [],
+     "llm": {
+      "top": "Wi-Fi 혼잡·간섭",
+      "candidates": [
+       [
+        "Wi-Fi 혼잡·간섭",
+        0.9966302719450002,
+        "gbm 확률"
+       ]
+      ],
+      "summary": "Wi-Fi 혼잡·간섭 100%",
+      "error": null
+     }
+    },
+    {
+     "ts": 1795833088637,
+     "rule_raw": "회선(통신사) 문제",
+     "rule_confirmed": "회선(통신사) 문제",
+     "ambiguous": [],
+     "llm": {
+      "top": "Wi-Fi 혼잡·간섭",
+      "candidates": [
+       [
+        "Wi-Fi 혼잡·간섭",
+        0.9931130997928126,
+        "gbm 확률"
+       ]
+      ],
+      "summary": "Wi-Fi 혼잡·간섭 99%",
+      "error": null
+     }
+    }
+   ],
+   "rule_ok": true,
+   "hybrid_ok": true,
+   "llm_ok": false
+  },
+  {
+   "session": 20,
+   "expected": "회선(통신사) 문제",
+   "accept": null,
+   "windows": 21,
+   "ambiguous_share": 0.0,
+   "rule": "회선(통신사) 문제",
+   "hybrid": "회선(통신사) 문제",
+   "llm": "회선(통신사) 문제",
+   "answers": [
+    {
+     "ts": 1795833317985,
+     "rule_raw": "회선(통신사) 문제",
+     "rule_confirmed": "회선(통신사) 문제",
+     "ambiguous": [],
+     "llm": {
+      "top": "회선(통신사) 문제",
+      "candidates": [
+       [
+        "회선(통신사) 문제",
+        0.8701828572737355,
+        "gbm 확률"
+       ],
+       [
+        "Wi-Fi 혼잡·간섭",
+        0.12285878911483634,
+        "gbm 확률"
+       ]
+      ],
+      "summary": "회선(통신사) 문제 87%, Wi-Fi 혼잡·간섭 12%",
+      "error": null
+     }
+    },
+    {
+     "ts": 1795833353234,
+     "rule_raw": "회선(통신사) 문제",
+     "rule_confirmed": "회선(통신사) 문제",
+     "ambiguous": [],
+     "llm": {
+      "top": "회선(통신사) 문제",
+      "candidates": [
+       [
+        "회선(통신사) 문제",
+        0.9239937419045218,
+        "gbm 확률"
+       ],
+       [
+        "Wi-Fi 혼잡·간섭",
+        0.07310222618878777,
+        "gbm 확률"
+       ]
+      ],
+      "summary": "회선(통신사) 문제 92%, Wi-Fi 혼잡·간섭 7%",
+      "error": null
+     }
+    },
+    {
+     "ts": 1795833388621,
+     "rule_raw": "회선(통신사) 문제",
+     "rule_confirmed": "회선(통신사) 문제",
+     "ambiguous": [],
+     "llm": {
+      "top": "회선(통신사) 문제",
+      "candidates": [
+       [
+        "회선(통신사) 문제",
+        0.9339802767916077,
+        "gbm 확률"
+       ],
+       [
+        "Wi-Fi 혼잡·간섭",
+        0.0653725063325053,
+        "gbm 확률"
+       ]
+      ],
+      "summary": "회선(통신사) 문제 93%, Wi-Fi 혼잡·간섭 7%",
+      "error": null
+     }
+    }
+   ],
+   "rule_ok": true,
+   "hybrid_ok": true,
+   "llm_ok": true
+  },
+  {
+   "session": 21,
+   "expected": "회선(통신사) 문제",
+   "accept": null,
+   "windows": 21,
+   "ambiguous_share": 0.0,
+   "rule": "회선(통신사) 문제",
+   "hybrid": "회선(통신사) 문제",
+   "llm": "회선(통신사) 문제",
+   "answers": [
+    {
+     "ts": 1795833612871,
+     "rule_raw": "회선(통신사) 문제",
+     "rule_confirmed": "회선(통신사) 문제",
+     "ambiguous": [],
+     "llm": {
+      "top": "회선(통신사) 문제",
+      "candidates": [
+       [
+        "회선(통신사) 문제",
+        0.6542597245501286,
+        "gbm 확률"
+       ],
+       [
+        "Wi-Fi 혼잡·간섭",
+        0.2894680147801039,
+        "gbm 확률"
+       ],
+       [
+        "정상",
+        0.05456014514127243,
+        "gbm 확률"
+       ]
+      ],
+      "summary": "회선(통신사) 문제 65%, Wi-Fi 혼잡·간섭 29%, 정상 5%",
+      "error": null
+     }
+    },
+    {
+     "ts": 1795833648138,
+     "rule_raw": "회선(통신사) 문제",
+     "rule_confirmed": "회선(통신사) 문제",
+     "ambiguous": [],
+     "llm": {
+      "top": "회선(통신사) 문제",
+      "candidates": [
+       [
+        "회선(통신사) 문제",
+        0.8221416284051107,
+        "gbm 확률"
+       ],
+       [
+        "Wi-Fi 혼잡·간섭",
+        0.17408100683272065,
+        "gbm 확률"
+       ]
+      ],
+      "summary": "회선(통신사) 문제 82%, Wi-Fi 혼잡·간섭 17%",
+      "error": null
+     }
+    },
+    {
+     "ts": 1795833683553,
+     "rule_raw": "회선(통신사) 문제",
+     "rule_confirmed": "회선(통신사) 문제",
+     "ambiguous": [],
+     "llm": {
+      "top": "Wi-Fi 혼잡·간섭",
+      "candidates": [
+       [
+        "Wi-Fi 혼잡·간섭",
+        0.4714508947212629,
+        "gbm 확률"
+       ],
+       [
+        "회선(통신사) 문제",
+        0.44380156198823933,
+        "gbm 확률"
+       ],
+       [
+        "정상",
+        0.08298156553288918,
+        "gbm 확률"
+       ]
+      ],
+      "summary": "Wi-Fi 혼잡·간섭 47%, 회선(통신사) 문제 44%, 정상 8%",
+      "error": null
+     }
+    }
+   ],
+   "rule_ok": true,
+   "hybrid_ok": true,
+   "llm_ok": true
+  },
+  {
+   "session": 22,
+   "expected": "회선(통신사) 문제",
+   "accept": null,
+   "windows": 21,
+   "ambiguous_share": 0.0,
+   "rule": "회선(통신사) 문제",
+   "hybrid": "회선(통신사) 문제",
+   "llm": "회선(통신사) 문제",
+   "answers": [
+    {
+     "ts": 1795833901508,
+     "rule_raw": "회선(통신사) 문제",
+     "rule_confirmed": "회선(통신사) 문제",
+     "ambiguous": [],
+     "llm": {
+      "top": "회선(통신사) 문제",
+      "candidates": [
+       [
+        "회선(통신사) 문제",
+        0.541475715231829,
+        "gbm 확률"
+       ],
+       [
+        "Wi-Fi 혼잡·간섭",
+        0.4368022801365288,
+        "gbm 확률"
+       ]
+      ],
+      "summary": "회선(통신사) 문제 54%, Wi-Fi 혼잡·간섭 44%",
+      "error": null
+     }
+    },
+    {
+     "ts": 1795833936793,
+     "rule_raw": "회선(통신사) 문제",
+     "rule_confirmed": "회선(통신사) 문제",
+     "ambiguous": [],
+     "llm": {
+      "top": "회선(통신사) 문제",
+      "candidates": [
+       [
+        "회선(통신사) 문제",
+        0.9496655571324338,
+        "gbm 확률"
+       ]
+      ],
+      "summary": "회선(통신사) 문제 95%",
+      "error": null
+     }
+    },
+    {
+     "ts": 1795833972126,
+     "rule_raw": "회선(통신사) 문제",
+     "rule_confirmed": "회선(통신사) 문제",
+     "ambiguous": [],
+     "llm": {
+      "top": "회선(통신사) 문제",
+      "candidates": [
+       [
+        "회선(통신사) 문제",
+        0.9357859290913477,
+        "gbm 확률"
+       ],
+       [
+        "Wi-Fi 혼잡·간섭",
+        0.06247355896445272,
+        "gbm 확률"
+       ]
+      ],
+      "summary": "회선(통신사) 문제 94%, Wi-Fi 혼잡·간섭 6%",
+      "error": null
+     }
+    }
+   ],
+   "rule_ok": true,
+   "hybrid_ok": true,
+   "llm_ok": true
+  },
+  {
+   "session": 24,
+   "expected": "회선(통신사) 문제",
+   "accept": null,
+   "windows": 21,
+   "ambiguous_share": 0.0,
+   "rule": "회선(통신사) 문제",
+   "hybrid": "회선(통신사) 문제",
+   "llm": "회선(통신사) 문제",
+   "answers": [
+    {
+     "ts": 1795834464927,
+     "rule_raw": "회선(통신사) 문제",
+     "rule_confirmed": "회선(통신사) 문제",
+     "ambiguous": [],
+     "llm": {
+      "top": "회선(통신사) 문제",
+      "candidates": [
+       [
+        "회선(통신사) 문제",
+        0.800744918738494,
+        "gbm 확률"
+       ],
+       [
+        "Wi-Fi 혼잡·간섭",
+        0.17979535143920616,
+        "gbm 확률"
+       ]
+      ],
+      "summary": "회선(통신사) 문제 80%, Wi-Fi 혼잡·간섭 18%",
+      "error": null
+     }
+    },
+    {
+     "ts": 1795834500309,
+     "rule_raw": "회선(통신사) 문제",
+     "rule_confirmed": "회선(통신사) 문제",
+     "ambiguous": [],
+     "llm": {
+      "top": "회선(통신사) 문제",
+      "candidates": [
+       [
+        "회선(통신사) 문제",
+        0.6155697528199413,
+        "gbm 확률"
+       ],
+       [
+        "Wi-Fi 혼잡·간섭",
+        0.36667968944735985,
+        "gbm 확률"
+       ]
+      ],
+      "summary": "회선(통신사) 문제 62%, Wi-Fi 혼잡·간섭 37%",
+      "error": null
+     }
+    },
+    {
+     "ts": 1795834535608,
+     "rule_raw": "회선(통신사) 문제",
+     "rule_confirmed": "회선(통신사) 문제",
+     "ambiguous": [],
+     "llm": {
+      "top": "회선(통신사) 문제",
+      "candidates": [
+       [
+        "회선(통신사) 문제",
+        0.6846126121039918,
+        "gbm 확률"
+       ],
+       [
+        "Wi-Fi 혼잡·간섭",
+        0.2949719269515224,
+        "gbm 확률"
+       ]
+      ],
+      "summary": "회선(통신사) 문제 68%, Wi-Fi 혼잡·간섭 29%",
+      "error": null
+     }
+    }
+   ],
+   "rule_ok": true,
+   "hybrid_ok": true,
+   "llm_ok": true
+  },
+  {
+   "session": 25,
+   "expected": "회선(통신사) 문제",
+   "accept": null,
+   "windows": 21,
+   "ambiguous_share": 0.0,
+   "rule": "회선(통신사) 문제",
+   "hybrid": "회선(통신사) 문제",
+   "llm": "회선(통신사) 문제",
+   "answers": [
+    {
+     "ts": 1795834758523,
+     "rule_raw": "회선(통신사) 문제",
+     "rule_confirmed": "회선(통신사) 문제",
+     "ambiguous": [],
+     "llm": {
+      "top": "회선(통신사) 문제",
+      "candidates": [
+       [
+        "회선(통신사) 문제",
+        0.9576078186584054,
+        "gbm 확률"
+       ]
+      ],
+      "summary": "회선(통신사) 문제 96%",
+      "error": null
+     }
+    },
+    {
+     "ts": 1795834793863,
+     "rule_raw": "회선(통신사) 문제",
+     "rule_confirmed": "회선(통신사) 문제",
+     "ambiguous": [],
+     "llm": {
+      "top": "회선(통신사) 문제",
+      "candidates": [
+       [
+        "회선(통신사) 문제",
+        0.9254648765201771,
+        "gbm 확률"
+       ],
+       [
+        "Wi-Fi 혼잡·간섭",
+        0.07259401356001205,
+        "gbm 확률"
+       ]
+      ],
+      "summary": "회선(통신사) 문제 93%, Wi-Fi 혼잡·간섭 7%",
+      "error": null
+     }
+    },
+    {
+     "ts": 1795834829256,
+     "rule_raw": "회선(통신사) 문제",
+     "rule_confirmed": "회선(통신사) 문제",
+     "ambiguous": [],
+     "llm": {
+      "top": "회선(통신사) 문제",
+      "candidates": [
+       [
+        "회선(통신사) 문제",
+        0.9260459400429474,
+        "gbm 확률"
+       ],
+       [
+        "Wi-Fi 혼잡·간섭",
+        0.07115528994692427,
+        "gbm 확률"
+       ]
+      ],
+      "summary": "회선(통신사) 문제 93%, Wi-Fi 혼잡·간섭 7%",
+      "error": null
+     }
+    }
+   ],
+   "rule_ok": true,
+   "hybrid_ok": true,
+   "llm_ok": true
+  },
+  {
+   "session": 26,
+   "expected": "회선(통신사) 문제",
+   "accept": null,
+   "windows": 21,
+   "ambiguous_share": 0.0,
+   "rule": "회선(통신사) 문제",
+   "hybrid": "회선(통신사) 문제",
+   "llm": "Wi-Fi 혼잡·간섭",
+   "answers": [
+    {
+     "ts": 1795835054585,
+     "rule_raw": "회선(통신사) 문제",
+     "rule_confirmed": "회선(통신사) 문제",
+     "ambiguous": [],
+     "llm": {
+      "top": "Wi-Fi 혼잡·간섭",
+      "candidates": [
+       [
+        "Wi-Fi 혼잡·간섭",
+        0.8193975106190436,
+        "gbm 확률"
+       ],
+       [
+        "회선(통신사) 문제",
+        0.18051565413035997,
+        "gbm 확률"
+       ]
+      ],
+      "summary": "Wi-Fi 혼잡·간섭 82%, 회선(통신사) 문제 18%",
+      "error": null
+     }
+    },
+    {
+     "ts": 1795835089868,
+     "rule_raw": "회선(통신사) 문제",
+     "rule_confirmed": "회선(통신사) 문제",
+     "ambiguous": [],
+     "llm": {
+      "top": "Wi-Fi 혼잡·간섭",
+      "candidates": [
+       [
+        "Wi-Fi 혼잡·간섭",
+        0.8044800202763488,
+        "gbm 확률"
+       ],
+       [
+        "회선(통신사) 문제",
+        0.1953867082443866,
+        "gbm 확률"
+       ]
+      ],
+      "summary": "Wi-Fi 혼잡·간섭 80%, 회선(통신사) 문제 20%",
+      "error": null
+     }
+    },
+    {
+     "ts": 1795835125150,
+     "rule_raw": "회선(통신사) 문제",
+     "rule_confirmed": "회선(통신사) 문제",
+     "ambiguous": [],
+     "llm": {
+      "top": "Wi-Fi 혼잡·간섭",
+      "candidates": [
+       [
+        "Wi-Fi 혼잡·간섭",
+        0.8351186280654066,
+        "gbm 확률"
+       ],
+       [
+        "회선(통신사) 문제",
+        0.16480664352237756,
+        "gbm 확률"
+       ]
+      ],
+      "summary": "Wi-Fi 혼잡·간섭 84%, 회선(통신사) 문제 16%",
+      "error": null
+     }
+    }
+   ],
+   "rule_ok": true,
+   "hybrid_ok": true,
+   "llm_ok": false
+  },
+  {
+   "session": 27,
+   "expected": "회선(통신사) 문제",
+   "accept": null,
+   "windows": 21,
+   "ambiguous_share": 0.0,
+   "rule": "회선(통신사) 문제",
+   "hybrid": "회선(통신사) 문제",
+   "llm": "Wi-Fi 혼잡·간섭",
+   "answers": [
+    {
+     "ts": 1795835351081,
+     "rule_raw": "회선(통신사) 문제",
+     "rule_confirmed": "회선(통신사) 문제",
+     "ambiguous": [],
+     "llm": {
+      "top": "Wi-Fi 혼잡·간섭",
+      "candidates": [
+       [
+        "Wi-Fi 혼잡·간섭",
+        0.8575500951389865,
+        "gbm 확률"
+       ],
+       [
+        "회선(통신사) 문제",
+        0.1423694301874874,
+        "gbm 확률"
+       ]
+      ],
+      "summary": "Wi-Fi 혼잡·간섭 86%, 회선(통신사) 문제 14%",
+      "error": null
+     }
+    },
+    {
+     "ts": 1795835386446,
+     "rule_raw": "회선(통신사) 문제",
+     "rule_confirmed": "회선(통신사) 문제",
+     "ambiguous": [],
+     "llm": {
+      "top": "Wi-Fi 혼잡·간섭",
+      "candidates": [
+       [
+        "Wi-Fi 혼잡·간섭",
+        0.8188664038488749,
+        "gbm 확률"
+       ],
+       [
+        "회선(통신사) 문제",
+        0.18103451108977509,
+        "gbm 확률"
+       ]
+      ],
+      "summary": "Wi-Fi 혼잡·간섭 82%, 회선(통신사) 문제 18%",
+      "error": null
+     }
+    },
+    {
+     "ts": 1795835421735,
+     "rule_raw": "회선(통신사) 문제",
+     "rule_confirmed": "회선(통신사) 문제",
+     "ambiguous": [],
+     "llm": {
+      "top": "Wi-Fi 혼잡·간섭",
+      "candidates": [
+       [
+        "Wi-Fi 혼잡·간섭",
+        0.8286660396420574,
+        "gbm 확률"
+       ],
+       [
+        "회선(통신사) 문제",
+        0.17124099255937,
+        "gbm 확률"
+       ]
+      ],
+      "summary": "Wi-Fi 혼잡·간섭 83%, 회선(통신사) 문제 17%",
+      "error": null
+     }
+    }
+   ],
+   "rule_ok": true,
+   "hybrid_ok": true,
+   "llm_ok": false
+  },
+  {
+   "session": 30,
+   "expected": "신호 약함",
+   "accept": null,
+   "windows": 21,
+   "ambiguous_share": 0.143,
+   "rule": "신호 약함",
+   "hybrid": "신호 약함",
+   "llm": "신호 약함",
+   "answers": [
+    {
+     "ts": 1795840280464,
+     "rule_raw": "신호 약함",
+     "rule_confirmed": "신호 약함",
+     "ambiguous": [
+      "both_segments"
+     ],
+     "llm": {
+      "top": "신호 약함",
+      "candidates": [
+       [
+        "신호 약함",
+        0.987627695366392,
+        "gbm 확률"
+       ]
+      ],
+      "summary": "신호 약함 99%",
+      "error": null
+     }
+    },
+    {
+     "ts": 1795840285498,
+     "rule_raw": "신호 약함",
+     "rule_confirmed": "신호 약함",
+     "ambiguous": [
+      "both_segments"
+     ],
+     "llm": {
+      "top": "신호 약함",
+      "candidates": [
+       [
+        "신호 약함",
+        0.9876276734099596,
+        "gbm 확률"
+       ]
+      ],
+      "summary": "신호 약함 99%",
+      "error": null
+     }
+    },
+    {
+     "ts": 1795840320718,
+     "rule_raw": "신호 약함",
+     "rule_confirmed": "신호 약함",
+     "ambiguous": [
+      "both_segments"
+     ],
+     "llm": {
+      "top": "신호 약함",
+      "candidates": [
+       [
+        "신호 약함",
+        0.9816261352503478,
+        "gbm 확률"
+       ]
+      ],
+      "summary": "신호 약함 98%",
+      "error": null
+     }
+    }
+   ],
+   "rule_ok": true,
+   "hybrid_ok": true,
+   "llm_ok": true
+  },
+  {
+   "session": 31,
+   "expected": "신호 약함",
+   "accept": null,
+   "windows": 21,
+   "ambiguous_share": 0.952,
+   "rule": "신호 약함",
+   "hybrid": "신호 약함",
+   "llm": "신호 약함",
+   "answers": [
+    {
+     "ts": 1795840554577,
+     "rule_raw": "신호 약함",
+     "rule_confirmed": "신호 약함",
+     "ambiguous": [
+      "both_segments"
+     ],
+     "llm": {
+      "top": "신호 약함",
+      "candidates": [
+       [
+        "신호 약함",
+        0.9866752576310834,
+        "gbm 확률"
+       ]
+      ],
+      "summary": "신호 약함 99%",
+      "error": null
+     }
+    },
+    {
+     "ts": 1795840584820,
+     "rule_raw": "신호 약함",
+     "rule_confirmed": "신호 약함",
+     "ambiguous": [
+      "both_segments"
+     ],
+     "llm": {
+      "top": "신호 약함",
+      "candidates": [
+       [
+        "신호 약함",
+        0.9338427767942603,
+        "gbm 확률"
+       ],
+       [
+        "Wi-Fi 혼잡·간섭",
+        0.06589102324413029,
+        "gbm 확률"
+       ]
+      ],
+      "summary": "신호 약함 93%, Wi-Fi 혼잡·간섭 7%",
+      "error": null
+     }
+    },
+    {
+     "ts": 1795840625147,
+     "rule_raw": "신호 약함",
+     "rule_confirmed": "신호 약함",
+     "ambiguous": [
+      "both_segments"
+     ],
+     "llm": {
+      "top": "신호 약함",
+      "candidates": [
+       [
+        "신호 약함",
+        0.9866132045250117,
+        "gbm 확률"
+       ]
+      ],
+      "summary": "신호 약함 99%",
+      "error": null
+     }
+    }
+   ],
+   "rule_ok": true,
+   "hybrid_ok": true,
+   "llm_ok": true
+  }
+ ]
+}
