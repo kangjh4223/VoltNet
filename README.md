@@ -36,9 +36,6 @@ VoltNet 은 장소마다 **평소 네트워크 상태(기준점)** 를 10분 동
 
 진단 다음 단계로, 문제가 확정되면 **주변의 더 나은 Wi-Fi 로 갈아타기**와 외장 USB 어댑터로 **다른 Wi-Fi 를 미리 잡아 두는 예비 연결**도 지원해요.
 
-## 🎀 App Logo
-<img src="assets/logo.png" width="200">
-
 ## 🖥 Screens
 
 <img src="assets/screens/congestion.png" width="100%">
@@ -157,15 +154,6 @@ Wi-Fi 를 갈아타면 IP 가 바뀌어서 이미 열린 연결(다운로드·�
 ## Stacks
 ### Program
 <img src="https://img.shields.io/badge/Python-3776AB?style=for-the-badge&logo=python&logoColor=white"> <img src="https://img.shields.io/badge/PySide6%20(Qt)-41CD52?style=for-the-badge&logo=qt&logoColor=white"> <img src="https://img.shields.io/badge/SQLite-003B57?style=for-the-badge&logo=sqlite&logoColor=white"> <img src="https://img.shields.io/badge/Windows-0078D4?style=for-the-badge&logo=windows&logoColor=white">
-### Test
-<img src="https://img.shields.io/badge/pytest-0A9EDC?style=for-the-badge&logo=pytest&logoColor=white">
-### Network
-<img src="https://img.shields.io/badge/Win32%20API%20(ctypes)-0078D4?style=for-the-badge&logo=windows&logoColor=white"> <img src="https://img.shields.io/badge/Tailscale-242424?style=for-the-badge&logo=tailscale&logoColor=white">
-### Environment
-<img src="https://img.shields.io/badge/Git-F05032?style=for-the-badge&logo=git&logoColor=white"> <img src="https://img.shields.io/badge/GitHub-181717?style=for-the-badge&logo=github&logoColor=white">
-### Communication
-<img src="https://img.shields.io/badge/Notion-000000?style=for-the-badge&logo=notion&logoColor=white"> <img src="https://img.shields.io/badge/KakaoTalk-FFCD00?style=for-the-badge&logo=kakaotalk&logoColor=black"> <img src="https://img.shields.io/badge/Zoom-0B5CFF?style=for-the-badge&logo=zoom&logoColor=white">
-
 ## 📑 Presentation
 [발표자료 (PDF)](docs/VoltNet_presentation.pdf)
 
