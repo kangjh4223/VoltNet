@@ -10,7 +10,7 @@
 
 ## TEAM
 
-| <img src="https://github.com/kangjh4223.png" width="110"> | <img src="https://github.com/q09009.png" width="110"> | <img src="https://github.com/hahageri030515.png" width="110"> |
+| <img src="https://github.com/kangjh4223.png" width="110"> | <img src="https://github.com/q09009.png" width="110"> | <img src="assets/team/turtle.png" width="110"> |
 | :---: | :---: | :---: |
 | **강지훈** | **손민우** | **최한결** |
 | [@kangjh4223](https://github.com/kangjh4223) | [@q09009](https://github.com/q09009) | [@hahageri030515](https://github.com/hahageri030515) |
