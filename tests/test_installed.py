@@ -40,3 +40,19 @@ def test_uninstall_cleanup_removes_helper_only_when_elevated():
     assert installed.uninstall_cleanup(True, lambda: {"registered": False, "files": True}, remove) == "removed"
     assert calls == ["remove"]                                   # 반쯤 남은 설치(파일만)도 지움
     assert installed.uninstall_cleanup(True, lambda: installed_st, lambda: (False, "UAC 취소")) == "failed: UAC 취소"
+
+
+def test_license_check_flags_gpl_only_qt_modules(tmp_path):
+    import importlib.util
+    spec = importlib.util.spec_from_file_location(
+        "collect_licenses", os.path.join(config.ROOT, "packaging", "collect_licenses.py"))
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    plugins = tmp_path / "_internal" / "PySide6" / "plugins"
+    plugins.mkdir(parents=True)
+    ok = ["Qt6Core.dll", "Qt6Network.dll", "Qt6Svg.dll", "Qt6OpenGL.dll", "QtWidgets.pyd", "plugins/qsvg.dll"]
+    bad = ["Qt6VirtualKeyboard.dll", "Qt6Charts.dll", "QtGraphs.pyd", "plugins/qtvirtualkeyboardplugin.dll"]
+    for name in ok + bad:
+        (plugins.parent / name).write_bytes(b"")
+    found = {os.path.basename(f) for f in mod.gpl_only_files(str(tmp_path))}
+    assert found == {os.path.basename(b) for b in bad}           # LGPL 모듈은 그대로 두고 GPL 전용만 잡음
