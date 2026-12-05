@@ -376,10 +376,28 @@ LLM: 쓰지 않음 (설계 결정 1, 2026-11-18). 코드에서 기본 꺼짐 (�
       못 씀. 화면의 실험 기능이 작업 폴더 기준 `reports/experimental` 에 쓰던 것도 같이 옮김. 소스 실행은 예전 그대로
     - 콘솔 없는 실행 파일은 `sys.stdout`·`stderr`·`stdin` 이 None → 출력은 `voltnet.log`(마지막 실행분), 입력은 빈 것 (`installed.setup_stdio`).
       입력을 `os.devnull` 로 열면 Windows 에서 `isatty()` 가 True 라 '물어볼 수 있음'으로 보여서 빈 문자열 스트림을 씀
-    - 확인 (12-05, 이 PC, Python 3.14.7 · PyInstaller 6.22.3 · PySide6 6.12.0 · Inno Setup 6.7.3): 빌드, 실행 파일로 `list`·화면 띄우기·
+    - 확인 (12-05, 이 PC, Python 3.14.7 · PyInstaller 6.22.3 · PySide6 6.12.1 · Inno Setup 6.7.3): 빌드, 실행 파일로 `list`·화면 띄우기·
       시뮬레이션 기준점 측정 화면, 설치 파일을 `/CURRENTUSER` 로 임시 폴더에 설치 → 실행 → 제거 (폴더·바로 가기·제거 항목 없어짐).
       **안 해 본 것**: 관리자 설치(Program Files), 관리자 권한 제거 때의 도우미 지우기 (이 PC 의 실제 도우미가 지워지므로),
       Python 이 없는 다른 PC 에서의 설치
+    - **라이선스 = MIT (2026-12-05 오후, 팀 결정)**. 표기 준비는 그날 오전에 MIT 기준으로 해 둔 것:
+      `LICENSE`(MIT, 저작권자 표기 'VoltNet contributors'), `THIRD_PARTY_NOTICES.md`, `packaging/collect_licenses.py`, `packaging/licenses/`
+      - 저장소: 다른 프로젝트 코드를 복사한 것 없음 (실행 의존성은 PySide6·pyqtgraph(+NumPy)·psutil 뿐, 아이콘은 코드로 그림, 글꼴은 시스템 것)
+      - **설치 파일에 GPL 전용 Qt 모듈이 들어가 있었음**: PyInstaller 가 PySide6 플러그인을 전부 넣어서 Qt Virtual Keyboard(오픈소스로는
+        GPL-3.0 뿐, Qt 문서 'Qt Licensing')와 그것이 끌어온 Qt Quick·Qml 이 들어감. `voltnet.spec` 의 `DROP` 으로 뺌. 같이 뺀 것:
+        Qt PDF(PDFium 등 서드파티), `opengl32sw.dll`(Mesa, 휠에 원문 없음, 앱은 OpenGL 안 씀). 남은 Qt: Core·Gui·Widgets·Network·Svg·
+        OpenGL·Test. 실행 파일 폴더 165 → 127MB, 설치 파일 47 → 37MB. 12-05 새벽에 만든 설치 파일(47MB)은 배포하지 말 것
+      - 설치 폴더에 `LICENSE.txt`·`THIRD_PARTY_NOTICES.md`·`licenses/`(원문 26개 + `VERSIONS.txt`)를 넣음. 원문은 빌드 가상환경에서
+        복사(실제 들어간 버전), PySide6 휠에는 LGPL 원문이 없어서 LGPL-3.0·GPL-3.0·Apache-2.0(OpenSSL) 은 `packaging/licenses/` 의 사본
+        (gnu.org·apache.org 에서 받음). 빌드 결과에 GPL 전용 Qt 모듈이 있으면 빌드가 멈춤 (`gpl_only_files`, 테스트 1개)
+      - Qt 는 LGPL-3.0 이라 **폴더 방식(Qt 가 따로 떨어진 DLL)을 유지**해야 함 (실행 파일 하나로 합치지 말 것)
+      - 확인 (12-05 오전): 다시 빌드, 남은 DLL 이 뺀 DLL 을 찾지 않음(pefile 로 import 확인), `list`·화면 띄우기, `/CURRENTUSER` 설치 → 실행 → 제거,
+        규칙 판정(`NETDIAG_CLASSIFIER=rules`)으로 캡처 흐름 17장(혼잡·내 트래픽 판정 화면까지) 정상
+      - **같이 본 것 (고치지 않음)**: `ui --sim --capture` 가 main 에서 끝까지 안 돎. kNN 판정으로는 '혼잡 판정' 단계가 150초 제한에 걸리고
+        (기준점 없이 시뮬레이션 혼잡이 '신호 약함'으로 나옴. 소스 실행은 144초에 한 번 통과), 그 뒤 `preview_weak_signal` 의 assert 가
+        '신호 약함'으로 실패하면 창이 닫히지 않고 멈춤. 소스로 돌려도 같음 (설치판과 무관)
+      - **남은 것 (확인 안 함)**: `assets/`·`docs/` 그림과 발표 자료의 출처
+        (글꼴·그림, 다른 프로그램 화면 캡처는 MIT 대상에서 뺀다고 적어 둠), Qt 안의 서드파티(FreeType 등) 원문은 링크로만 안내함
   - 남은 것: 화면에서 예비 자동 전환의 실제 전환·복귀 실기, 외장 뽑기 실기, 측정 진행 문구 다시 정하기
 - [x] **기준 목록에서 지우기** (2026-11-18): 시작 화면 표 오른쪽 × → 확인 → **숨기기**(`baselines.hidden=1`, `Engine.hide_baseline`).
       진짜로 지우지 않는 이유: 기준 행을 지우면 그 기준과 비교한 진단 세션의 `baseline_id` 가 NULL 이 되어(SET NULL) 개인 기준

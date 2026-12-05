@@ -33,6 +33,10 @@ Assert-Ok "make_icon.py"
 Assert-Ok "PyInstaller"
 $exe = Join-Path $build "dist\VoltNet\VoltNet.exe"
 if (-not (Test-Path $exe)) { throw "PyInstaller did not produce $exe" }
+
+# License notices shipped with the app; fails the build if a GPL-only Qt module got bundled.
+& $py (Join-Path $PSScriptRoot "collect_licenses.py") (Split-Path $exe)
+Assert-Ok "collect_licenses.py"
 Write-Host "App folder: $(Split-Path $exe)"
 if ($SkipInstaller) { return }
 

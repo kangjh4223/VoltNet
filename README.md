@@ -146,3 +146,7 @@ VPN 을 켠 동안에는 공유기 · 출구 서버까지 · 인터넷 세 구�
 - 설치·실행 방법, 콘솔 명령, 폴더 구성: [docs/USAGE.md](docs/USAGE.md)
 - 실험 기능 (갈아타기·예비 연결·VPN): [docs/experimental.md](docs/experimental.md)
 - 실험 보고서 · 원자료: [docs/experiments.md](docs/experiments.md)
+
+## License
+VoltNet 의 코드는 [MIT 라이선스](LICENSE)예요. 함께 쓰는 다른 소프트웨어(Qt/PySide6 는 LGPL-3.0 등)와
+발표 자료에 들어 있는 다른 프로그램의 화면·상표는 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) 를 봐 주세요.
