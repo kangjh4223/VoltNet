@@ -2,7 +2,7 @@
 
 1. 비밀번호 입력: 탐색 목록에서 저장 안 된 Wi-Fi(개인용 WPA/WPA2/WPA3)에 비밀번호를 넣으면 Windows Wi-Fi 프로필로 등록한다.
    비밀번호는 Windows 가 암호화해 보관하고 이 프로그램(DB·파일·로그)에는 남기지 않는다.
-2. 같은 공유기의 다른 대역 (설정에서 켬, 기본 꺼짐): 이름이 대역 표시만 다른 Wi-Fi('012345' ↔ '012345_5G')에
+2. 같은 공유기의 다른 대역 (설정에서 켬, 기본 꺼짐): 이름이 대역 표시만 다른 Wi-Fi('MyHome' ↔ 'MyHome_5G')에
    저장된 프로필의 **암호화된 비밀번호를 그대로** 옮겨 새 프로필을 만든다 (평문을 보지 않음).
 두 경우 모두 처음 만든 프로필은 '확인 전'으로 기억해 두고(added.py), 측정에서 붙으면 확인, 못 붙으면 지운다.
 
@@ -200,7 +200,7 @@ _BAND_MID = re.compile(r"[\s_\-](2\.4|2|5|6)g(hz)?(?=[\s_\-])", re.I)
 
 
 def band_base(ssid):
-    """이름에서 대역 표시를 뺀 것 ('012345_5G' → '012345', 'KT_GiGA_5G_Wave2' → 'KT_GiGA_Wave2'). 없으면 그대로."""
+    """이름에서 대역 표시를 뺀 것 ('MyHome_5G' → 'MyHome', 'KT_GiGA_5G_Wave2' → 'KT_GiGA_Wave2'). 없으면 그대로."""
     s = (ssid or "").strip()
     base = _BAND_MID.sub("", _BAND_TAIL.sub("", s))
     return base if base else s

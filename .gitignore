@@ -7,3 +7,7 @@ scratch/
 
 # 실험 원본 결과 (SSID·BSSID·IP 포함)
 reports/experimental/
+
+# installer build output (packaging/build.ps1)
+build/
+dist/

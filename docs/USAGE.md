@@ -35,6 +35,12 @@ pip install -r requirements.txt
 `requirements.txt` 에는 psutil(배경 트래픽), PySide6·pyqtgraph(화면), pytest(테스트)가 들어 있어요.
 콘솔만 쓸 거면 PySide6·pyqtgraph 는 없어도 돼요.
 
+## 설치 파일로 쓰기 (Python 없이)
+설치 파일 `VoltNet-Setup-<버전>.exe` 로 설치하면 Python 없이 시작 메뉴의 **VoltNet** 으로 화면을 띄울 수 있어요.
+- 서명하지 않은 설치 파일이라 Windows 가 '알 수 없는 게시자' 경고를 보여 줘요.
+- 기록은 `%LOCALAPPDATA%\netdiag\netdiag.db` 에 저장되고, 프로그램을 제거해도 남아요.
+- 설치 파일을 만드는 방법과 설치 파일이 하는 일은 [`packaging/README.md`](../packaging/README.md) 에 있어요.
+
 ## 화면으로 쓰기
 ```powershell
 python -m netdiag ui
@@ -106,4 +112,4 @@ docs/screenshots/        화면 캡처
 안내 문구는 정해진 문장만 써요. LLM 설명 기능은 코드에 남아 있지만 기본으로 꺼져 있어요
 (환경변수 `NETDIAG_USE_LLM=1` 과 API 키가 모두 있을 때만 켜져요).
 
-설계 결정, 실험 기록, 개발 규칙은 `CLAUDE.md` 에 있어요.
+설계 결정, 실험 기록, 개발 규칙은 [`dev-notes.md`](dev-notes.md) 에 있어요.

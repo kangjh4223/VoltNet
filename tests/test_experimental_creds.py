@@ -21,28 +21,28 @@ def test_profile_xml():
 
 
 def test_band_base_and_siblings():
-    for a, b in (("012345_5G", "012345"), ("iptime5G", "iptime"), ("KT_GiGA_5G_Wave2", "KT_GiGA_Wave2"),
+    for a, b in (("MyHome_5G", "MyHome"), ("iptime5G", "iptime"), ("KT_GiGA_5G_Wave2", "KT_GiGA_Wave2"),
                  ("KT_GiGA_2G_Wave2", "KT_GiGA_Wave2"), ("Cafe 5GHz", "Cafe"), ("My_5G-2", "My"), ("5G", "5G"),
                  ("plain", "plain")):
         assert creds.band_base(a) == b, a
     rows = [
-        {"ssid": "012345", "profile": "012345", "auth": "rsna_psk", "best": {"bssid": "04:09:a5:0b:be:85"}},
-        {"ssid": "012345_5G", "profile": None, "auth": "rsna_psk", "best": {"bssid": "42:09:a5:0b:be:86"}},
+        {"ssid": "MyHome", "profile": "MyHome", "auth": "rsna_psk", "best": {"bssid": "04:00:5e:53:be:85"}},
+        {"ssid": "MyHome_5G", "profile": None, "auth": "rsna_psk", "best": {"bssid": "42:00:5e:53:be:86"}},
         {"ssid": "Other_5G", "profile": None, "auth": "rsna_psk", "best": {"bssid": "00:00:00:00:00:01"}},
         {"ssid": "School_5G", "profile": None, "auth": "wpa3_ent", "best": {}},
         {"ssid": "School", "profile": "School", "auth": "wpa3_ent", "best": {}},
     ]
-    assert creds.siblings(rows) == {"012345_5G": "012345"}
+    assert creds.siblings(rows) == {"MyHome_5G": "MyHome"}
 
 
 def test_retarget_profile_xml():
-    src = ('<?xml version="1.0"?><WLANProfile xmlns="x"><name>012345</name><SSIDConfig><SSID><hex>3031</hex>'
-           '<name>012345</name></SSID></SSIDConfig><connectionType>ESS</connectionType><connectionMode>auto'
+    src = ('<?xml version="1.0"?><WLANProfile xmlns="x"><name>MyHome</name><SSIDConfig><SSID><hex>3031</hex>'
+           '<name>MyHome</name></SSID></SSIDConfig><connectionType>ESS</connectionType><connectionMode>auto'
            '</connectionMode><MSM><security><authEncryption><authentication>WPA2PSK</authentication>'
            '<useOneX>false</useOneX></authEncryption><sharedKey><keyType>passPhrase</keyType><protected>true'
            '</protected><keyMaterial>01000000D08C</keyMaterial></sharedKey></security></MSM></WLANProfile>')
-    out = creds.retarget_profile_xml(src, "012345_5G")
-    assert out.count("012345_5G") == 2 and "<hex>" not in out and "<connectionMode>manual</connectionMode>" in out
+    out = creds.retarget_profile_xml(src, "MyHome_5G")
+    assert out.count("MyHome_5G") == 2 and "<hex>" not in out and "<connectionMode>manual</connectionMode>" in out
     assert "<keyMaterial>01000000D08C</keyMaterial>" in out
     assert creds.retarget_profile_xml(src.replace("<useOneX>false", "<useOneX>true"), "y") is None
 

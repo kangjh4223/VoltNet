@@ -16,6 +16,8 @@ import threading
 import time
 import types
 
+from netdiag.config import experimental_save_dir
+
 class _Lines(io.TextIOBase):
     """print 를 줄 단위로 progress 에 넘긴다 (end='' 로 이어 찍는 '연결 중… 6.2초' 도 한 줄로 모아서)."""
 
@@ -82,7 +84,7 @@ def _args(iface, probe_iface=None, **kw):
     """cli 명령과 같은 기본값 (cli._common_args)."""
     a = dict(iface=iface, probe_iface=probe_iface, no_metric_guard=False, profile=None, max=None, no_download=False,
              no_scan=False, no_group=False, open=False, auto_portal=True, switch_config=None,
-             save="reports/experimental", verbose=False, no_memo=False, db=None, dry_run=False,
+             save=experimental_save_dir(), verbose=False, no_memo=False, db=None, dry_run=False,
              min_gain=None, min_gain_abs=None, no_seamless=False, cause="none", force=False)
     a.update(kw)
     return types.SimpleNamespace(**a)
@@ -500,7 +502,7 @@ class WifiService:
             raise RuntimeError("외장 어댑터가 인식되지 않았습니다")
         args = types.SimpleNamespace(iface=iface, probe_iface=ext, minutes=None, dry_run=False, keep_backup=False,
                                      keep_primary=False, no_block=False, fast=False, fake_kind=None, fake_after=60.0,
-                                     fake_until=None, save="reports/experimental", switch_config=self.switch_config,
+                                     fake_until=None, save=experimental_save_dir(), switch_config=self.switch_config,
                                      stop_event=stop_event, on_event=on_event)
         with _captured(prog):
             st = vpn.status()

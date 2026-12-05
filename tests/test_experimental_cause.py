@@ -10,7 +10,7 @@ from netdiag.experimental import cause
 from netdiag.experimental import cli as xcli
 from netdiag.experimental.probe import choose_switch
 
-R1 = "09:a5:0b:be:8"   # router_key 모양 (같은 공유기)
+R1 = "00:5e:53:be:8"   # router_key 모양 (같은 공유기)
 R2 = "11:22:33:44:5"
 
 
@@ -47,9 +47,9 @@ def _row(ssid, bssid, band, connected=False):
             "bssids": [{"bssid": bssid, "band": band}]}
 
 
-HOME = "04:09:a5:0b:be:87"
-TARGETS = [_row("home", HOME, "5", True), _row("home_5G", "42:09:a5:0b:be:87", "5"),
-           _row("home_2.4G", "42:09:a5:0b:be:86", "2.4"), _row("hotspot", "1a:fb:03:13:ef:6a", "5")]
+HOME = "04:00:5e:53:be:87"
+TARGETS = [_row("home", HOME, "5", True), _row("home_5G", "42:00:5e:53:be:87", "5"),
+           _row("home_2.4G", "42:00:5e:53:be:86", "2.4"), _row("hotspot", "1a:00:5e:00:53:6a", "5")]
 
 
 def test_cause_targets_isp_keeps_only_other_routers():
@@ -71,7 +71,7 @@ def test_mark_after_measurement_and_choose_switch_skips_excluded():
     rk = router_key(HOME)
     res = [{"ssid": "home", "was_connected": True, "postscore": 57.7, "radio": (rk, "5")},
            {"ssid": "dual", "postscore": 59.8, "radio": (rk, "5")},       # 듀얼 SSID 가 지금과 같은 대역에 붙음
-           {"ssid": "hotspot", "postscore": 59.5, "radio": ("1a:fb:03:13:ef:6", "5")}]
+           {"ssid": "hotspot", "postscore": 59.5, "radio": ("1a:00:5e:00:53:6", "5")}]
     assert xcli.mark_cause_exclusions(res, cause.OTHER_RADIO, rk, "5") == [("dual", "같은 공유기·같은 대역")]
     d = choose_switch(res, {"min_gain_pct": 0, "min_gain_abs": 0})
     assert d["switch"] and d["best"]["ssid"] == "hotspot"                  # 같은 전파의 '더 높은 점수'는 무시
@@ -138,11 +138,11 @@ def test_line_exclusion_only_for_isp():
 def test_isp_mode_drops_same_line_other_router_after_measurement():
     """11/19 집: 휴대폰이 집 Wi-Fi 를 공유하던 핫스팟은 공유기(BSSID)는 다른데 회선은 집과 같았다."""
     res = [{"ssid": "home", "was_connected": True, "postscore": 42.3, "line": {"same_as_current": True}},
-           {"ssid": "hotspot(Wi-Fi 공유)", "postscore": 45.0, "radio": ("1a:fb:03:13:ef:6", "5"),
+           {"ssid": "hotspot(Wi-Fi 공유)", "postscore": 45.0, "radio": ("1a:00:5e:00:53:6", "5"),
             "line": {"isp": "SK브로드밴드", "same_as_current": True}},
            {"ssid": "hotspot(데이터)", "postscore": 56.6, "radio": ("2b:fb:03:13:ef:6", "5"),
             "line": {"isp": "SK텔레콤", "same_as_current": False}}]
-    out = xcli.mark_cause_exclusions(res, cause.OTHER_LINE, "09:a5:0b:be:8", "5")
+    out = xcli.mark_cause_exclusions(res, cause.OTHER_LINE, "00:5e:53:be:8", "5")
     assert out == [("hotspot(Wi-Fi 공유)", "같은 회선 (공인 IP 가 지금과 같음)")]
     assert choose_switch(res, {"min_gain_pct": 0, "min_gain_abs": 0})["best"]["ssid"] == "hotspot(데이터)"
 

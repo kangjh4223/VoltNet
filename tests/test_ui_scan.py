@@ -528,14 +528,14 @@ def test_password_dialog():
 
 def test_share_setting_shows_sibling_rows():
     scan = {"rows": [
-        {"ssid": "012345", "profile": "012345", "connected": True, "eligible": True, "auth": "rsna_psk",
-         "best": {"bssid": "04:09:a5:0b:be:85", "rssi_dbm": -50, "band": "2.4"}, "prescore": 50.0},
-        {"ssid": "012345_5G", "profile": None, "connected": False, "eligible": False, "auth": "rsna_psk",
-         "reason": "저장된 비밀번호 없음", "best": {"bssid": "42:09:a5:0b:be:86", "rssi_dbm": -55, "band": "5"},
+        {"ssid": "MyHome", "profile": "MyHome", "connected": True, "eligible": True, "auth": "rsna_psk",
+         "best": {"bssid": "04:00:5e:53:be:85", "rssi_dbm": -50, "band": "2.4"}, "prescore": 50.0},
+        {"ssid": "MyHome_5G", "profile": None, "connected": False, "eligible": False, "auth": "rsna_psk",
+         "reason": "저장된 비밀번호 없음", "best": {"bssid": "42:00:5e:53:be:86", "rssi_dbm": -55, "band": "5"},
          "prescore": 60.0}]}
-    off, on = _row(scan, "012345_5G"), _row(scan, "012345_5G", share=True)
+    off, on = _row(scan, "MyHome_5G"), _row(scan, "MyHome_5G", share=True)
     assert off["status"] == "비밀번호 필요" and not off["usable"]
-    assert on["status"] == "'012345' 비밀번호로 시도" and on["usable"]
+    assert on["status"] == "'MyHome' 비밀번호로 시도" and on["usable"]
 
 
 def test_measure_failure_reasons_are_short():
